@@ -1,0 +1,978 @@
+{
+  "$defs": {
+    "CoreCondition": {
+      "additionalProperties": false,
+      "description": "The values of a core material in one condition (complete set: the optional values must be given exactly where the material gives them; density and cell size are those of the material).",
+      "properties": {
+        "compressive_strength_mpa": {
+          "description": "Compressive strength [MPa].",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "condition": {
+          "description": "Name of the condition, as a rule \"hot_wet\" or \"hot_dry\" (\"rt_dry\" is the material itself); at most 12 characters.",
+          "type": "string"
+        },
+        "e_in_plane_mpa": {
+          "default": 0.0,
+          "description": "In-plane Young's modulus [MPa]; absent: 0 (only where the material has 0).",
+          "format": "double",
+          "type": "number"
+        },
+        "e_through_thickness_mpa": {
+          "description": "Through-thickness compression modulus E_z [MPa].",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "g_in_plane_mpa": {
+          "default": 0.0,
+          "description": "In-plane shear modulus [MPa]; absent: 0 (only where the material has 0).",
+          "format": "double",
+          "type": "number"
+        },
+        "moisture": {
+          "$ref": "#/$defs/MoistureState",
+          "description": "Moisture state."
+        },
+        "shear_modulus_xz_mpa": {
+          "description": "Transverse shear modulus G_xz [MPa].",
+          "format": "double",
+          "type": "number"
+        },
+        "shear_modulus_yz_mpa": {
+          "description": "Transverse shear modulus G_yz [MPa].",
+          "format": "double",
+          "type": "number"
+        },
+        "shear_strength_mpa": {
+          "description": "Transverse shear strength [MPa].",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "Source of the values.",
+          "type": "string"
+        },
+        "temperature_c": {
+          "description": "Test temperature [deg C].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "condition",
+        "temperature_c",
+        "moisture",
+        "source",
+        "shear_modulus_xz_mpa",
+        "shear_modulus_yz_mpa"
+      ],
+      "type": "object"
+    },
+    "CoreKind": {
+      "description": "Kind of a core material.",
+      "enum": [
+        "foam",
+        "honeycomb"
+      ],
+      "type": "string"
+    },
+    "CoreMaterial": {
+      "additionalProperties": false,
+      "description": "A sandwich core material.",
+      "properties": {
+        "cell_size_mm": {
+          "description": "Honeycomb cell size (inscribed circle) [mm] for the intracell dimpling check; absent: not evaluated.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "compressive_strength_mpa": {
+          "description": "Compressive strength [MPa] (also the normal allowable of the generated SCHI material).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "conditions": {
+          "description": "Values in other conditions; the values above are those of \"rt_dry\".",
+          "items": {
+            "$ref": "#/$defs/CoreCondition"
+          },
+          "type": "array"
+        },
+        "density_kg_per_m3": {
+          "description": "Density [kg/m^3].",
+          "format": "double",
+          "type": "number"
+        },
+        "e_in_plane_mpa": {
+          "default": 0.0,
+          "description": "In-plane Young's modulus [MPa] (foam: its modulus; honeycomb: about 0); absent: 0.",
+          "format": "double",
+          "type": "number"
+        },
+        "e_through_thickness_mpa": {
+          "description": "Through-thickness (stabilizing) compression modulus E_z [MPa] for the face-wrinkling check; absent: foam 2 (1 + 1/3) G (isotropic foam), honeycomb not evaluated.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "g_in_plane_mpa": {
+          "default": 0.0,
+          "description": "In-plane shear modulus [MPa]; absent: 0.",
+          "format": "double",
+          "type": "number"
+        },
+        "kind": {
+          "$ref": "#/$defs/CoreKind",
+          "description": "Foam or honeycomb."
+        },
+        "label": {
+          "description": "Description (product, source of the values).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Name used by stacks (at most 35 characters).",
+          "type": "string"
+        },
+        "shear_modulus_xz_mpa": {
+          "description": "Transverse shear modulus G_xz (x = laminate 0 deg direction) [MPa].",
+          "format": "double",
+          "type": "number"
+        },
+        "shear_modulus_yz_mpa": {
+          "description": "Transverse shear modulus G_yz [MPa].",
+          "format": "double",
+          "type": "number"
+        },
+        "shear_strength_mpa": {
+          "description": "Transverse shear strength [MPa] (also the shear allowable of the generated SCHI material); give it together with `compressive_strength_mpa`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "Where the entry came from (e.g. \"library:<file>#<name>\" when it was imported from a material/stack library); absent: entered here. Informational; the project stays self-contained.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "density_kg_per_m3",
+        "shear_modulus_xz_mpa",
+        "shear_modulus_yz_mpa"
+      ],
+      "type": "object"
+    },
+    "CripplingCoefficients": {
+      "additionalProperties": false,
+      "description": "Coefficients of one crippling curve y = alpha x^-beta (non-dimensional, [`CripplingCurve`]) and the x range of its data.",
+      "properties": {
+        "alpha": {
+          "description": "Factor alpha [-].",
+          "format": "double",
+          "type": "number"
+        },
+        "beta": {
+          "description": "Exponent beta [-].",
+          "format": "double",
+          "type": "number"
+        },
+        "x_max": {
+          "description": "Largest x of the data [-] (above: extrapolated, with a note).",
+          "format": "double",
+          "type": "number"
+        },
+        "x_min": {
+          "description": "Smallest x of the data [-] (below: F_cc limited to F_cu).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "alpha",
+        "beta",
+        "x_min",
+        "x_max"
+      ],
+      "type": "object"
+    },
+    "CripplingCurve": {
+      "additionalProperties": false,
+      "description": "Empirical crippling curve of a material class in the non-dimensional form of MIL-HDBK-17-3F §5.7.2.3, Eq. 5.7.2.3(a): y = (F_cc/F_cu)(E_xc/Ē) = alpha x^-beta with x = (b/t)(Ē/E_xc) sqrt(F_cu/sqrt(E_xc E_yc)), per plate element by edge condition (docs/BUCKLING.md \"Crippling\"). Absent coefficients: crippling is not evaluated.",
+      "properties": {
+        "name": {
+          "description": "Name (referenced by `CapProfile.crippling_curve`).",
+          "type": "string"
+        },
+        "no_edge_free": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CripplingCoefficients"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Elements supported on both edges."
+        },
+        "note": {
+          "description": "Free text (material class of the data, scope).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "one_edge_free": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CripplingCoefficients"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Elements with one free edge."
+        },
+        "source": {
+          "description": "Source of the coefficients (document, section, figure, how read).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "source"
+      ],
+      "type": "object"
+    },
+    "Fibre": {
+      "description": "Fibre of a ply material (library filter).",
+      "oneOf": [
+        {
+          "enum": [
+            "carbon",
+            "glass",
+            "aramid"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "wood",
+          "description": "Wood (solid wood and plywood; material class rather than a fibre).",
+          "type": "string"
+        }
+      ]
+    },
+    "Laminates": {
+      "additionalProperties": false,
+      "description": "Ply materials, core materials and named stacks (classical lamination theory, [`crate::laminate`]). Moduli and strengths in MPa. The names are the stable ids (stacks and zones refer to them); the same structure can serve as an external library file whose entries are copied into a project (with `source` noting the origin).",
+      "properties": {
+        "core_materials": {
+          "description": "Sandwich core materials (foam, honeycomb).",
+          "items": {
+            "$ref": "#/$defs/CoreMaterial"
+          },
+          "type": "array"
+        },
+        "crippling_curves": {
+          "description": "Empirical crippling curves (cap profiles).",
+          "items": {
+            "$ref": "#/$defs/CripplingCurve"
+          },
+          "type": "array"
+        },
+        "ply_materials": {
+          "default": [],
+          "description": "Ply materials (unidirectional tape, fabric).",
+          "items": {
+            "$ref": "#/$defs/PlyMaterial"
+          },
+          "type": "array"
+        },
+        "stacks": {
+          "default": [],
+          "description": "Named stacks, reusable by several zones.",
+          "items": {
+            "$ref": "#/$defs/Stack"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "MinimumLayup": {
+      "additionalProperties": false,
+      "description": "Minimum lay-up of a zone. The actual stack must contain every ply requirement (plies of a ply material at an angle), the plies of the named minimum stack and at least the core thickness, the core density and the face thicknesses.",
+      "properties": {
+        "core_density_kg_per_m3": {
+          "description": "Minimum core density [kg/m^3].",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "core_thickness_mm": {
+          "description": "Minimum core thickness [mm].",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "inner_face_thickness_mm": {
+          "description": "Minimum thickness of the inner face (all plies inside the core) [mm].",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "outer_face_thickness_mm": {
+          "description": "Minimum thickness of the outer face (all plies outside the core) [mm], whatever the ply materials and angles: robustness against impact, hail and handling. Solid laminate: outer and inner value together for the whole laminate.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "plies": {
+          "description": "Required plies per ply material and angle.",
+          "items": {
+            "$ref": "#/$defs/PlyRequirement"
+          },
+          "type": "array"
+        },
+        "reason": {
+          "description": "Why the minimum exists (e.g. robustness/impact, handling, stiffness); required.",
+          "type": "string"
+        },
+        "stack": {
+          "description": "Name of a minimum stack: its plies per material and angle and its core are required.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "type": "object"
+    },
+    "MoistureState": {
+      "description": "Moisture state of a material data set.",
+      "oneOf": [
+        {
+          "const": "dry",
+          "description": "As fabricated or dried.",
+          "type": "string"
+        },
+        {
+          "const": "wet",
+          "description": "Conditioned to the moisture content of the data source.",
+          "type": "string"
+        }
+      ]
+    },
+    "NoGrowthStrain": {
+      "additionalProperties": false,
+      "description": "No-growth strain: fibre strain at LIMIT load (magnitudes) [1e-6] below which a damage that may stay undetected does not grow under repeated loads. Used by the damage-tolerance check of the zones marked `pse` only, without safety factor ([`super::damage_tolerance`]).",
+      "properties": {
+        "compression_microstrain": {
+          "description": "Compression [1e-6].",
+          "format": "double",
+          "type": "number"
+        },
+        "tension_microstrain": {
+          "description": "Tension [1e-6].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "tension_microstrain",
+        "compression_microstrain"
+      ],
+      "type": "object"
+    },
+    "PlyCondition": {
+      "additionalProperties": false,
+      "description": "The values of a ply material in one condition (complete set; density and ply thickness are those of the material).",
+      "properties": {
+        "condition": {
+          "description": "Name of the condition, as a rule \"hot_wet\" or \"hot_dry\" (\"rt_dry\" is the material itself); at most 12 characters.",
+          "type": "string"
+        },
+        "e1_mpa": {
+          "description": "Young's modulus along 1 [MPa].",
+          "format": "double",
+          "type": "number"
+        },
+        "e2_mpa": {
+          "description": "Young's modulus along 2 [MPa].",
+          "format": "double",
+          "type": "number"
+        },
+        "g12_mpa": {
+          "description": "In-plane shear modulus [MPa].",
+          "format": "double",
+          "type": "number"
+        },
+        "moisture": {
+          "$ref": "#/$defs/MoistureState",
+          "description": "Moisture state."
+        },
+        "nu12": {
+          "description": "Major Poisson's ratio nu12 [-].",
+          "format": "double",
+          "type": "number"
+        },
+        "source": {
+          "description": "Source of the values.",
+          "type": "string"
+        },
+        "strength": {
+          "$ref": "#/$defs/PlyStrengths",
+          "description": "Design strengths (allowables without safety factor) [MPa]."
+        },
+        "temperature_c": {
+          "description": "Test temperature [deg C].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "condition",
+        "temperature_c",
+        "moisture",
+        "source",
+        "e1_mpa",
+        "e2_mpa",
+        "g12_mpa",
+        "nu12",
+        "strength"
+      ],
+      "type": "object"
+    },
+    "PlyForm": {
+      "description": "Form of a ply material.",
+      "oneOf": [
+        {
+          "const": "unidirectional",
+          "description": "Unidirectional tape (1 = fibre direction).",
+          "type": "string"
+        },
+        {
+          "const": "fabric",
+          "description": "Woven fabric (1 = warp, 2 = weft).",
+          "type": "string"
+        },
+        {
+          "const": "solid_wood",
+          "description": "Solid wood (1 = grain direction, 2 = across the grain); the ply thickness is a lamina of the board (library: 1 mm, so the count is the thickness in mm). Values per H. Winter, see library/README.md.",
+          "type": "string"
+        },
+        {
+          "const": "plywood",
+          "description": "Aircraft plywood, homogenized sheet (1 = face grain, 2 = across the face grain; the ply thickness is the sheet thickness).",
+          "type": "string"
+        }
+      ]
+    },
+    "PlyMaterial": {
+      "additionalProperties": false,
+      "description": "A ply material: cured ply properties in its material axes.",
+      "properties": {
+        "conditions": {
+          "description": "Values in other conditions; the values above are those of \"rt_dry\".",
+          "items": {
+            "$ref": "#/$defs/PlyCondition"
+          },
+          "type": "array"
+        },
+        "density_g_per_cm3": {
+          "description": "Density of the cured ply [g/cm^3].",
+          "format": "double",
+          "type": "number"
+        },
+        "e1_mpa": {
+          "description": "Young's modulus along 1 [MPa].",
+          "format": "double",
+          "type": "number"
+        },
+        "e2_mpa": {
+          "description": "Young's modulus along 2 [MPa].",
+          "format": "double",
+          "type": "number"
+        },
+        "form": {
+          "$ref": "#/$defs/PlyForm",
+          "description": "Unidirectional or fabric."
+        },
+        "g12_mpa": {
+          "description": "In-plane shear modulus [MPa].",
+          "format": "double",
+          "type": "number"
+        },
+        "label": {
+          "description": "Description (product, source of the values).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Name used by stacks (at most 24 characters: the generated SCHI name appends the orientation).",
+          "type": "string"
+        },
+        "no_growth_strain": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NoGrowthStrain"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "No-growth strain of the damage-tolerance check; absent: no value known. Holds in every condition."
+        },
+        "nu12": {
+          "description": "Major Poisson's ratio nu12 [-].",
+          "format": "double",
+          "type": "number"
+        },
+        "ply_thickness_mm": {
+          "description": "Cured ply thickness [mm].",
+          "format": "double",
+          "type": "number"
+        },
+        "source": {
+          "description": "Where the entry came from (e.g. \"library:<file>#<name>\" when it was imported from a material/stack library); absent: entered here. Informational; the project stays self-contained.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "strength": {
+          "$ref": "#/$defs/PlyStrengths",
+          "description": "Design strengths (allowables without safety factor) [MPa]."
+        }
+      },
+      "required": [
+        "name",
+        "form",
+        "e1_mpa",
+        "e2_mpa",
+        "g12_mpa",
+        "nu12",
+        "density_g_per_cm3",
+        "ply_thickness_mm",
+        "strength"
+      ],
+      "type": "object"
+    },
+    "PlyRequirement": {
+      "additionalProperties": false,
+      "description": "Required plies of one ply material at one angle.",
+      "properties": {
+        "angle_deg": {
+          "description": "Orientation [deg], -90..90.",
+          "format": "double",
+          "type": "number"
+        },
+        "count": {
+          "description": "Minimum number of plies.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ply": {
+          "description": "Ply material name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ply",
+        "angle_deg",
+        "count"
+      ],
+      "type": "object"
+    },
+    "PlyStrengths": {
+      "additionalProperties": false,
+      "description": "Ply strengths in the material axes (magnitudes) [MPa].",
+      "properties": {
+        "compression_1_mpa": {
+          "description": "Compression along 1 (X_c) [MPa].",
+          "format": "double",
+          "type": "number"
+        },
+        "compression_2_mpa": {
+          "description": "Compression along 2 (Y_c) [MPa].",
+          "format": "double",
+          "type": "number"
+        },
+        "shear_12_mpa": {
+          "description": "In-plane shear (S) [MPa].",
+          "format": "double",
+          "type": "number"
+        },
+        "tension_1_mpa": {
+          "description": "Tension along 1 (X_t) [MPa].",
+          "format": "double",
+          "type": "number"
+        },
+        "tension_2_mpa": {
+          "description": "Tension along 2 (Y_t) [MPa].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "tension_1_mpa",
+        "compression_1_mpa",
+        "tension_2_mpa",
+        "compression_2_mpa",
+        "shear_12_mpa"
+      ],
+      "type": "object"
+    },
+    "Stack": {
+      "additionalProperties": false,
+      "description": "A named stack: the layers from the outside to the inside. A stack with a core layer is a sandwich, otherwise a solid laminate.",
+      "properties": {
+        "label": {
+          "description": "Description.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "layers": {
+          "description": "Layers from the outside to the inside.",
+          "items": {
+            "$ref": "#/$defs/StackLayer"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Name used by the zones.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where the entry came from (e.g. \"library:<file>#<name>\" when it was imported from a material/stack library); absent: entered here. Informational; the project stays self-contained.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "layers"
+      ],
+      "type": "object"
+    },
+    "StackLayer": {
+      "additionalProperties": false,
+      "description": "A layer of a stack: `count` plies of one ply material at one angle, or plies whose thickness follows a linear distribution of the component (spar caps), or a core.",
+      "properties": {
+        "angle_deg": {
+          "description": "Ply orientation [deg] against the laminate x axis (span; fuselage: axis), -90..90.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "core": {
+          "description": "Core material name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "count": {
+          "description": "Number of plies (each `ply_thickness_mm`); give `count` or `thickness_distribution`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "ply": {
+          "description": "Ply material name; give `ply` or `core`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "thickness_distribution": {
+          "description": "Number of the component's linear distribution (LIVT) giving the thickness of this ply group [mm] over y (e.g. a tapered spar cap).",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "thickness_mm": {
+          "description": "Core thickness [mm].",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "StandardStack": {
+      "additionalProperties": false,
+      "description": "Catalogue data of a standard stack.",
+      "properties": {
+        "minimum": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MinimumLayup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Suggested minimum lay-up of a zone with this stack (with its reason); copied by hand into the zone's `minimum`. Ply materials and a minimum stack named here are imported with the stack."
+        },
+        "stack": {
+          "description": "Name of the stack in `laminates.stacks`.",
+          "type": "string"
+        },
+        "zone": {
+          "$ref": "#/$defs/ZoneKind",
+          "description": "Typical zone."
+        }
+      },
+      "required": [
+        "stack",
+        "zone"
+      ],
+      "type": "object"
+    },
+    "WoodData": {
+      "additionalProperties": false,
+      "description": "Catalogue record of a wood material: the values as transcribed from the source (H. Winter, \"Richtlinien für den Holzflugzeugbau\") in its units, with the reference moisture and the page reference. The record either describes the ply material of the same name (whose MPa values are converted from it) or stands alone (catalogue only: the source does not give a complete set for a ply material).",
+      "properties": {
+        "grade": {
+          "description": "Grade, standard or type (e.g. \"Fliegwerkstoff 4011\", \"DIN L 182/183 Sorte 1 und 2, 2.0 mm\").",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Name: the ply material described, or a catalogue-only name.",
+          "type": "string"
+        },
+        "notes": {
+          "description": "Remarks: derived values of the ply material, open or unreadable values, cautions.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "product": {
+          "$ref": "#/$defs/WoodProduct",
+          "description": "Solid wood or plywood."
+        },
+        "reference": {
+          "description": "Page reference: \"Winter, ..., Abschnitt ..., S. ... (PDF S. ...)\".",
+          "type": "string"
+        },
+        "reference_moisture_pct": {
+          "description": "Moisture content the values apply to [%].",
+          "format": "double",
+          "type": "number"
+        },
+        "species": {
+          "description": "Species as named by the source (e.g. \"Kiefer\", \"Fichte\", \"Buche/Birke\").",
+          "type": "string"
+        },
+        "value_basis": {
+          "$ref": "#/$defs/WoodValueBasis",
+          "description": "What the values are."
+        },
+        "values": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Transcribed values in the source's units: stresses and moduli in kg/cm^2, densities in g/cm^3; keys in `mulabit_core::wood` (`WOOD_VALUE_KEYS`). A value the source leaves open is absent.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "species",
+        "product",
+        "reference_moisture_pct",
+        "value_basis",
+        "reference",
+        "values"
+      ],
+      "type": "object"
+    },
+    "WoodProduct": {
+      "description": "Wood product of a catalogue record.",
+      "oneOf": [
+        {
+          "const": "solid_wood",
+          "description": "Solid wood (\"Vollholz\") of one species.",
+          "type": "string"
+        },
+        {
+          "const": "plywood",
+          "description": "Aircraft plywood (\"Flugzeugsperrholz\").",
+          "type": "string"
+        }
+      ]
+    },
+    "WoodValueBasis": {
+      "description": "What the transcribed values of a wood record are.",
+      "oneOf": [
+        {
+          "const": "calculation_value",
+          "description": "Winter's \"Festigkeitsrechenwerte\": the values for the strength calculation (design values without safety factor), not mean values.",
+          "type": "string"
+        },
+        {
+          "const": "regulation_minimum",
+          "description": "Minimum values of the regulation reproduced by Winter (BVF Deckblatt 9, Forderung 2511): the values the strength proof is based on.",
+          "type": "string"
+        }
+      ]
+    },
+    "ZoneKind": {
+      "description": "Typical zone of a standard stack.",
+      "oneOf": [
+        {
+          "const": "wing_skin",
+          "description": "Wing or tail skin (box region).",
+          "type": "string"
+        },
+        {
+          "const": "d_nose",
+          "description": "Leading-edge shell (D-nose).",
+          "type": "string"
+        },
+        {
+          "const": "spar_web",
+          "description": "Spar web, shear web.",
+          "type": "string"
+        },
+        {
+          "const": "spar_cap",
+          "description": "Spar cap (unidirectional).",
+          "type": "string"
+        },
+        {
+          "const": "control_surface_skin",
+          "description": "Skin of a control surface or flap.",
+          "type": "string"
+        },
+        {
+          "const": "fuselage_shell",
+          "description": "Fuselage shell.",
+          "type": "string"
+        },
+        {
+          "const": "rib_cap",
+          "description": "Rib cap (wooden rib flange).",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "urn:mulabit:library-schema",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "MULABIT material and lay-up library file.",
+  "properties": {
+    "description": {
+      "description": "Free text (scope, knock-downs, disclaimers).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "format": {
+      "description": "Always \"mulabit-library\".",
+      "type": "string"
+    },
+    "laminates": {
+      "$ref": "#/$defs/Laminates",
+      "description": "Ply materials, core materials and stacks: the same structure as the project's `laminates`. Stacks must not use thickness distributions (they belong to a component)."
+    },
+    "name": {
+      "description": "Name of the library.",
+      "type": "string"
+    },
+    "ply_fibres": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Fibre"
+      },
+      "default": {},
+      "description": "Fibre of every ply material (by name), for filtering.",
+      "type": "object"
+    },
+    "schema_version": {
+      "description": "Version of this library format (semantic versioning), currently \"1.0.0\".",
+      "type": "string"
+    },
+    "standard_stacks": {
+      "description": "Zone and suggested minimum lay-up of the standard stacks.",
+      "items": {
+        "$ref": "#/$defs/StandardStack"
+      },
+      "type": "array"
+    },
+    "wood": {
+      "description": "Catalogue records of wood materials (the wood ply materials and catalogue-only species).",
+      "items": {
+        "$ref": "#/$defs/WoodData"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "format",
+    "schema_version",
+    "name",
+    "laminates"
+  ],
+  "title": "MULABIT material library",
+  "type": "object"
+}

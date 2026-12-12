@@ -1,0 +1,21 @@
+{
+  "format": "mulabit-input",
+  "schema_version": "1.0.0",
+  "encoding": "utf-8",
+  "line_ending": "lf",
+  "steps": [
+    { "type": "planform", "title": "Demo wing",
+      "geometry": { "chord": [ {"y_m": 0.0, "chord_m": 1.2}, {"y_m": 4.0, "chord_m": 0.8} ],
+                    "leading_edge": [ {"y_m": 0.0, "x_m": 0.0}, {"y_m": 4.0, "x_m": 0.1} ],
+                    "profile_cm_half": -0.05 } },
+    { "type": "alpha_distribution", "symmetry": "symmetric",
+      "points": [ {"y_m": 0.0, "alpha_deg": 0.0}, {"y_m": 4.0, "alpha_deg": -1.5} ] },
+    { "type": "multhopp", "half_lift_slope_per_rad": 3.05, "neutral_point_chord_fraction": 0.25 },
+    { "type": "mass_case", "total_mass_kg": 900.0, "non_lifting_mass_kg": 800.0,
+      "stations": [ {"y_m": 0.0, "step_m": 0.5} ],
+      "shear_center": [ {"y_m": 0.0, "x_m": 0.36}, {"y_m": 4.0, "x_m": 0.34} ] },
+    { "type": "load_case", "title": "Manoeuvre VA +3.8", "load_factor": 3.8, "speed_kmh": 280.0,
+      "distributions": [2], "ballast_marker": 0, "tail_correction": false },
+    { "type": "end" }
+  ]
+}

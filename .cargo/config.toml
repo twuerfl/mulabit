@@ -1,0 +1,6 @@
+# The rust-fea dependencies (fea-linalg, fea-linalg-faer) come from a private
+# GitHub repository over SSH: let cargo use the system git so the SSH agent /
+# ~/.ssh keys are used. Offline builds: run `cargo fetch` once with network
+# access (or `cargo vendor`), see docs/TESTING.md.
+[net]
+git-fetch-with-cli = true
