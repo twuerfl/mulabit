@@ -1,0 +1,1016 @@
+{
+  "format": "mulabit-library",
+  "schema_version": "1.0.0",
+  "name": "MULABIT public composites library",
+  "description": [
+    "Ply and core materials and standard stacks for light aircraft and sailplanes from public data sheets, qualification reports and literature.",
+    "Materials with data sets per condition (hot_dry, hot_wet): tested values of that condition, strengths B-basis or data-sheet minimum, no environment factor. Materials without sets: strengths are typical value x 0.696 (environment 1/1.25 x scatter 1/1.15). Moduli are mean or typical values. Safety factor j NOT included.",
+    "Prepreg data are upper bounds for wet hand lay-up; see library/README.md for the conventions and the open points."
+  ],
+  "laminates": {
+    "ply_materials": [
+      {
+        "name": "cf_ud_t700_300",
+        "label": "Carbon UD, Toray T700S, 300 g/m2, epoxy, Vf 60 %",
+        "source": "Toray T700S Technical Data Sheet No. CFA-005 (composite properties, 250 F epoxy, Vf 60 %): E1, Xt, Xc, Yt; Tsai & Hahn, Introduction to Composite Materials, Technomic 1980, table of typical unidirectional ply properties (T300/5208): E2, G12, nu12, Yc, S; t = 300 g/m2 / (1.80 g/cm3 * 0.60); rho = 0.6*1.80 + 0.4*1.20; strengths x 0.696",
+        "form": "unidirectional",
+        "e1_mpa": 135000.0,
+        "e2_mpa": 10300.0,
+        "g12_mpa": 7170.0,
+        "nu12": 0.28,
+        "density_g_per_cm3": 1.56,
+        "ply_thickness_mm": 0.278,
+        "strength": {
+          "tension_1_mpa": 1773.9,
+          "compression_1_mpa": 1022.6,
+          "tension_2_mpa": 48.0,
+          "compression_2_mpa": 171.1,
+          "shear_12_mpa": 47.3
+        },
+        "no_growth_strain": { "tension_microstrain": 3000.0, "compression_microstrain": 3000.0 }
+      },
+      {
+        "name": "cf_ud_as4_8552",
+        "label": "Carbon UD prepreg, HexPly 8552/AS4, 134 g/m2, Vf 57 %",
+        "source": "NCAMP NCP-RP-2010-008 Rev D (2011), Hexcel 8552/AS4 tape, tables 3-1 and 3-3; tested as 190 g/m2 tape, 0.188 mm (Vf 56 %), used for 134 g/m2; RTD 70 F; moduli: mean of tension and compression; strengths: B-basis, no further reduction; shear strength at 5 % strain; B-values Yt and S are estimates of the report (too few batches for the recommendation)",
+        "form": "unidirectional",
+        "e1_mpa": 120620.0,
+        "e2_mpa": 9550.0,
+        "g12_mpa": 4830.0,
+        "nu12": 0.302,
+        "density_g_per_cm3": 1.58,
+        "ply_thickness_mm": 0.13,
+        "strength": {
+          "tension_1_mpa": 1679.8,
+          "compression_1_mpa": 1236.3,
+          "tension_2_mpa": 51.8,
+          "compression_2_mpa": 236.6,
+          "shear_12_mpa": 80.4
+        },
+        "no_growth_strain": { "tension_microstrain": 3000.0, "compression_microstrain": 3000.0 },
+        "conditions": [
+          {
+            "condition": "hot_wet",
+            "temperature_c": 80.0,
+            "moisture": "wet",
+            "source": "NCAMP NCP-RP-2010-008 Rev D (2011), Hexcel 8552/AS4 tape, tables 3-1 and 3-3; from RTD, ETD and ETW (250 F) by the interpolation of AGATE-WP3.3-033051-134, 1.5.6 (moisture at full effect, linear in the temperature, ETD value not above RTD); without ETD test (shear, transverse tension, moduli) the moisture part is that of the short-beam strength, 0.32; B-value S is an estimate of the report",
+            "e1_mpa": 121820.0,
+            "e2_mpa": 7510.0,
+            "g12_mpa": 3040.0,
+            "nu12": 0.348,
+            "strength": {
+              "tension_1_mpa": 1718.8,
+              "compression_1_mpa": 875.2,
+              "tension_2_mpa": 29.4,
+              "compression_2_mpa": 150.6,
+              "shear_12_mpa": 45.9
+            }
+          },
+          {
+            "condition": "hot_wet_121",
+            "temperature_c": 121.0,
+            "moisture": "wet",
+            "source": "NCAMP NCP-RP-2010-008 Rev D (2011), Hexcel 8552/AS4 tape, tables 3-1 and 3-3; ETW 250 F as tested; B-value S is an estimate of the report",
+            "e1_mpa": 122110.0,
+            "e2_mpa": 6720.0,
+            "g12_mpa": 2340.0,
+            "nu12": 0.366,
+            "strength": {
+              "tension_1_mpa": 1733.9,
+              "compression_1_mpa": 875.2,
+              "tension_2_mpa": 20.8,
+              "compression_2_mpa": 117.4,
+              "shear_12_mpa": 32.6
+            }
+          }
+        ]
+      },
+      {
+        "name": "cf_fabric_as4_195_4hs",
+        "label": "Carbon fabric prepreg, HexPly 913/AGP195CSW, AS4 3K 4H satin 195 g/m2, Vf 62 %",
+        "source": "Hexcel HexPly 913 Product Data Sheet FTA-317-MY20 (2020), dry RT: E1 (0 tension), E2 (90 tension), Xt, Yt, Xc, Yc, cured ply thickness, density; G12, S: unidirectional carbon/epoxy per Tsai & Hahn, Introduction to Composite Materials, Technomic 1980, table of typical unidirectional ply properties (T300/5208, matrix dominated, assumption); nu12 = 0.05 (assumption for a balanced weave); strengths x 0.696",
+        "form": "fabric",
+        "e1_mpa": 69800.0,
+        "e2_mpa": 71000.0,
+        "g12_mpa": 7170.0,
+        "nu12": 0.05,
+        "density_g_per_cm3": 1.58,
+        "ply_thickness_mm": 0.178,
+        "strength": {
+          "tension_1_mpa": 674.8,
+          "compression_1_mpa": 578.8,
+          "tension_2_mpa": 694.3,
+          "compression_2_mpa": 555.8,
+          "shear_12_mpa": 47.3
+        },
+        "no_growth_strain": { "tension_microstrain": 3000.0, "compression_microstrain": 3000.0 }
+      },
+      {
+        "name": "gf_fabric_7781_300",
+        "label": "E-glass fabric prepreg, HexPly 913/7781, 8H satin 300 g/m2, resin 37 %",
+        "source": "Hexcel HexPly 913 Product Data Sheet FTA-317-MY20 (2020), dry RT: E1 (0 tension), Xt, Xc, laminate density; E2, Yt, Yc = warp values (count 57 x 54, assumption); G12, S: Scotchply 1002 per Tsai & Hahn, Introduction to Composite Materials, Technomic 1980, table of typical unidirectional ply properties (assumption); nu12 = 0.15 (assumption); t = 300 g/m2 / 0.63 / 1.83 g/cm3; strengths x 0.696",
+        "form": "fabric",
+        "e1_mpa": 22000.0,
+        "e2_mpa": 22000.0,
+        "g12_mpa": 4140.0,
+        "nu12": 0.15,
+        "density_g_per_cm3": 1.83,
+        "ply_thickness_mm": 0.26,
+        "strength": {
+          "tension_1_mpa": 313.0,
+          "compression_1_mpa": 320.0,
+          "tension_2_mpa": 313.0,
+          "compression_2_mpa": 320.0,
+          "shear_12_mpa": 50.1
+        }
+      },
+      {
+        "name": "gf_fabric_120_105",
+        "label": "E-glass fabric prepreg, HexPly 913/120, 4H satin 105 g/m2, resin 37 %",
+        "source": "Hexcel HexPly 913 Product Data Sheet FTA-317-MY20 (2020), dry RT: E1 (0 tension), Xt, Xc, laminate density; E2, Yt, Yc = warp values (count 60 x 58, assumption); G12, S: Scotchply 1002 per Tsai & Hahn, Introduction to Composite Materials, Technomic 1980, table of typical unidirectional ply properties (assumption); nu12 = 0.15 (assumption); t = 105 g/m2 / 0.63 / 1.83 g/cm3; strengths x 0.696",
+        "form": "fabric",
+        "e1_mpa": 21000.0,
+        "e2_mpa": 21000.0,
+        "g12_mpa": 4140.0,
+        "nu12": 0.15,
+        "density_g_per_cm3": 1.83,
+        "ply_thickness_mm": 0.091,
+        "strength": {
+          "tension_1_mpa": 340.2,
+          "compression_1_mpa": 409.0,
+          "tension_2_mpa": 340.2,
+          "compression_2_mpa": 409.0,
+          "shear_12_mpa": 50.1
+        }
+      },
+      {
+        "name": "gf_ud_eglass",
+        "label": "E-glass UD/epoxy (Scotchply 1002), Vf 45 %",
+        "source": "Tsai & Hahn, Introduction to Composite Materials, Technomic 1980, table of typical unidirectional ply properties (Scotchply 1002): all elastic and strength values, density, ply thickness 0.125 mm; strengths x 0.696",
+        "form": "unidirectional",
+        "e1_mpa": 38600.0,
+        "e2_mpa": 8270.0,
+        "g12_mpa": 4140.0,
+        "nu12": 0.26,
+        "density_g_per_cm3": 1.8,
+        "ply_thickness_mm": 0.125,
+        "strength": {
+          "tension_1_mpa": 738.8,
+          "compression_1_mpa": 424.3,
+          "tension_2_mpa": 21.6,
+          "compression_2_mpa": 82.1,
+          "shear_12_mpa": 50.1
+        }
+      },
+      {
+        "name": "gf_ud_s2_913",
+        "label": "S2-glass UD prepreg, HexPly 913/S2GL, 280 g/m2, resin 33 %",
+        "source": "Hexcel HexPly 913 Product Data Sheet FTA-317-MY20 (2020), dry RT: E1, Xt, Xc, laminate density; E2, G12, nu12, Yt, Yc, S: Scotchply 1002 per Tsai & Hahn, Introduction to Composite Materials, Technomic 1980, table of typical unidirectional ply properties (matrix dominated, assumption); t = 280 g/m2 / 0.67 / 1.80 g/cm3; strengths x 0.696",
+        "form": "unidirectional",
+        "e1_mpa": 44000.0,
+        "e2_mpa": 8270.0,
+        "g12_mpa": 4140.0,
+        "nu12": 0.26,
+        "density_g_per_cm3": 1.8,
+        "ply_thickness_mm": 0.232,
+        "strength": {
+          "tension_1_mpa": 973.9,
+          "compression_1_mpa": 765.2,
+          "tension_2_mpa": 21.6,
+          "compression_2_mpa": 82.1,
+          "shear_12_mpa": 50.1
+        }
+      },
+      {
+        "name": "ar_ud_kevlar49",
+        "label": "Aramid UD/epoxy (Kevlar 49), Vf 60 %",
+        "source": "Tsai & Hahn, Introduction to Composite Materials, Technomic 1980, table of typical unidirectional ply properties (Kevlar 49/epoxy): all elastic and strength values, density, ply thickness 0.125 mm; strengths x 0.696",
+        "form": "unidirectional",
+        "e1_mpa": 76000.0,
+        "e2_mpa": 5500.0,
+        "g12_mpa": 2300.0,
+        "nu12": 0.34,
+        "density_g_per_cm3": 1.46,
+        "ply_thickness_mm": 0.125,
+        "strength": {
+          "tension_1_mpa": 973.9,
+          "compression_1_mpa": 163.5,
+          "tension_2_mpa": 8.3,
+          "compression_2_mpa": 36.9,
+          "shear_12_mpa": 23.7
+        }
+      },
+      {
+        "name": "cf_pw_as4_8552s",
+        "label": "Carbon plain weave prepreg, HexPly 8552S/AS4 3K, 193 g/m2",
+        "source": "NCAMP NCP-RP-2010-011 Rev B (2012), tables 3-1 and 3-3; RTD 70 F; moduli: mean of tension and compression; strengths: B-basis, no further reduction; shear strength at 5 % strain",
+        "form": "fabric",
+        "e1_mpa": 62090.0,
+        "e2_mpa": 62670.0,
+        "g12_mpa": 4960.0,
+        "nu12": 0.046,
+        "density_g_per_cm3": 1.57,
+        "ply_thickness_mm": 0.198,
+        "strength": {
+          "tension_1_mpa": 663.8,
+          "compression_1_mpa": 711.0,
+          "tension_2_mpa": 654.2,
+          "compression_2_mpa": 646.4,
+          "shear_12_mpa": 79.2
+        },
+        "no_growth_strain": { "tension_microstrain": 3000.0, "compression_microstrain": 3000.0 },
+        "conditions": [
+          {
+            "condition": "hot_wet",
+            "temperature_c": 80.0,
+            "moisture": "wet",
+            "source": "NCAMP NCP-RP-2010-011 Rev B (2012), tables 3-1 and 3-3; from RTD, ETD and ETW (250 F) by the interpolation of AGATE-WP3.3-033051-134, 1.5.6 (moisture at full effect, linear in the temperature, ETD value not above RTD); without ETD test (shear, transverse tension, moduli) the moisture part is that of the short-beam strength, 0.37; B-values Xt, Xc and S at 250 F are estimates of the report",
+            "e1_mpa": 62020.0,
+            "e2_mpa": 62160.0,
+            "g12_mpa": 2920.0,
+            "nu12": 0.052,
+            "strength": {
+              "tension_1_mpa": 745.0,
+              "compression_1_mpa": 433.8,
+              "tension_2_mpa": 726.2,
+              "compression_2_mpa": 404.0,
+              "shear_12_mpa": 41.9
+            }
+          },
+          {
+            "condition": "hot_wet_121",
+            "temperature_c": 121.0,
+            "moisture": "wet",
+            "source": "NCAMP NCP-RP-2010-011 Rev B (2012), tables 3-1 and 3-3; ETW 250 F as tested; B-values Xt, Xc and S at 250 F are estimates of the report",
+            "e1_mpa": 61710.0,
+            "e2_mpa": 61740.0,
+            "g12_mpa": 2210.0,
+            "nu12": 0.054,
+            "strength": {
+              "tension_1_mpa": 773.3,
+              "compression_1_mpa": 391.4,
+              "tension_2_mpa": 751.3,
+              "compression_2_mpa": 341.4,
+              "shear_12_mpa": 29.0
+            }
+          }
+        ]
+      },
+      {
+        "name": "cf_ud_t700g_2510",
+        "label": "Carbon UD prepreg, Toray P707AG-15, T700G/#2510, 150 g/m2, vacuum bag cure 132 C",
+        "source": "AGATE-WP3.3-033051-135 (2002), summary table 3.1.1; RTD 75 F; moduli: mean of tension and compression; strengths: B-basis, no further reduction",
+        "form": "unidirectional",
+        "e1_mpa": 118910.0,
+        "e2_mpa": 9270.0,
+        "g12_mpa": 4230.0,
+        "nu12": 0.309,
+        "density_g_per_cm3": 1.54,
+        "ply_thickness_mm": 0.152,
+        "strength": {
+          "tension_1_mpa": 1911.7,
+          "compression_1_mpa": 1281.0,
+          "tension_2_mpa": 42.8,
+          "compression_2_mpa": 180.3,
+          "shear_12_mpa": 145.5
+        },
+        "no_growth_strain": { "tension_microstrain": 3000.0, "compression_microstrain": 3000.0 },
+        "conditions": [
+          {
+            "condition": "hot_dry",
+            "temperature_c": 82.2,
+            "moisture": "dry",
+            "source": "AGATE-WP3.3-033051-135 (2002), summary table 3.1.1; ETD 180 F, dry",
+            "e1_mpa": 120660.0,
+            "e2_mpa": 7980.0,
+            "g12_mpa": 3510.0,
+            "nu12": 0.309,
+            "strength": {
+              "tension_1_mpa": 1941.8,
+              "compression_1_mpa": 1246.1,
+              "tension_2_mpa": 37.8,
+              "compression_2_mpa": 134.1,
+              "shear_12_mpa": 120.7
+            }
+          },
+          {
+            "condition": "hot_wet",
+            "temperature_c": 82.2,
+            "moisture": "wet",
+            "source": "AGATE-WP3.3-033051-135 (2002), summary table 3.1.1; ETW 180 F, equilibrium at 85 % relative humidity",
+            "e1_mpa": 119490.0,
+            "e2_mpa": 7150.0,
+            "g12_mpa": 3120.0,
+            "nu12": 0.323,
+            "strength": {
+              "tension_1_mpa": 1988.6,
+              "compression_1_mpa": 1064.5,
+              "tension_2_mpa": 22.7,
+              "compression_2_mpa": 105.7,
+              "shear_12_mpa": 89.5
+            }
+          }
+        ]
+      },
+      {
+        "name": "cf_pw_t700s_2510",
+        "label": "Carbon plain weave prepreg, Toray F6273C-07M, T700S/#2510, vacuum bag cure 132 C",
+        "source": "AGATE-WP3.3-033051-134 Rev. 2 (2002), summary table 3.1.1; RTD 75 F; moduli: mean of tension and compression; strengths: B-basis, no further reduction",
+        "form": "fabric",
+        "e1_mpa": 55350.0,
+        "e2_mpa": 53960.0,
+        "g12_mpa": 4210.0,
+        "nu12": 0.042,
+        "density_g_per_cm3": 1.5,
+        "ply_thickness_mm": 0.218,
+        "strength": {
+          "tension_1_mpa": 847.7,
+          "compression_1_mpa": 603.6,
+          "tension_2_mpa": 674.0,
+          "compression_2_mpa": 626.1,
+          "shear_12_mpa": 124.7
+        },
+        "no_growth_strain": { "tension_microstrain": 3000.0, "compression_microstrain": 3000.0 },
+        "conditions": [
+          {
+            "condition": "hot_dry",
+            "temperature_c": 82.2,
+            "moisture": "dry",
+            "source": "AGATE-WP3.3-033051-134 Rev. 2 (2002), summary table 3.1.1; ETD 180 F, dry",
+            "e1_mpa": 55810.0,
+            "e2_mpa": 53680.0,
+            "g12_mpa": 3560.0,
+            "nu12": 0.037,
+            "strength": {
+              "tension_1_mpa": 896.9,
+              "compression_1_mpa": 565.6,
+              "tension_2_mpa": 727.9,
+              "compression_2_mpa": 579.0,
+              "shear_12_mpa": 99.9
+            }
+          },
+          {
+            "condition": "hot_wet",
+            "temperature_c": 82.2,
+            "moisture": "wet",
+            "source": "AGATE-WP3.3-033051-134 Rev. 2 (2002), summary table 3.1.1; ETW 180 F, equilibrium at 85 % relative humidity",
+            "e1_mpa": 56310.0,
+            "e2_mpa": 54460.0,
+            "g12_mpa": 3170.0,
+            "nu12": 0.029,
+            "strength": {
+              "tension_1_mpa": 975.1,
+              "compression_1_mpa": 404.4,
+              "tension_2_mpa": 779.0,
+              "compression_2_mpa": 429.3,
+              "shear_12_mpa": 70.2
+            }
+          }
+        ]
+      },
+      {
+        "name": "gf_7781_2510",
+        "label": "E-glass fabric prepreg, Toray FGF7781-07I, 7781/#2510, vacuum bag cure 132 C",
+        "source": "AGATE-WP3.3-033051-136 Rev. 1 (2002), summary table 3.1.1; RTD 75 F; moduli: mean of tension and compression; strengths: B-basis, no further reduction",
+        "form": "fabric",
+        "e1_mpa": 24980.0,
+        "e2_mpa": 23830.0,
+        "g12_mpa": 4370.0,
+        "nu12": 0.14,
+        "density_g_per_cm3": 1.81,
+        "ply_thickness_mm": 0.264,
+        "strength": {
+          "tension_1_mpa": 415.1,
+          "compression_1_mpa": 476.1,
+          "tension_2_mpa": 323.9,
+          "compression_2_mpa": 416.6,
+          "shear_12_mpa": 118.5
+        },
+        "conditions": [
+          {
+            "condition": "hot_dry",
+            "temperature_c": 82.2,
+            "moisture": "dry",
+            "source": "AGATE-WP3.3-033051-136 Rev. 1 (2002), summary table 3.1.1; ETD 180 F, dry",
+            "e1_mpa": 24620.0,
+            "e2_mpa": 23150.0,
+            "g12_mpa": 3710.0,
+            "nu12": 0.128,
+            "strength": {
+              "tension_1_mpa": 420.1,
+              "compression_1_mpa": 393.8,
+              "tension_2_mpa": 350.5,
+              "compression_2_mpa": 340.8,
+              "shear_12_mpa": 98.6
+            }
+          },
+          {
+            "condition": "hot_wet",
+            "temperature_c": 82.2,
+            "moisture": "wet",
+            "source": "AGATE-WP3.3-033051-136 Rev. 1 (2002), summary table 3.1.1; ETW 180 F, equilibrium at 85 % relative humidity",
+            "e1_mpa": 22990.0,
+            "e2_mpa": 21710.0,
+            "g12_mpa": 3150.0,
+            "nu12": 0.115,
+            "strength": {
+              "tension_1_mpa": 319.0,
+              "compression_1_mpa": 318.0,
+              "tension_2_mpa": 272.3,
+              "compression_2_mpa": 274.2,
+              "shear_12_mpa": 74.8
+            }
+          }
+        ]
+      },
+      {
+        "name": "gf_7781_mgs418_wet",
+        "label": "E-glass fabric 7781 / MGS 418, wet lay-up, vacuum bag",
+        "source": "AGATE-WP3.3-033051-114 (wet lay-up), summary table 3.1.1; tested in the fill direction only, used for both directions; RTD 75 F; moduli: mean of tension and compression; strengths: B-basis, no further reduction",
+        "form": "fabric",
+        "e1_mpa": 18620.0,
+        "e2_mpa": 18620.0,
+        "g12_mpa": 3030.0,
+        "nu12": 0.118,
+        "density_g_per_cm3": 1.68,
+        "ply_thickness_mm": 0.274,
+        "strength": {
+          "tension_1_mpa": 284.4,
+          "compression_1_mpa": 294.0,
+          "tension_2_mpa": 284.4,
+          "compression_2_mpa": 294.0,
+          "shear_12_mpa": 99.0
+        },
+        "conditions": [
+          {
+            "condition": "hot_dry",
+            "temperature_c": 82.2,
+            "moisture": "dry",
+            "source": "AGATE-WP3.3-033051-114 (wet lay-up), summary table 3.1.1; ETD 180 F, dry",
+            "e1_mpa": 17310.0,
+            "e2_mpa": 17310.0,
+            "g12_mpa": 1590.0,
+            "nu12": 0.087,
+            "strength": {
+              "tension_1_mpa": 244.6,
+              "compression_1_mpa": 178.8,
+              "tension_2_mpa": 244.6,
+              "compression_2_mpa": 178.8,
+              "shear_12_mpa": 60.3
+            }
+          },
+          {
+            "condition": "hot_wet",
+            "temperature_c": 82.2,
+            "moisture": "wet",
+            "source": "AGATE-WP3.3-033051-114 (wet lay-up), summary table 3.1.1; ETW 180 F, equilibrium at 85 % relative humidity",
+            "e1_mpa": 17200.0,
+            "e2_mpa": 17200.0,
+            "g12_mpa": 1720.0,
+            "nu12": 0.107,
+            "strength": {
+              "tension_1_mpa": 227.5,
+              "compression_1_mpa": 173.7,
+              "tension_2_mpa": 227.5,
+              "compression_2_mpa": 173.7,
+              "shear_12_mpa": 53.0
+            }
+          }
+        ]
+      },
+      {
+        "name": "cf_pw_3k_mgs418_wet",
+        "label": "Carbon plain weave 3K / MGS 418, wet lay-up, vacuum bag",
+        "source": "AGATE-WP3.3-033051-115 (wet lay-up), summary table 3.1.1; tested in the fill direction only, used for both directions; RTD 75 F; moduli: mean of tension and compression; strengths: B-basis, no further reduction",
+        "form": "fabric",
+        "e1_mpa": 45370.0,
+        "e2_mpa": 45370.0,
+        "g12_mpa": 2340.0,
+        "nu12": 0.074,
+        "density_g_per_cm3": 1.36,
+        "ply_thickness_mm": 0.264,
+        "strength": {
+          "tension_1_mpa": 392.9,
+          "compression_1_mpa": 368.5,
+          "tension_2_mpa": 392.9,
+          "compression_2_mpa": 368.5,
+          "shear_12_mpa": 97.4
+        },
+        "no_growth_strain": { "tension_microstrain": 3000.0, "compression_microstrain": 3000.0 },
+        "conditions": [
+          {
+            "condition": "hot_dry",
+            "temperature_c": 82.2,
+            "moisture": "dry",
+            "source": "AGATE-WP3.3-033051-115 (wet lay-up), summary table 3.1.1; ETD 180 F, dry",
+            "e1_mpa": 45020.0,
+            "e2_mpa": 45020.0,
+            "g12_mpa": 1590.0,
+            "nu12": 0.064,
+            "strength": {
+              "tension_1_mpa": 404.4,
+              "compression_1_mpa": 269.4,
+              "tension_2_mpa": 404.4,
+              "compression_2_mpa": 269.4,
+              "shear_12_mpa": 61.2
+            }
+          },
+          {
+            "condition": "hot_wet",
+            "temperature_c": 82.2,
+            "moisture": "wet",
+            "source": "AGATE-WP3.3-033051-115 (wet lay-up), summary table 3.1.1; ETW 180 F, equilibrium at 85 % relative humidity",
+            "e1_mpa": 44200.0,
+            "e2_mpa": 44200.0,
+            "g12_mpa": 1790.0,
+            "nu12": 0.055,
+            "strength": {
+              "tension_1_mpa": 399.1,
+              "compression_1_mpa": 224.9,
+              "tension_2_mpa": 399.1,
+              "compression_2_mpa": 224.9,
+              "shear_12_mpa": 53.2
+            }
+          }
+        ]
+      }
+    ],
+    "core_materials": [
+      {
+        "name": "pvc_h60",
+        "label": "PVC foam Divinycell H60, 60 kg/m3",
+        "source": "Diab Divinycell H technical data, rev19 SI (2020), rev26 (2026): nominal density, shear modulus, tensile modulus (in-plane modulus, assumption); guaranteed minimum shear and compressive strength at 23 C, no further reduction",
+        "kind": "foam",
+        "density_kg_per_m3": 60.0,
+        "shear_modulus_xz_mpa": 20.0,
+        "shear_modulus_yz_mpa": 20.0,
+        "e_in_plane_mpa": 75.0,
+        "g_in_plane_mpa": 20.0,
+        "shear_strength_mpa": 0.63,
+        "compressive_strength_mpa": 0.7,
+        "conditions": [
+          {
+            "condition": "hot_wet",
+            "temperature_c": 80.0,
+            "moisture": "wet",
+            "source": "ASSUMPTION: moduli x 0.59, the compressive modulus of Divinycell H100 at 80 C (between 100 MPa at 70 C and 56 MPa at 90 C) over 132 MPa at 25 C, Laux and Thomsen, J. Sandwich Struct. Mater. 2017; strengths x 0.50 (they fall more than the moduli); no effect of moisture (closed cells). The manufacturer gives 70 C as the limit of continuous service",
+            "shear_modulus_xz_mpa": 11.8,
+            "shear_modulus_yz_mpa": 11.8,
+            "e_in_plane_mpa": 44.2,
+            "g_in_plane_mpa": 11.8,
+            "shear_strength_mpa": 0.315,
+            "compressive_strength_mpa": 0.35
+          }
+        ]
+      },
+      {
+        "name": "pvc_h80",
+        "label": "PVC foam Divinycell H80, 80 kg/m3",
+        "source": "Diab Divinycell H technical data, rev19 SI (2020), rev26 (2026): nominal density, shear modulus, tensile modulus (in-plane modulus, assumption); guaranteed minimum shear and compressive strength at 23 C, no further reduction",
+        "kind": "foam",
+        "density_kg_per_m3": 80.0,
+        "shear_modulus_xz_mpa": 27.0,
+        "shear_modulus_yz_mpa": 27.0,
+        "e_in_plane_mpa": 95.0,
+        "g_in_plane_mpa": 27.0,
+        "shear_strength_mpa": 0.95,
+        "compressive_strength_mpa": 1.15,
+        "conditions": [
+          {
+            "condition": "hot_wet",
+            "temperature_c": 80.0,
+            "moisture": "wet",
+            "source": "ASSUMPTION: moduli x 0.59, the compressive modulus of Divinycell H100 at 80 C (between 100 MPa at 70 C and 56 MPa at 90 C) over 132 MPa at 25 C, Laux and Thomsen, J. Sandwich Struct. Mater. 2017; strengths x 0.50 (they fall more than the moduli); no effect of moisture (closed cells). The manufacturer gives 70 C as the limit of continuous service",
+            "shear_modulus_xz_mpa": 15.9,
+            "shear_modulus_yz_mpa": 15.9,
+            "e_in_plane_mpa": 56.0,
+            "g_in_plane_mpa": 15.9,
+            "shear_strength_mpa": 0.475,
+            "compressive_strength_mpa": 0.575
+          }
+        ]
+      },
+      {
+        "name": "pvc_h100",
+        "label": "PVC foam Divinycell H100, 100 kg/m3",
+        "source": "Diab Divinycell H technical data, rev19 SI (2020), rev26 (2026): nominal density, shear modulus, tensile modulus (in-plane modulus, assumption); guaranteed minimum shear and compressive strength at 23 C, no further reduction",
+        "kind": "foam",
+        "density_kg_per_m3": 100.0,
+        "shear_modulus_xz_mpa": 35.0,
+        "shear_modulus_yz_mpa": 35.0,
+        "e_in_plane_mpa": 130.0,
+        "g_in_plane_mpa": 35.0,
+        "shear_strength_mpa": 1.4,
+        "compressive_strength_mpa": 1.65,
+        "conditions": [
+          {
+            "condition": "hot_wet",
+            "temperature_c": 80.0,
+            "moisture": "wet",
+            "source": "ASSUMPTION: moduli x 0.59, the compressive modulus of Divinycell H100 at 80 C (between 100 MPa at 70 C and 56 MPa at 90 C) over 132 MPa at 25 C, Laux and Thomsen, J. Sandwich Struct. Mater. 2017; strengths x 0.50 (they fall more than the moduli); no effect of moisture (closed cells). The manufacturer gives 70 C as the limit of continuous service",
+            "shear_modulus_xz_mpa": 20.6,
+            "shear_modulus_yz_mpa": 20.6,
+            "e_in_plane_mpa": 76.7,
+            "g_in_plane_mpa": 20.6,
+            "shear_strength_mpa": 0.7,
+            "compressive_strength_mpa": 0.825
+          }
+        ]
+      },
+      {
+        "name": "pmi_rohacell_51",
+        "label": "PMI foam ROHACELL 51 IG-F, 52 kg/m3",
+        "source": "Evonik ROHACELL IG/IG-F Technical Information, January 2014: density, shear modulus, elastic modulus, shear and compressive strength x 0.696",
+        "kind": "foam",
+        "density_kg_per_m3": 52.0,
+        "shear_modulus_xz_mpa": 19.0,
+        "shear_modulus_yz_mpa": 19.0,
+        "e_in_plane_mpa": 70.0,
+        "g_in_plane_mpa": 19.0,
+        "shear_strength_mpa": 0.56,
+        "compressive_strength_mpa": 0.63
+      },
+      {
+        "name": "pmi_rohacell_71",
+        "label": "PMI foam ROHACELL 71 IG-F, 75 kg/m3",
+        "source": "Evonik ROHACELL IG/IG-F Technical Information, January 2014: density, shear modulus, elastic modulus, shear and compressive strength x 0.696",
+        "kind": "foam",
+        "density_kg_per_m3": 75.0,
+        "shear_modulus_xz_mpa": 29.0,
+        "shear_modulus_yz_mpa": 29.0,
+        "e_in_plane_mpa": 92.0,
+        "g_in_plane_mpa": 29.0,
+        "shear_strength_mpa": 0.9,
+        "compressive_strength_mpa": 1.04
+      },
+      {
+        "name": "nomex_hrh10_1_8_3_0",
+        "label": "Aramid paper honeycomb HexWeb HRH-10-1/8-3.0, 48 kg/m3, ribbon (L) along the laminate x axis",
+        "source": "Hexcel HexWeb HRH-10 Product Data Sheet (2017), 0.5 in thick: typical plate shear moduli L 6.0 ksi (G_xz), W 3.5 ksi (G_yz); minimum strengths, no further reduction: plate shear W 85 psi (the weaker direction), stabilized compression 270 psi; typical stabilized compressive modulus 20 ksi",
+        "kind": "honeycomb",
+        "density_kg_per_m3": 48.0,
+        "shear_modulus_xz_mpa": 41.4,
+        "shear_modulus_yz_mpa": 24.1,
+        "e_in_plane_mpa": 0.0,
+        "g_in_plane_mpa": 0.0,
+        "shear_strength_mpa": 0.59,
+        "compressive_strength_mpa": 1.86,
+        "e_through_thickness_mpa": 138.0,
+        "cell_size_mm": 3.2,
+        "conditions": [
+          {
+            "condition": "hot_dry",
+            "temperature_c": 82.2,
+            "moisture": "dry",
+            "source": "values of the material times the ratios 180 F / 70 F dry read from the charts of the NIAR core qualification (JAMS 2025, slides 20, 22-28): G L 0.87, G W 0.91, shear strength W 0.90, compressive strength 0.90, compressive modulus 0.86",
+            "shear_modulus_xz_mpa": 36.0,
+            "shear_modulus_yz_mpa": 21.9,
+            "e_in_plane_mpa": 0.0,
+            "g_in_plane_mpa": 0.0,
+            "shear_strength_mpa": 0.53,
+            "compressive_strength_mpa": 1.68,
+            "e_through_thickness_mpa": 119.0
+          },
+          {
+            "condition": "hot_wet",
+            "temperature_c": 82.2,
+            "moisture": "wet",
+            "source": "ASSUMPTION for shear: hot_dry times the measured wet/dry ratio of the stabilized compression at 180 F (NIAR core qualification, JAMS 2025, slide 20: modulus 0.82, strength 0.77); compression and its modulus as measured there. No wet shear test is published",
+            "shear_modulus_xz_mpa": 29.5,
+            "shear_modulus_yz_mpa": 18.0,
+            "e_in_plane_mpa": 0.0,
+            "g_in_plane_mpa": 0.0,
+            "shear_strength_mpa": 0.41,
+            "compressive_strength_mpa": 1.29,
+            "e_through_thickness_mpa": 98.0
+          }
+        ]
+      },
+      {
+        "name": "nomex_hrh10_3_16_2_0",
+        "label": "Aramid paper honeycomb HexWeb HRH-10-3/16-2.0, 32 kg/m3, ribbon (L) along the laminate x axis",
+        "source": "Hexcel HexWeb HRH-10 Product Data Sheet (2017), 0.5 in thick: typical plate shear moduli L 4.3 ksi (G_xz), W 2.1 ksi (G_yz); minimum strengths, no further reduction: plate shear W 45 psi (the weaker direction), stabilized compression 105 psi; typical stabilized compressive modulus 11 ksi",
+        "kind": "honeycomb",
+        "density_kg_per_m3": 32.0,
+        "shear_modulus_xz_mpa": 29.6,
+        "shear_modulus_yz_mpa": 14.5,
+        "e_in_plane_mpa": 0.0,
+        "g_in_plane_mpa": 0.0,
+        "shear_strength_mpa": 0.31,
+        "compressive_strength_mpa": 0.72,
+        "e_through_thickness_mpa": 75.8,
+        "cell_size_mm": 4.8,
+        "conditions": [
+          {
+            "condition": "hot_dry",
+            "temperature_c": 82.2,
+            "moisture": "dry",
+            "source": "values of the material times the ratios of nomex_hrh10_1_8_3_0 (same paper and resin, assumption): G L 0.87, G W 0.91, shear strength 0.90, compressive strength 0.90, compressive modulus 0.86",
+            "shear_modulus_xz_mpa": 25.8,
+            "shear_modulus_yz_mpa": 13.2,
+            "e_in_plane_mpa": 0.0,
+            "g_in_plane_mpa": 0.0,
+            "shear_strength_mpa": 0.28,
+            "compressive_strength_mpa": 0.65,
+            "e_through_thickness_mpa": 65.2
+          },
+          {
+            "condition": "hot_wet",
+            "temperature_c": 82.2,
+            "moisture": "wet",
+            "source": "ASSUMPTION: values of the material times the ratios of nomex_hrh10_1_8_3_0 (same paper and resin, assumption): G L 0.71, G W 0.75, shear strength 0.69, compressive strength 0.69, compressive modulus 0.71",
+            "shear_modulus_xz_mpa": 21.1,
+            "shear_modulus_yz_mpa": 10.8,
+            "e_in_plane_mpa": 0.0,
+            "g_in_plane_mpa": 0.0,
+            "shear_strength_mpa": 0.22,
+            "compressive_strength_mpa": 0.5,
+            "e_through_thickness_mpa": 53.8
+          }
+        ]
+      }
+    ],
+    "stacks": [
+      {
+        "name": "wing_skin_glass_sandwich",
+        "label": "Wing/tail skin, glass fabric on 6 mm PVC foam; 0 deg ply outside only: unsymmetric (B != 0), typical for a hand lay-up shell",
+        "layers": [
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 1 },
+          { "ply": "gf_fabric_7781_300", "angle_deg": 0.0, "count": 1 },
+          { "core": "pvc_h60", "thickness_mm": 6.0 },
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "wing_skin_carbon_sandwich",
+        "label": "Wing/tail skin, carbon fabric on 5 mm PMI foam; 0 deg ply outside only: unsymmetric (B != 0)",
+        "layers": [
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 45.0, "count": 1 },
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 0.0, "count": 1 },
+          { "core": "pmi_rohacell_51", "thickness_mm": 5.0 },
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 45.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "d_nose_glass_sandwich",
+        "label": "D-nose, 2 + 2 glass fabric plies at 45 deg on 8 mm PVC foam; symmetric",
+        "layers": [
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 2 },
+          { "core": "pvc_h80", "thickness_mm": 8.0 },
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "d_nose_carbon_solid",
+        "label": "D-nose of a thin wing, solid carbon fabric [45/0]s; symmetric",
+        "layers": [
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 45.0, "count": 1 },
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 0.0, "count": 1 },
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 0.0, "count": 1 },
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 45.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "spar_web_carbon_sandwich",
+        "label": "Spar web, 2 + 2 carbon fabric plies at 45 deg on 10 mm PVC foam; symmetric",
+        "layers": [
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 45.0, "count": 2 },
+          { "core": "pvc_h100", "thickness_mm": 10.0 },
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 45.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "spar_web_glass_solid",
+        "label": "Spar or rear web, solid glass fabric at 45 deg (4 plies); symmetric",
+        "layers": [
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 4 }
+        ]
+      },
+      {
+        "name": "spar_cap_carbon_ud",
+        "label": "Spar cap, 12 carbon UD plies wrapped in glass fabric at 45 deg; symmetric. Real caps taper: replace the UD count by a thickness distribution in the project",
+        "layers": [
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 1 },
+          { "ply": "cf_ud_t700_300", "angle_deg": 0.0, "count": 12 },
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "control_skin_glass_sandwich",
+        "label": "Control-surface skin, glass fabric at 45 deg on 3 mm PVC foam; symmetric",
+        "layers": [
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 1 },
+          { "core": "pvc_h60", "thickness_mm": 3.0 },
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "control_skin_glass_solid",
+        "label": "Control-surface skin, solid glass [45/0/45] with light outer plies; symmetric",
+        "layers": [
+          { "ply": "gf_fabric_120_105", "angle_deg": 45.0, "count": 1 },
+          { "ply": "gf_fabric_7781_300", "angle_deg": 0.0, "count": 1 },
+          { "ply": "gf_fabric_120_105", "angle_deg": 45.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "fuselage_glass_sandwich",
+        "label": "Fuselage shell, glass fabric [45/0] faces on 10 mm PVC foam; symmetric",
+        "layers": [
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 1 },
+          { "ply": "gf_fabric_7781_300", "angle_deg": 0.0, "count": 1 },
+          { "core": "pvc_h80", "thickness_mm": 10.0 },
+          { "ply": "gf_fabric_7781_300", "angle_deg": 0.0, "count": 1 },
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "fuselage_glass_solid",
+        "label": "Fuselage shell, solid glass fabric [45/0]s; symmetric",
+        "layers": [
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 1 },
+          { "ply": "gf_fabric_7781_300", "angle_deg": 0.0, "count": 1 },
+          { "ply": "gf_fabric_7781_300", "angle_deg": 0.0, "count": 1 },
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "fuselage_cockpit_aramid",
+        "label": "Cockpit shell, aramid UD [45/-45/0/90]s with light glass cover plies (UV and surface protection); symmetric and balanced",
+        "layers": [
+          { "ply": "gf_fabric_120_105", "angle_deg": 45.0, "count": 1 },
+          { "ply": "ar_ud_kevlar49", "angle_deg": 45.0, "count": 1 },
+          { "ply": "ar_ud_kevlar49", "angle_deg": -45.0, "count": 1 },
+          { "ply": "ar_ud_kevlar49", "angle_deg": 0.0, "count": 1 },
+          { "ply": "ar_ud_kevlar49", "angle_deg": 90.0, "count": 1 },
+          { "ply": "ar_ud_kevlar49", "angle_deg": 90.0, "count": 1 },
+          { "ply": "ar_ud_kevlar49", "angle_deg": 0.0, "count": 1 },
+          { "ply": "ar_ud_kevlar49", "angle_deg": -45.0, "count": 1 },
+          { "ply": "ar_ud_kevlar49", "angle_deg": 45.0, "count": 1 },
+          { "ply": "gf_fabric_120_105", "angle_deg": 45.0, "count": 1 }
+        ]
+      }
+    ],
+    "crippling_curves": [
+      {
+        "name": "mil_hdbk_17_3f",
+        "source": "MIL-HDBK-17-3F Vol. 3 (17 June 2002) §5.7.2.3/5.7.2.4, Fig. 5.7.2.4(a)/(b), line digitised (±10 % in alpha, ±0.05 in beta), carbon/epoxy data (IM7/5250-4, IM8/HTA, AS/3501-6)",
+        "one_edge_free": { "alpha": 0.6, "beta": 0.76, "x_min": 0.7, "x_max": 10.0 },
+        "no_edge_free": { "alpha": 0.97, "beta": 0.85, "x_min": 1.4, "x_max": 14.0 },
+        "note": "Carbon/epoxy test data; applied to glass and hybrid laminates without own data (check by test)."
+      }
+    ]
+  },
+  "ply_fibres": {
+    "ar_ud_kevlar49": "aramid",
+    "cf_fabric_as4_195_4hs": "carbon",
+    "cf_pw_3k_mgs418_wet": "carbon",
+    "cf_pw_as4_8552s": "carbon",
+    "cf_pw_t700s_2510": "carbon",
+    "cf_ud_as4_8552": "carbon",
+    "cf_ud_t700_300": "carbon",
+    "cf_ud_t700g_2510": "carbon",
+    "gf_7781_2510": "glass",
+    "gf_7781_mgs418_wet": "glass",
+    "gf_fabric_120_105": "glass",
+    "gf_fabric_7781_300": "glass",
+    "gf_ud_eglass": "glass",
+    "gf_ud_s2_913": "glass"
+  },
+  "standard_stacks": [
+    {
+      "stack": "wing_skin_glass_sandwich",
+      "zone": "wing_skin",
+      "minimum": {
+        "reason": "impact and hail, walking on the surface during handling (minimum skin)",
+        "plies": [
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 2 }
+        ],
+        "core_thickness_mm": 5.0,
+        "core_density_kg_per_m3": 60.0
+      }
+    },
+    {
+      "stack": "wing_skin_carbon_sandwich",
+      "zone": "wing_skin",
+      "minimum": {
+        "reason": "impact and hail, walking on the surface during handling (minimum skin)",
+        "plies": [
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 45.0, "count": 2 }
+        ],
+        "core_thickness_mm": 4.0,
+        "core_density_kg_per_m3": 50.0
+      }
+    },
+    {
+      "stack": "d_nose_glass_sandwich",
+      "zone": "d_nose",
+      "minimum": {
+        "reason": "bird strike, hail and erosion at the leading edge",
+        "plies": [
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 4 }
+        ],
+        "core_thickness_mm": 6.0,
+        "core_density_kg_per_m3": 80.0
+      }
+    },
+    {
+      "stack": "d_nose_carbon_solid",
+      "zone": "d_nose",
+      "minimum": {
+        "reason": "leading-edge impact; buckling of the unstiffened nose",
+        "plies": [
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 45.0, "count": 2 },
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 0.0, "count": 2 }
+        ]
+      }
+    },
+    {
+      "stack": "spar_web_carbon_sandwich",
+      "zone": "spar_web",
+      "minimum": {
+        "reason": "web stability and load introduction of the fittings (minimum core)",
+        "plies": [
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 45.0, "count": 4 }
+        ],
+        "core_thickness_mm": 8.0
+      }
+    },
+    {
+      "stack": "spar_web_glass_solid",
+      "zone": "spar_web",
+      "minimum": {
+        "reason": "shear buckling of the web, hinge and actuator fittings",
+        "plies": [
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 4 }
+        ]
+      }
+    },
+    {
+      "stack": "spar_cap_carbon_ud",
+      "zone": "spar_cap",
+      "minimum": {
+        "reason": "minimum cap at the tip: rib and tip-fairing attachment, handling",
+        "plies": [
+          { "ply": "cf_ud_t700_300", "angle_deg": 0.0, "count": 4 }
+        ]
+      }
+    },
+    {
+      "stack": "control_skin_glass_sandwich",
+      "zone": "control_surface_skin",
+      "minimum": {
+        "reason": "hangar rash and handling (minimum skin)",
+        "plies": [
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 2 }
+        ],
+        "core_thickness_mm": 3.0
+      }
+    },
+    {
+      "stack": "control_skin_glass_solid",
+      "zone": "control_surface_skin",
+      "minimum": {
+        "reason": "hangar rash, hail and handling (minimum skin)",
+        "plies": [
+          { "ply": "gf_fabric_120_105", "angle_deg": 45.0, "count": 2 }
+        ]
+      }
+    },
+    {
+      "stack": "fuselage_glass_sandwich",
+      "zone": "fuselage_shell",
+      "minimum": {
+        "reason": "impact, local loads, walking and handling (minimum shell)",
+        "plies": [
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 2 },
+          { "ply": "gf_fabric_7781_300", "angle_deg": 0.0, "count": 2 }
+        ],
+        "core_thickness_mm": 8.0,
+        "core_density_kg_per_m3": 80.0
+      }
+    },
+    {
+      "stack": "fuselage_glass_solid",
+      "zone": "fuselage_shell",
+      "minimum": {
+        "reason": "impact, local loads, walking and handling (minimum shell)",
+        "plies": [
+          { "ply": "gf_fabric_7781_300", "angle_deg": 45.0, "count": 2 },
+          { "ply": "gf_fabric_7781_300", "angle_deg": 0.0, "count": 2 }
+        ]
+      }
+    },
+    {
+      "stack": "fuselage_cockpit_aramid",
+      "zone": "fuselage_shell",
+      "minimum": {
+        "reason": "crash energy absorption and penetration resistance around the occupants",
+        "plies": [
+          { "ply": "ar_ud_kevlar49", "angle_deg": 45.0, "count": 2 },
+          { "ply": "ar_ud_kevlar49", "angle_deg": -45.0, "count": 2 }
+        ]
+      }
+    }
+  ]
+}

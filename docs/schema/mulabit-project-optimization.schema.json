@@ -1,0 +1,1344 @@
+{
+  "$defs": {
+    "ComponentOptimization": {
+      "description": "Optimization of one component.",
+      "properties": {
+        "added_groups": {
+          "description": "Ply groups added by the screening (German labels).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "component": {
+          "description": "Owner key (\"wing\", \"wing/aileron\", \"fuselage/rear\", ...).",
+          "type": "string"
+        },
+        "constraint_margin_optimized": {
+          "default": null,
+          "description": "Smallest margin of the owner's response constraints (section and ply strength of every zone, the shells without zone, buckling) as the optimizer evaluated its final design; equal to the smallest of these margins in the verification run (docs/OPTIMIZER.md); null: no response.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "continuous_stop": {
+          "$ref": "#/$defs/StopReason"
+        },
+        "count": {
+          "description": "How often the aircraft has this part: 2 for a half wing or half tail and its control surfaces, the number of fins, 1 for the fuselage.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "discrete_stop": {
+          "$ref": "#/$defs/StopReason"
+        },
+        "evaluations": {
+          "description": "Design evaluations (both stages, without the verification).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "iterations": {
+          "description": "Iterations of the continuous stage.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mass_continuous_kg": {
+          "description": "Mass of the continuous optimum (lower bound of the discrete design) [kg]; null without variables.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mass_initial_kg": {
+          "description": "Zone mass of the modelled part (one of `count`) [kg], initial and optimized.",
+          "format": "double",
+          "type": "number"
+        },
+        "mass_optimized_kg": {
+          "format": "double",
+          "type": "number"
+        },
+        "runtime_s": {
+          "description": "Wall-clock time [s] spent on this component: initial evaluation, search, repair under the updated loads. The runs of the whole project before and after are only in the total `runtime_s`.",
+          "format": "double",
+          "type": "number"
+        },
+        "selection_active": {
+          "description": "Selectable design variables of the component that are active (`optimizer.inactive_variables`, `fixed_zones`, master switches; docs/OPTIMIZER.md, \"Selection of the design variables\").",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "selection_total": {
+          "description": "Selectable design variables of the component (hinge spars not counted).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "strength_margin_initial": {
+          "description": "Smallest strength margin of the whole component (all shells, also those without zone) in the verification run; null = not evaluated.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "strength_margin_optimized": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "variables": {
+          "description": "Number of design variables (candidate groups included).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "added_groups",
+        "component",
+        "constraint_margin_optimized",
+        "continuous_stop",
+        "count",
+        "discrete_stop",
+        "evaluations",
+        "iterations",
+        "mass_continuous_kg",
+        "mass_initial_kg",
+        "mass_optimized_kg",
+        "runtime_s",
+        "selection_active",
+        "selection_total",
+        "strength_margin_initial",
+        "strength_margin_optimized",
+        "variables"
+      ],
+      "type": "object"
+    },
+    "Construction": {
+      "description": "Construction of a zone.",
+      "oneOf": [
+        {
+          "const": "sandwich",
+          "description": "A core is present.",
+          "type": "string"
+        },
+        {
+          "const": "solid_laminate",
+          "description": "Plies only.",
+          "type": "string"
+        }
+      ]
+    },
+    "ExcludedCheck": {
+      "description": "Smallest margin of a check left out of the optimization (`optimizer.excluded_checks`) in one component.",
+      "properties": {
+        "check": {
+          "$ref": "#/$defs/MarginCheck"
+        },
+        "component": {
+          "description": "Owner key (\"wing\", \"wing/aileron\", ...).",
+          "type": "string"
+        },
+        "load_case": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "margin_initial": {
+          "description": "Margin of the initial and of the optimized design (full runs); null: not evaluated.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "margin_optimized": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "station_m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sufficient": {
+          "type": "boolean"
+        },
+        "zone": {
+          "description": "Lay-up zone of the smallest margin of the optimized design; null: a shell outside the zones.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "check",
+        "component",
+        "load_case",
+        "margin_initial",
+        "margin_optimized",
+        "station_m",
+        "sufficient",
+        "zone"
+      ],
+      "type": "object"
+    },
+    "FrequencyLimits": {
+      "additionalProperties": false,
+      "description": "Frequency constraints of the optimizer from the stick model (docs/MODES.md): every given limit is a constraint; the mass case is the first one unless named.",
+      "properties": {
+        "mass_case": {
+          "description": "Mass case of the modes; absent: the first.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "min_wing_torsion_bending_ratio": {
+          "description": "Smallest ratio f(1st wing torsion) / f(1st wing bending), the smaller of the symmetric and the antisymmetric pair.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min_wing_torsion_frequency_hz": {
+          "description": "Smallest frequency of the first wing torsion mode (symmetric or antisymmetric) [Hz].",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "mass_case",
+        "min_wing_torsion_bending_ratio",
+        "min_wing_torsion_frequency_hz"
+      ],
+      "type": "object"
+    },
+    "FrequencyOptimization": {
+      "description": "A frequency limit before and after.",
+      "properties": {
+        "limit": {
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "description": "\"wing_torsion_bending_ratio\" or \"wing_torsion_frequency_hz\".",
+          "type": "string"
+        },
+        "ratio_optimized": {
+          "description": "value / limit of the optimized design (>= 1 fulfilled).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "value_initial": {
+          "description": "Value (ratio [-] or frequency [Hz]); null = not evaluated.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "value_optimized": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "limit",
+        "name",
+        "ratio_optimized",
+        "value_initial",
+        "value_optimized"
+      ],
+      "type": "object"
+    },
+    "Governing": {
+      "description": "What limits a zone.",
+      "oneOf": [
+        {
+          "const": "strength",
+          "description": "Strength RF of a zone (one ply less: RF < 1).",
+          "type": "string"
+        },
+        {
+          "const": "buckling",
+          "description": "Buckling RF of a zone.",
+          "type": "string"
+        },
+        {
+          "const": "stiffness",
+          "description": "A stiffness target of the component.",
+          "type": "string"
+        },
+        {
+          "const": "frequency",
+          "description": "A frequency limit of the stick model.",
+          "type": "string"
+        },
+        {
+          "const": "minimum_layup",
+          "description": "The zone's minimum lay-up.",
+          "type": "string"
+        },
+        {
+          "const": "manufacturing",
+          "description": "A manufacturing rule.",
+          "type": "string"
+        },
+        {
+          "const": "bounds",
+          "description": "The variable bounds and the construction (core thickness range, every face keeps a ply, web range and spacing).",
+          "type": "string"
+        },
+        {
+          "const": "fixed",
+          "description": "Not optimized (fixed zone, no variables, or not in any section).",
+          "type": "string"
+        }
+      ]
+    },
+    "ManufacturingRules": {
+      "additionalProperties": false,
+      "description": "Optional manufacturing rules of the optimizer (default: none; lay-ups may be unsymmetric and unbalanced).",
+      "properties": {
+        "balanced": {
+          "default": false,
+          "description": "Balanced stacks: every +theta group has a -theta partner of the same count (A16 = A26 = 0).",
+          "type": "boolean"
+        },
+        "max_consecutive_plies": {
+          "description": "Largest number of consecutive plies of the same material and angle.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_ply_drop": {
+          "description": "Largest difference of the total ply count between adjacent zones of a component (ply drop at the zone boundary).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "min_thickness_mm": {
+          "description": "Smallest total thickness of a zone [mm].",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "symmetric": {
+          "default": false,
+          "description": "Mirror-symmetric stacks: mirrored ply groups get the same count (the stack must be built mirror-wise).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "balanced",
+        "max_consecutive_plies",
+        "max_ply_drop",
+        "min_thickness_mm",
+        "symmetric"
+      ],
+      "type": "object"
+    },
+    "MarginCheck": {
+      "description": "The check a margin belongs to.",
+      "oneOf": [
+        {
+          "const": "section_strength",
+          "description": "Strength: smeared walls of the section analysis (j = safety factor).",
+          "type": "string"
+        },
+        {
+          "const": "ply_strength",
+          "description": "Strength: first-ply failure in the ply axes.",
+          "type": "string"
+        },
+        {
+          "const": "core_shear",
+          "description": "Strength: shear of a sandwich core (flat pressure bulkheads; the other cores are part of the section strength).",
+          "type": "string"
+        },
+        {
+          "const": "damage_tolerance",
+          "description": "Damage tolerance: fibre strain at LIMIT load against the no-growth strain (zones marked `pse` only).",
+          "type": "string"
+        },
+        {
+          "const": "panel_buckling",
+          "description": "Stability: panel buckling.",
+          "type": "string"
+        },
+        {
+          "const": "wrinkling",
+          "description": "Stability: face wrinkling of a sandwich.",
+          "type": "string"
+        },
+        {
+          "const": "dimpling",
+          "description": "Stability: intracell dimpling of a honeycomb sandwich.",
+          "type": "string"
+        },
+        {
+          "const": "column_buckling",
+          "description": "Stability: column buckling of a cap.",
+          "type": "string"
+        },
+        {
+          "const": "crippling",
+          "description": "Stability: crippling of a cap profile.",
+          "type": "string"
+        }
+      ]
+    },
+    "OptimizerSettings": {
+      "additionalProperties": false,
+      "description": "Settings of the lay-up optimizer (docs/OPTIMIZER.md). The optimizer sizes the ply groups (`count` layers) and cores of the lay-up zones for minimum mass under the strength, buckling, minimum lay-up, stiffness and manufacturing constraints. Every field has a default.",
+      "properties": {
+        "change_topology": {
+          "default": true,
+          "description": "Ply groups may be removed and added (project ply materials, angles 0/±45/90) and the core material may change (project core materials); a sandwich stays a sandwich, a solid laminate solid; default true.",
+          "type": "boolean"
+        },
+        "core_thickness_max_mm": {
+          "default": 30.0,
+          "description": "Largest core thickness [mm]; default 30.",
+          "format": "double",
+          "type": "number"
+        },
+        "core_thickness_min_mm": {
+          "default": 2.0,
+          "description": "Smallest core thickness the optimizer may choose [mm] (the zone's minimum lay-up may require more); default 2.",
+          "format": "double",
+          "type": "number"
+        },
+        "core_thickness_step_mm": {
+          "default": 1.0,
+          "description": "Step of the core thickness [mm] (available sheet thicknesses); default 1.",
+          "format": "double",
+          "type": "number"
+        },
+        "excluded_checks": {
+          "description": "Checks the optimizer leaves out of its constraints (default: none): \"section_strength\", \"ply_strength\", \"panel_buckling\", \"wrinkling\", \"dimpling\", \"column_buckling\", \"crippling\", \"damage_tolerance\". Only the optimization changes: `project run` evaluates every check, and the report of the optimizer shows the margins left out (docs/OPTIMIZER.md \"Checks left out\").",
+          "items": {
+            "$ref": "#/$defs/MarginCheck"
+          },
+          "type": "array"
+        },
+        "fixed_zones": {
+          "description": "Zones kept as they are, as \"<component>/<zone>\" (e.g. \"wing/spar_web\", \"wing/aileron/skin\", \"fuselage/rear/skin\"); the web of a fixed web zone also keeps its position.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "frequency_limits": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FrequencyLimits"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional frequency constraints of the stick model (off when absent)."
+        },
+        "inactive_variables": {
+          "description": "Design variables kept at their input value (still counted in the constraints and the mass), as ids: \"<component>/<zone>/plies/<layer>\", \"<component>/<zone>/taper/<layer>\", \"<component>/<zone>/core_thickness/<layer>\", \"<component>/<zone>/core_material/<layer>\" (layer: 1-based in the zone's stack), \"<component>/<zone>/topology\" (ply groups added or removed), \"<surface>/web/<number>\" (web position of wing, horizontal_tail, vertical_tail). Absent: every variable active.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "max_added_groups_per_zone": {
+          "default": 2,
+          "description": "Largest number of ply groups added to one zone; default 2.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_evaluations": {
+          "default": 1500,
+          "description": "Limit of the design evaluations per component (both stages); default 1500.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_iterations": {
+          "default": 25,
+          "description": "Iteration limit of the continuous stage per component; default 25.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_plies_dropped_per_station": {
+          "default": 4,
+          "description": "Largest number of plies dropped at one station; default 4.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_plies_per_group": {
+          "default": 20,
+          "description": "Largest number of plies of one ply group (stack layer); default 20.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "min_web_spacing_pct": {
+          "default": 10.0,
+          "description": "Smallest distance between two webs [% chord]; default 10.",
+          "format": "double",
+          "type": "number"
+        },
+        "move_webs": {
+          "default": true,
+          "description": "Web positions of the lifting surfaces as design variables (main spar ± `spar_position_range_pct`, auxiliary webs within their bounds; control-surface hinge spars stay); default true.",
+          "type": "boolean"
+        },
+        "ply_drop_spacing_plies": {
+          "default": 20.0,
+          "description": "Length of the ramp of one dropped ply [ply thicknesses]; default 20.",
+          "format": "double",
+          "type": "number"
+        },
+        "rules": {
+          "$ref": "#/$defs/ManufacturingRules",
+          "default": {
+            "balanced": false,
+            "symmetric": false
+          },
+          "description": "Optional manufacturing rules (all off by default)."
+        },
+        "sensitivities": {
+          "$ref": "#/$defs/SensitivityMethod",
+          "description": "Sensitivities of the continuous stage (docs/OPTIMIZER.md, \"Sensitivities\"): \"finite_difference\" (default: one full evaluation per variable) or \"analytic\" (faster: buckling from the eigenvalue sensitivity of the Ritz modes, the other responses from a re-run of the section analysis; may end at a heavier design)."
+        },
+        "spar_position_range_pct": {
+          "default": 5.0,
+          "description": "Range of the main spar (first web) around its input position [% chord]; default 5.",
+          "format": "double",
+          "type": "number"
+        },
+        "taper": {
+          "default": true,
+          "description": "Tapered ply groups (LIVT thickness distributions, spar caps) as ply counts per computed station; default true.",
+          "type": "boolean"
+        },
+        "web_control_surface_clearance_pct": {
+          "default": 3.0,
+          "description": "Smallest distance of an auxiliary web ahead of the most forward hinge line of the component's control surfaces [% chord] (hinge fittings, control-surface nose); default 3.",
+          "format": "double",
+          "type": "number"
+        },
+        "web_position_step_pct": {
+          "default": 0.5,
+          "description": "Grid step of the web positions [% chord]; default 0.5.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "change_topology",
+        "core_thickness_max_mm",
+        "core_thickness_min_mm",
+        "core_thickness_step_mm",
+        "excluded_checks",
+        "fixed_zones",
+        "frequency_limits",
+        "inactive_variables",
+        "max_added_groups_per_zone",
+        "max_evaluations",
+        "max_iterations",
+        "max_plies_dropped_per_station",
+        "max_plies_per_group",
+        "min_web_spacing_pct",
+        "move_webs",
+        "ply_drop_spacing_plies",
+        "rules",
+        "sensitivities",
+        "spar_position_range_pct",
+        "taper",
+        "web_control_surface_clearance_pct",
+        "web_position_step_pct"
+      ],
+      "type": "object"
+    },
+    "PlyRow": {
+      "description": "One row of the ply table of a zone.",
+      "properties": {
+        "angle_deg": {
+          "description": "Orientation [deg]; null for a core.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "\"ply\" or \"core\".",
+          "type": "string"
+        },
+        "material": {
+          "description": "Ply material or core name.",
+          "type": "string"
+        },
+        "plies": {
+          "description": "Number of plies; null for a core. Fractional for a thickness distribution (thickness / ply thickness at the reference station).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "thickness_distribution": {
+          "description": "Number of the thickness distribution (LIVT), if variable.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "thickness_mm": {
+          "description": "Thickness at the reference station [mm].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "angle_deg",
+        "kind",
+        "material",
+        "plies",
+        "thickness_distribution",
+        "thickness_mm"
+      ],
+      "type": "object"
+    },
+    "SensitivityMethod": {
+      "description": "How the continuous stage of the optimizer computes its sensitivities.",
+      "oneOf": [
+        {
+          "const": "analytic",
+          "description": "Semi-analytic: per variable the section analysis is re-run and the plate buckling factors follow from the recorded Ritz modes.",
+          "type": "string"
+        },
+        {
+          "const": "finite_difference",
+          "description": "One full evaluation (all buckling solves) per variable.",
+          "type": "string"
+        }
+      ]
+    },
+    "SpanValue": {
+      "additionalProperties": false,
+      "description": "A point of a spanwise table; the meaning of `value` is given by the field holding the table.",
+      "properties": {
+        "value": {
+          "description": "Value at y (unit see the containing field).",
+          "format": "double",
+          "type": "number"
+        },
+        "y_m": {
+          "description": "Span station y [m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "y_m"
+      ],
+      "type": "object"
+    },
+    "Stack": {
+      "additionalProperties": false,
+      "description": "A named stack: the layers from the outside to the inside. A stack with a core layer is a sandwich, otherwise a solid laminate.",
+      "properties": {
+        "label": {
+          "description": "Description.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "layers": {
+          "description": "Layers from the outside to the inside.",
+          "items": {
+            "$ref": "#/$defs/StackLayer"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Name used by the zones.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where the entry came from (e.g. \"library:<file>#<name>\" when it was imported from a material/stack library); absent: entered here. Informational; the project stays self-contained.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "label",
+        "layers",
+        "name",
+        "source"
+      ],
+      "type": "object"
+    },
+    "StackLayer": {
+      "additionalProperties": false,
+      "description": "A layer of a stack: `count` plies of one ply material at one angle, or plies whose thickness follows a linear distribution of the component (spar caps), or a core.",
+      "properties": {
+        "angle_deg": {
+          "description": "Ply orientation [deg] against the laminate x axis (span; fuselage: axis), -90..90.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "core": {
+          "description": "Core material name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "count": {
+          "description": "Number of plies (each `ply_thickness_mm`); give `count` or `thickness_distribution`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "ply": {
+          "description": "Ply material name; give `ply` or `core`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "thickness_distribution": {
+          "description": "Number of the component's linear distribution (LIVT) giving the thickness of this ply group [mm] over y (e.g. a tapered spar cap).",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "thickness_mm": {
+          "description": "Core thickness [mm].",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "angle_deg",
+        "core",
+        "count",
+        "ply",
+        "thickness_distribution",
+        "thickness_mm"
+      ],
+      "type": "object"
+    },
+    "StiffnessOptimization": {
+      "description": "A stiffness target before and after.",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "margin_optimized": {
+          "description": "Margin of the optimized design (RF = ratio or MoS = ratio - 1).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "ratio_initial": {
+          "description": "Ratio (>= 1 fulfilled); null = not evaluated.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ratio_optimized": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "margin_optimized",
+        "name",
+        "ratio_initial",
+        "ratio_optimized"
+      ],
+      "type": "object"
+    },
+    "StopReason": {
+      "description": "Why a stage stopped.",
+      "oneOf": [
+        {
+          "const": "converged",
+          "description": "Converged (continuous: steps below the tolerance; discrete: no improving move left).",
+          "type": "string"
+        },
+        {
+          "const": "iteration_limit",
+          "description": "`max_iterations` reached.",
+          "type": "string"
+        },
+        {
+          "const": "evaluation_limit",
+          "description": "`max_evaluations` reached.",
+          "type": "string"
+        },
+        {
+          "const": "no_variables",
+          "description": "Nothing to optimize.",
+          "type": "string"
+        }
+      ]
+    },
+    "TaperOptimization": {
+      "description": "A tapered ply group (LIVT distribution) before and after.",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "distribution": {
+          "description": "Number of the distribution (LIVT, 1-based in the component).",
+          "format": "int64",
+          "type": "integer"
+        },
+        "distribution_optimized": {
+          "description": "The proposed distribution (thickness [mm] over y, drops as ramps of `ply_drop_spacing_plies` ply thicknesses per ply ending at the stations).",
+          "items": {
+            "$ref": "#/$defs/SpanValue"
+          },
+          "type": "array"
+        },
+        "governing_detail": {
+          "description": "What stops one ply less per station (German).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "plies_initial": {
+          "description": "Plies of the input distribution at the stations (thickness / ply thickness, may be fractional).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "plies_optimized": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "ply": {
+          "type": "string"
+        },
+        "ply_thickness_mm": {
+          "format": "double",
+          "type": "number"
+        },
+        "stations_m": {
+          "description": "Computed stations [m] (ply drops end at these stations).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "zone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "component",
+        "distribution",
+        "distribution_optimized",
+        "governing_detail",
+        "plies_initial",
+        "plies_optimized",
+        "ply",
+        "ply_thickness_mm",
+        "stations_m",
+        "zone"
+      ],
+      "type": "object"
+    },
+    "WebOptimization": {
+      "description": "A web position before and after.",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "governing_detail": {
+          "description": "What stops one step either way (German).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "lower_pct": {
+          "description": "Range of the variable [% chord].",
+          "format": "double",
+          "type": "number"
+        },
+        "main_spar": {
+          "description": "Main spar (first web) or auxiliary web.",
+          "type": "boolean"
+        },
+        "notes": {
+          "description": "Remarks (German).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "number": {
+          "description": "Web number (STEG) and its shell.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "position_initial_pct": {
+          "description": "Position of the upper end [% chord] (the lower end and the attached contour boundaries move by the same amount).",
+          "format": "double",
+          "type": "number"
+        },
+        "position_optimized_pct": {
+          "format": "double",
+          "type": "number"
+        },
+        "shell": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "upper_pct": {
+          "format": "double",
+          "type": "number"
+        },
+        "zone": {
+          "description": "Lay-up zone of the web shell; null: none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "governing_detail",
+        "lower_pct",
+        "main_spar",
+        "notes",
+        "number",
+        "position_initial_pct",
+        "position_optimized_pct",
+        "shell",
+        "upper_pct",
+        "zone"
+      ],
+      "type": "object"
+    },
+    "ZoneOptimization": {
+      "description": "Result of one zone.",
+      "properties": {
+        "area_m2": {
+          "description": "Zone area of the modelled sections [m^2] (wing/tail: one half span).",
+          "format": "double",
+          "type": "number"
+        },
+        "buckling_load_case": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "buckling_margin_initial": {
+          "description": "Buckling margin (sandwich lambda/j, solid lambda; RF or MoS); null = no panel or no compression/shear.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "buckling_margin_optimized": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "buckling_station_m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "component": {
+          "type": "string"
+        },
+        "construction": {
+          "$ref": "#/$defs/Construction",
+          "description": "Sandwich or solid laminate (the same before and after)."
+        },
+        "feasible": {
+          "description": "All constraints of the zone are met in the verification run.",
+          "type": "boolean"
+        },
+        "governing": {
+          "$ref": "#/$defs/Governing",
+          "description": "What limits the zone."
+        },
+        "governing_detail": {
+          "description": "Per variable what stops one step less (German).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "layup_initial": {
+          "description": "Lay-up as text, outside to inside (\"glass_fabric 0°×1 / pvc_h80 6 mm / ...\").",
+          "type": "string"
+        },
+        "layup_optimized": {
+          "type": "string"
+        },
+        "mass_initial_kg": {
+          "description": "Zone mass [kg].",
+          "format": "double",
+          "type": "number"
+        },
+        "mass_optimized_kg": {
+          "format": "double",
+          "type": "number"
+        },
+        "minimum_fulfilled": {
+          "description": "Minimum lay-up contained (null: none given).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "notes": {
+          "description": "Remarks (German).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "optimized": {
+          "description": "The zone had design variables.",
+          "type": "boolean"
+        },
+        "plies_initial": {
+          "description": "Ply tables at the zone's reference station.",
+          "items": {
+            "$ref": "#/$defs/PlyRow"
+          },
+          "type": "array"
+        },
+        "plies_optimized": {
+          "items": {
+            "$ref": "#/$defs/PlyRow"
+          },
+          "type": "array"
+        },
+        "stack_initial": {
+          "type": "string"
+        },
+        "stack_optimized": {
+          "type": "string"
+        },
+        "strength_load_case": {
+          "description": "Load case and station of the optimized strength margin.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "strength_margin_initial": {
+          "description": "Strength margin of the zone (RF or MoS as `margin_kind`): the smaller of the section check and the per-ply check (first-ply failure); null = not evaluated (no allowables or no utilization).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "strength_margin_optimized": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "strength_station_m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "thickness_initial_mm": {
+          "description": "Total thickness at the reference station [mm].",
+          "format": "double",
+          "type": "number"
+        },
+        "thickness_optimized_mm": {
+          "format": "double",
+          "type": "number"
+        },
+        "zone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "area_m2",
+        "buckling_load_case",
+        "buckling_margin_initial",
+        "buckling_margin_optimized",
+        "buckling_station_m",
+        "component",
+        "construction",
+        "feasible",
+        "governing",
+        "governing_detail",
+        "label",
+        "layup_initial",
+        "layup_optimized",
+        "mass_initial_kg",
+        "mass_optimized_kg",
+        "minimum_fulfilled",
+        "notes",
+        "optimized",
+        "plies_initial",
+        "plies_optimized",
+        "stack_initial",
+        "stack_optimized",
+        "strength_load_case",
+        "strength_margin_initial",
+        "strength_margin_optimized",
+        "strength_station_m",
+        "thickness_initial_mm",
+        "thickness_optimized_mm",
+        "zone"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "urn:mulabit:project-optimization-schema",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The optimization document (`mulabit project optimize --json`).",
+  "properties": {
+    "components": {
+      "items": {
+        "$ref": "#/$defs/ComponentOptimization"
+      },
+      "type": "array"
+    },
+    "evaluations": {
+      "description": "Design evaluations of all components.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "excluded_checks": {
+      "description": "The checks left out of the optimization with their smallest margin per component; absent: every check is a constraint.",
+      "items": {
+        "$ref": "#/$defs/ExcludedCheck"
+      },
+      "type": "array"
+    },
+    "feasible": {
+      "description": "Every constraint met by the optimized design (verification run); the checks of `excluded_checks` are no constraints.",
+      "type": "boolean"
+    },
+    "feasible_initial": {
+      "description": "Strength, buckling, stiffness and minimum lay-up met by the initial design (the manufacturing rules are not checked for it).",
+      "type": "boolean"
+    },
+    "file": {
+      "type": "string"
+    },
+    "format": {
+      "description": "Always \"mulabit-project-optimization\".",
+      "type": "string"
+    },
+    "frequency_limits": {
+      "description": "Frequency limits (empty when none are given).",
+      "items": {
+        "$ref": "#/$defs/FrequencyOptimization"
+      },
+      "type": "array"
+    },
+    "load_basis": {
+      "description": "Always \"limit\".",
+      "type": "string"
+    },
+    "margin_kind": {
+      "description": "\"rf\" or \"mos\" (all margins of this document).",
+      "type": "string"
+    },
+    "mass_initial_kg": {
+      "description": "Zone mass of the whole aircraft [kg]: the component masses times their `count` (both halves of wing and tail).",
+      "format": "double",
+      "type": "number"
+    },
+    "mass_optimized_kg": {
+      "format": "double",
+      "type": "number"
+    },
+    "notes": {
+      "description": "Remarks (German).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "project": {
+      "type": "string"
+    },
+    "runtime_s": {
+      "description": "Wall-clock time [s] (optimization and verification).",
+      "format": "double",
+      "type": "number"
+    },
+    "safety_factor": {
+      "format": "double",
+      "type": "number"
+    },
+    "schema_version": {
+      "type": "string"
+    },
+    "settings": {
+      "$ref": "#/$defs/OptimizerSettings",
+      "description": "The settings used (defaults filled in)."
+    },
+    "stacks": {
+      "description": "Stacks of the optimized project that were changed or added (the proposal; `--apply` writes them with the zones' new stack names).",
+      "items": {
+        "$ref": "#/$defs/Stack"
+      },
+      "type": "array"
+    },
+    "stiffness_targets": {
+      "items": {
+        "$ref": "#/$defs/StiffnessOptimization"
+      },
+      "type": "array"
+    },
+    "tapers": {
+      "description": "Tapered ply groups (design variables).",
+      "items": {
+        "$ref": "#/$defs/TaperOptimization"
+      },
+      "type": "array"
+    },
+    "webs": {
+      "description": "Web positions of the lifting surfaces (design variables).",
+      "items": {
+        "$ref": "#/$defs/WebOptimization"
+      },
+      "type": "array"
+    },
+    "zones": {
+      "items": {
+        "$ref": "#/$defs/ZoneOptimization"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "components",
+    "evaluations",
+    "excluded_checks",
+    "feasible",
+    "feasible_initial",
+    "file",
+    "format",
+    "frequency_limits",
+    "load_basis",
+    "margin_kind",
+    "mass_initial_kg",
+    "mass_optimized_kg",
+    "notes",
+    "project",
+    "runtime_s",
+    "safety_factor",
+    "schema_version",
+    "settings",
+    "stacks",
+    "stiffness_targets",
+    "tapers",
+    "webs",
+    "zones"
+  ],
+  "title": "MULABIT project optimization",
+  "type": "object"
+}
