@@ -1,0 +1,1999 @@
+{
+  "format": "mulabit-project",
+  "schema_version": "1.0.0",
+  "name": "V-Leitwerk-Viersitzer",
+  "description": [
+    "Four-seater of composite construction with V-tail and fixed tricycle gear in the configuration of the Beechcraft V35B Bonanza (low wing, tractor engine 285 hp, utility category, 3400 lb), based on PUBLIC data only (FAA type certificate data sheet 3A15, J. C. Eckalbar, published specifications). NOT manufacturer data, NOT a substantiation: program demonstration only. Do not use for certification, construction, repair or operation.",
+    "The structure is our own composite design with preliminary lay-ups, NOT the structure of the real aircraft (sheet metal, retractable gear). Sources and estimates: SOURCES.md (examples/vtail4). Global axes: x aft from the datum of the certificate sheet (83.1 in ahead of the jack pads on the front spar), y right, z up (z = 0: propeller axis)."
+  ],
+  "reference_points": [
+    { "name": "engine_cg", "label": "Triebwerk SP", "x_m": 0.61, "z_m": -0.03 },
+    { "name": "nose_wheel", "label": "Bugrad", "x_m": 0.305, "z_m": -1.22 },
+    { "name": "main_gear", "label": "Hauptfahrwerk", "x_m": 2.464, "z_m": -1.22 }
+  ],
+  "speeds_kmh": { "VC": 305.6, "VD": 401.3, "VF": 225.9 },
+  "load_factors": { "flaps_positive": 2.0, "maneuver_negative": -1.76, "maneuver_positive": 4.4 },
+  "cg_limits": [
+    {
+      "mass_kg": 1315.4,
+      "forward": { "x_m": 1.9558 },
+      "aft": { "x_m": 2.1768 }
+    },
+    {
+      "mass_kg": 1360.8,
+      "forward": { "x_m": 1.9812 },
+      "aft": { "x_m": 2.1768 }
+    },
+    {
+      "mass_kg": 1542.2,
+      "forward": { "x_m": 2.0853 },
+      "aft": { "x_m": 2.1438 }
+    }
+  ],
+  "mass_cases": [
+    {
+      "name": "A",
+      "title": "MTOW 3400 lb, Tanks voll, 2 x 110 kg vorn, 2 x 81.85 kg hinten",
+      "mass_kg": 1542.2,
+      "fuel_kg": 201.4,
+      "loading_kg": { "front_passenger": 110.0, "pilot": 110.0, "rear_occupants": 81.85 },
+      "speeds_kmh": { "VA": 244.5 }
+    },
+    {
+      "name": "B",
+      "title": "Vordere Beladung: 2 x 77 kg vorn, Tanks voll",
+      "mass_kg": 1312.5,
+      "fuel_kg": 201.4,
+      "loading_kg": { "front_passenger": 77.0, "pilot": 77.0 },
+      "speeds_kmh": { "VA": 225.5 }
+    },
+    {
+      "name": "C",
+      "title": "Hintere Beladung: 4 x 77 kg, kein Gepäck, Kraftstoff 30 kg",
+      "mass_kg": 1295.1,
+      "fuel_kg": 30.0,
+      "loading_kg": { "front_passenger": 77.0, "pilot": 77.0, "rear_occupants": 77.0 },
+      "speeds_kmh": { "VA": 224.0 }
+    },
+    {
+      "name": "D",
+      "title": "Leicht: Pilot allein, Kraftstoff 30 kg",
+      "mass_kg": 1064.1,
+      "fuel_kg": 30.0,
+      "loading_kg": { "pilot": 77.0 },
+      "speeds_kmh": { "VA": 203.1 }
+    }
+  ],
+  "mass_breakdown": {
+    "empty_mass_kg": 957.1,
+    "source": "Standard empty weight 2110 lb of the V35B (all-aero.com, second data block); taken as the empty mass of this design",
+    "note": "Positions: x = arm of FAA TCDS 3A15 * 0.0254 m where the certificate sheet gives one, else estimates. The fixed gear instead of the retractable one is assumed mass-neutral (retraction mechanism against legs and fairings). The fuselage structure (empty mass minus all modelled parts) is derived.",
+    "items": [
+      {
+        "name": "engine_group",
+        "label": "Triebwerksgruppe",
+        "category": "empty",
+        "mass_kg": 254.0,
+        "attached_to": "fuselage",
+        "at": "engine_cg",
+        "inertia_box": { "x_m": 1.0, "y_m": 0.85, "z_m": 0.6 },
+        "note": "estimate: Continental IO-520-BB 462.7 lb = 209.9 kg (520 series specification sheet, SOURCES.md [ENG]) + engine mount with nose-gear support 14, exhaust 8, engine oil 10 qt 8.5, baffles and cowling with cowl flaps 14 = 254.4, entered 254 kg; centre of gravity 24 in aft of the datum (estimate between the oil at +25 in, the alternator at +11 in and the starter at +39 in of the certificate sheet)"
+      },
+      {
+        "name": "propeller",
+        "label": "Propeller",
+        "category": "empty",
+        "mass_kg": 30.84,
+        "attached_to": "fuselage",
+        "position": { "x_m": 0.025, "y_m": 0.0, "z_m": 0.0 },
+        "inertia_kg_m2": { "xx": 5.3, "yy": 2.65, "zz": 2.65, "xy": 0.0, "xz": 0.0, "yz": 0.0 },
+        "source": "FAA TCDS 3A15 rev. 98, item 18 (McCauley 3A32C406, 63 lb, spinner 5 lb, arm +1 in)",
+        "note": "hub with blades 63 lb + spinner 5 lb; z on the thrust line; inertia estimate: polar 3 blades of 5 kg as slender rods of R = 1.016 m = 5.16 + hub 0.14 = 5.3 kg m^2, in-plane one half"
+      },
+      {
+        "name": "nose_gear",
+        "label": "Bugfahrwerk (fest)",
+        "category": "empty",
+        "mass_kg": 15.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 0.356, "y_m": 0.0, "z_m": -0.85 },
+        "source": "FAA TCDS 3A15 rev. 98, items 205, 206 (wheel 3 lb, tyre 7 lb, +12 in)",
+        "note": "estimate: wheel and tyre 10 lb = 4.5 kg (certificate sheet) + fixed steel leg with steering, shimmy damper and wheel fairing 10.5 kg; centre of gravity between wheel (+12 in) and leg top"
+      },
+      {
+        "name": "main_gear",
+        "label": "Hauptfahrwerk (fest)",
+        "category": "empty",
+        "mass_kg": 25.0,
+        "attached_to": "wing",
+        "position": { "x_m": 2.388, "y_m": 1.461, "z_m": -0.9 },
+        "mirrored": true,
+        "extended_position": { "x_m": 2.388, "y_m": 1.461, "z_m": -0.9 },
+        "source": "FAA TCDS 3A15 rev. 98, items 201(k), 202(f) (arm +97 in)",
+        "note": "estimate: wheel, brake and tyre per side (19 + 24)/2 lb = 9.8 kg (certificate sheet, the pair) + fixed leg with fitting and wheel fairing 15.2 kg; fixed gear: the extended position is the flight position"
+      },
+      {
+        "name": "battery",
+        "label": "Batterie",
+        "category": "empty",
+        "mass_kg": 11.34,
+        "attached_to": "fuselage",
+        "position": { "x_m": 1.143, "y_m": 0.0, "z_m": 0.15 },
+        "source": "FAA TCDS 3A15 rev. 98, item 310(a) (25 lb, +45 in)",
+        "note": "24 V 10 Ah, ahead of the firewall as in the certificate sheet; z estimate"
+      },
+      {
+        "name": "firewall",
+        "label": "Brandschott",
+        "category": "empty",
+        "mass_kg": 6.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 1.27, "y_m": 0.0, "z_m": -0.07 },
+        "note": "estimate: stainless sheet, insulation and fittings at the firewall frame"
+      },
+      {
+        "name": "cabin_structure",
+        "label": "Kabinenboden, Sitzschienen, Hauptspante, Türrahmen",
+        "category": "empty",
+        "mass_kg": 75.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 2.4, "y_m": 0.0, "z_m": -0.35 },
+        "inertia_box": { "x_m": 2.8, "y_m": 1.0, "z_m": 0.5 },
+        "note": "estimate: sandwich floor with seat rails 24, the two spar frames with wing fittings 22, door, window and windshield frames 17, baggage floor 5, nose-gear and engine fittings at the firewall 7 = 75 kg; entered because the derived shell is spread with the perimeter only and knows no local reinforcement"
+      },
+      {
+        "name": "panel_avionics",
+        "label": "Instrumentenbrett, Avionik",
+        "category": "empty",
+        "mass_kg": 27.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 1.6, "y_m": 0.0, "z_m": 0.1 },
+        "note": "estimate: panel, flight and engine instruments, radios, autopilot computer, panel wiring"
+      },
+      {
+        "name": "front_seats",
+        "label": "Vordersitze",
+        "category": "empty",
+        "mass_kg": 10.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 2.21, "y_m": 0.28, "z_m": -0.15 },
+        "mirrored": true,
+        "note": "estimate per seat with rails and belts; seat arm +85 in, seat structure 2 in behind the occupant"
+      },
+      {
+        "name": "rear_seats",
+        "label": "Rücksitze",
+        "category": "empty",
+        "mass_kg": 7.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 3.124, "y_m": 0.28, "z_m": -0.15 },
+        "mirrored": true,
+        "note": "estimate per seat with belts; seat arm +121 in"
+      },
+      {
+        "name": "flight_controls",
+        "label": "Steuerung",
+        "category": "empty",
+        "mass_kg": 16.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 2.286, "y_m": 0.0, "z_m": -0.3 },
+        "note": "estimate: dual control wheels and pedals, flap drive, push rods and cables to the tail (mixer of the V-tail included)"
+      },
+      {
+        "name": "doors_windows",
+        "label": "Türen, Scheiben",
+        "category": "empty",
+        "mass_kg": 28.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 2.45, "y_m": 0.0, "z_m": 0.5 },
+        "inertia_box": { "x_m": 2.4, "y_m": 1.1, "z_m": 0.5 },
+        "note": "estimate: windshield, side windows, cabin door, baggage door"
+      },
+      {
+        "name": "interior",
+        "label": "Innenausstattung",
+        "category": "empty",
+        "mass_kg": 20.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 2.6, "y_m": 0.0, "z_m": -0.05 },
+        "inertia_box": { "x_m": 2.4, "y_m": 1.1, "z_m": 1.0 },
+        "note": "estimate: side panels, carpets, headliner, insulation"
+      },
+      {
+        "name": "heating",
+        "label": "Heizung, Lüftung",
+        "category": "empty",
+        "mass_kg": 6.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 1.45, "y_m": 0.0, "z_m": -0.2 },
+        "note": "estimate: heat exchanger ducts, valves, air distribution"
+      },
+      {
+        "name": "wiring_harness",
+        "label": "Kabelbaum",
+        "category": "empty",
+        "mass_kg": 9.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 2.1, "y_m": 0.0, "z_m": -0.2 },
+        "inertia_box": { "x_m": 1.8, "y_m": 0.8, "z_m": 0.6 },
+        "note": "estimate: fuselage wiring outside the panel"
+      },
+      {
+        "name": "fuel_system",
+        "label": "Kraftstoffanlage (Rumpf)",
+        "category": "empty",
+        "mass_kg": 5.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 1.88, "y_m": 0.0, "z_m": -0.5 },
+        "source": "FAA TCDS 3A15 rev. 98, item 117 (boost pump, +74 in)",
+        "note": "estimate: selector, filter, lines; the boost pump (2 lb) lies at +74 in"
+      },
+      {
+        "name": "unusable_fuel",
+        "label": "Nicht ausfliegbarer Kraftstoff",
+        "category": "empty",
+        "mass_kg": 8.16,
+        "attached_to": "wing",
+        "position": { "x_m": 1.905, "y_m": 1.4, "z_m": -0.28 },
+        "mirrored": true,
+        "source": "FAA TCDS 3A15 rev. 98, section XI (fuel capacity, arm +75 in)",
+        "note": "3 US gal per tank (40 total, 37 usable) at 6 lb/gal, part of the standard empty weight; y, z estimates"
+      },
+      {
+        "name": "pilot",
+        "label": "Pilot",
+        "category": "payload",
+        "mass_kg": 110.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 2.159, "y_m": -0.28, "z_m": 0.0 },
+        "source": "FAA TCDS 3A15 rev. 98, section XI (2 seats at +85 in)",
+        "note": "largest seat load 110 kg and y, z are estimates"
+      },
+      {
+        "name": "front_passenger",
+        "label": "Passagier vorn",
+        "category": "payload",
+        "mass_kg": 110.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 2.159, "y_m": 0.28, "z_m": 0.0 },
+        "source": "FAA TCDS 3A15 rev. 98, section XI (2 seats at +85 in)",
+        "note": "largest seat load 110 kg and y, z are estimates"
+      },
+      {
+        "name": "rear_occupants",
+        "label": "Hinten: zwei Passagiere",
+        "category": "payload",
+        "mass_kg": 100.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 3.073, "y_m": 0.28, "z_m": 0.0 },
+        "mirrored": true,
+        "source": "FAA TCDS 3A15 rev. 98, section XI (2 seats at +121 in)",
+        "note": "per seat; largest seat load 100 kg and y, z are estimates"
+      },
+      {
+        "name": "baggage",
+        "label": "Gepäck",
+        "category": "payload",
+        "mass_kg": 122.47,
+        "attached_to": "fuselage",
+        "position": { "x_m": 3.81, "y_m": 0.0, "z_m": -0.05 },
+        "source": "FAA TCDS 3A15 rev. 98, section XI (270 lb at +150 in)",
+        "note": "z is an estimate"
+      }
+    ],
+    "finish": {
+      "label": "Lackierung (Füller, Grundierung, Decklack)",
+      "areal_mass_kg_per_m2": 0.3,
+      "note": "estimate: filler and primer about 0.15 + topcoat about 0.15 kg/m2, as in examples/legacy"
+    }
+  },
+  "aerodynamics": {
+    "fuselage_neutral_point_shift_mac_pct": 5.0,
+    "downwash_parameter": 1.9,
+    "cl_max_clean": 1.403,
+    "cl_max_flaps": 1.84,
+    "cl_min": -0.85
+  },
+  "materials": {
+    "force_unit": "newton",
+    "items": [
+      {
+        "name": "05 nichttragende Huelle",
+        "e_spanwise_per_cm2": 1.0,
+        "e_chordwise_per_cm2": 1.0,
+        "shear_modulus_per_cm2": 1.0,
+        "density_g_per_cm3": 0.001,
+        "sigma_allowable_per_cm2": 100000.0,
+        "tau_allowable_per_cm2": 100000.0
+      }
+    ]
+  },
+  "laminates": {
+    "ply_materials": [
+      {
+        "name": "glass_fabric",
+        "label": "E-glass 8H satin ~300 g/m2, Vf 50 % (PC typical, design values x0.696)",
+        "form": "fabric",
+        "e1_mpa": 25000.0,
+        "e2_mpa": 25000.0,
+        "g12_mpa": 4000.0,
+        "nu12": 0.2,
+        "density_g_per_cm3": 1.9,
+        "ply_thickness_mm": 0.25,
+        "strength": {
+          "tension_1_mpa": 306.0,
+          "compression_1_mpa": 296.0,
+          "tension_2_mpa": 306.0,
+          "compression_2_mpa": 296.0,
+          "shear_12_mpa": 27.8
+        }
+      },
+      {
+        "name": "glass_fabric_light",
+        "label": "E-glass fabric ~160 g/m2, Vf 50 % (as glass_fabric, thinner ply)",
+        "form": "fabric",
+        "e1_mpa": 25000.0,
+        "e2_mpa": 25000.0,
+        "g12_mpa": 4000.0,
+        "nu12": 0.2,
+        "density_g_per_cm3": 1.9,
+        "ply_thickness_mm": 0.15,
+        "strength": {
+          "tension_1_mpa": 306.0,
+          "compression_1_mpa": 296.0,
+          "tension_2_mpa": 306.0,
+          "compression_2_mpa": 296.0,
+          "shear_12_mpa": 27.8
+        }
+      },
+      {
+        "name": "carbon_ud",
+        "label": "standard-modulus carbon UD ~300 g/m2, Vf 60 % (PC typical, design values x0.696)",
+        "form": "unidirectional",
+        "e1_mpa": 135000.0,
+        "e2_mpa": 10000.0,
+        "g12_mpa": 5000.0,
+        "nu12": 0.3,
+        "density_g_per_cm3": 1.6,
+        "ply_thickness_mm": 0.25,
+        "strength": {
+          "tension_1_mpa": 1044.0,
+          "compression_1_mpa": 835.0,
+          "tension_2_mpa": 34.8,
+          "compression_2_mpa": 174.0,
+          "shear_12_mpa": 48.7
+        },
+        "no_growth_strain": { "tension_microstrain": 3000.0, "compression_microstrain": 3000.0 }
+      }
+    ],
+    "core_materials": [
+      {
+        "name": "pvc_h80",
+        "label": "PVC foam 80 kg/m3 (Divinycell H80 data sheet, design values x0.696)",
+        "kind": "foam",
+        "density_kg_per_m3": 80.0,
+        "shear_modulus_xz_mpa": 27.0,
+        "shear_modulus_yz_mpa": 27.0,
+        "e_in_plane_mpa": 95.0,
+        "g_in_plane_mpa": 27.0,
+        "shear_strength_yz_mpa": 0.8,
+        "compressive_strength_mpa": 0.97
+      }
+    ],
+    "stacks": [
+      {
+        "name": "wing_box_skin",
+        "label": "Flügel Kastenhaut",
+        "layers": [
+          { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 },
+          { "core": "pvc_h80", "thickness_mm": 8.0 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "wing_nose_skin",
+        "label": "Flügel Nasenschale",
+        "layers": [
+          { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 2 },
+          { "core": "pvc_h80", "thickness_mm": 6.0 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "wing_spar_cap",
+        "label": "Flügel Holmgurt (CFK-UD über LIVT 1)",
+        "layers": [
+          { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "thickness_distribution": 1 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "wing_spar_web",
+        "label": "Flügel Hauptsteg (±45 über LIVT 2)",
+        "layers": [
+          { "ply": "glass_fabric", "angle_deg": 45.0, "thickness_distribution": 2 },
+          { "core": "pvc_h80", "thickness_mm": 10.0 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "thickness_distribution": 2 }
+        ]
+      },
+      {
+        "name": "wing_rear_web",
+        "label": "Flügel Hintersteg",
+        "layers": [
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 },
+          { "core": "pvc_h80", "thickness_mm": 8.0 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "tail_box_skin",
+        "label": "V-Leitwerk Kastenhaut",
+        "layers": [
+          { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 },
+          { "core": "pvc_h80", "thickness_mm": 5.0 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "tail_nose_skin",
+        "label": "V-Leitwerk Nasenschale",
+        "layers": [
+          { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 },
+          { "core": "pvc_h80", "thickness_mm": 5.0 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "tail_spar_cap",
+        "label": "V-Leitwerk Holmgurt (CFK-UD über LIVT 1)",
+        "layers": [
+          { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "thickness_distribution": 1 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "tail_spar_web",
+        "label": "V-Leitwerk Hauptsteg (±45 über LIVT 2)",
+        "layers": [
+          { "ply": "glass_fabric", "angle_deg": 45.0, "thickness_distribution": 2 },
+          { "core": "pvc_h80", "thickness_mm": 8.0 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "thickness_distribution": 2 }
+        ]
+      },
+      {
+        "name": "web_5",
+        "label": "Steg ±45 / 5 mm Schaum",
+        "layers": [
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 },
+          { "core": "pvc_h80", "thickness_mm": 5.0 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "control_skin",
+        "label": "Ruderhaut",
+        "layers": [
+          { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 },
+          { "core": "pvc_h80", "thickness_mm": 3.0 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "fuselage_front_skin",
+        "label": "Rumpfschale vorn",
+        "layers": [
+          { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 2 },
+          { "core": "pvc_h80", "thickness_mm": 10.0 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 2 },
+          { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "fuselage_front_longeron",
+        "label": "Rumpfgurt vorn (6 CFK-UD)",
+        "layers": [
+          { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 2 },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 6 },
+          { "core": "pvc_h80", "thickness_mm": 10.0 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 2 },
+          { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "fuselage_rear_skin",
+        "label": "Rumpfschale hinten",
+        "layers": [
+          { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 },
+          { "core": "pvc_h80", "thickness_mm": 8.0 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 },
+          { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "fuselage_rear_longeron",
+        "label": "Rumpfgurt hinten (6 CFK-UD)",
+        "layers": [
+          { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 6 },
+          { "core": "pvc_h80", "thickness_mm": 8.0 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 },
+          { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "fuselage_sill_longeron",
+        "label": "Brüstungsgurt (12 CFK-UD, Vollaminat)",
+        "layers": [
+          { "ply": "glass_fabric", "angle_deg": 0.0, "count": 2 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 2 },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 12 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 2 },
+          { "ply": "glass_fabric", "angle_deg": 0.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "min_sandwich_skin",
+        "label": "Mindesthaut Sandwich",
+        "layers": [
+          { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 },
+          { "core": "pvc_h80", "thickness_mm": 5.0 },
+          { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 }
+        ]
+      }
+    ],
+    "crippling_curves": [
+      {
+        "name": "mil_hdbk_17_3f",
+        "source": "MIL-HDBK-17-3F Vol. 3 (17 June 2002) §5.7.2.3/5.7.2.4, Fig. 5.7.2.4(a)/(b), line digitised (±10 % in alpha, ±0.05 in beta), carbon/epoxy data (IM7/5250-4, IM8/HTA, AS/3501-6)",
+        "one_edge_free": { "alpha": 0.6, "beta": 0.76, "x_min": 0.7, "x_max": 10.0 },
+        "no_edge_free": { "alpha": 0.97, "beta": 0.85, "x_min": 1.4, "x_max": 14.0 },
+        "note": "Carbon/epoxy test data; applied to glass and hybrid laminates without own data (check by test)."
+      }
+    ]
+  },
+  "strength": { "safety_factor": 1.5, "margin": "rf" },
+  "components": {
+    "wing": {
+      "deck_name": "VTAIL4",
+      "title": "Viersitzer",
+      "placement": {
+        "root_leading_edge_x_m": 1.5617,
+        "root_leading_edge_z_m": -0.36,
+        "incidence_deg": 4.0,
+        "dihedral_deg": 6.0
+      },
+      "planform": {
+        "chord": [
+          { "y_m": 0.0, "chord_m": 2.196 },
+          { "y_m": 5.105, "chord_m": 1.098 }
+        ],
+        "tip_ellipse_length_m": 0.0,
+        "leading_edge": [
+          { "y_m": 0.0, "x_m": 0.0 },
+          { "y_m": 5.105, "x_m": 0.2745 }
+        ],
+        "tip_ellipse_leading_edge_offset_m": 0.0,
+        "profile_cm_half": [
+          { "y_m": 0.0, "value": -0.007 },
+          { "y_m": 5.105, "value": -0.014 }
+        ]
+      },
+      "lift_slope_fraction_of_2pi": 0.95,
+      "neutral_point_chord_fraction": 0.25,
+      "mass_kg": 200.0,
+      "mass_cg_chord_fraction": 0.33,
+      "output_station_step_m": 0.25,
+      "fuel_tanks": [
+        { "y_start_m": 0.62, "y_end_m": 2.75, "cg_chord_fraction": 0.139 }
+      ],
+      "control_surfaces": [
+        {
+          "name": "flap",
+          "label": "Klappe",
+          "y_start_m": 0.62,
+          "y_end_m": 2.9,
+          "chord_pct": 25.0,
+          "motion": "symmetric",
+          "cm_slope_per_deg": 0.019,
+          "hinges": [
+            { "y_m": 1.07 },
+            { "y_m": 2.45 }
+          ],
+          "actuator": { "horn_arm_m": 0.05 },
+          "actuator_stiffness_n_m_per_rad": 4000.0,
+          "deflection_limits_deg": { "trailing_edge_down_deg": 30.0, "trailing_edge_up_deg": 0.0 },
+          "mass": { "mass_kg": 4.5, "cg_chord_fraction": 0.35 },
+          "structure": [
+            {
+              "type": "profile",
+              "comment": [
+                "C Control-surface section: elliptic nose, straight taper, 24 % thick (estimate)"
+              ],
+              "name": "Ruder Klappe",
+              "line_label": "RUDER",
+              "number": -1,
+              "normal_angles": "computed",
+              "points": [
+                { "x_pct": 100.0, "y_pct": 0.0 },
+                { "x_pct": 90.0, "y_pct": 1.3333 },
+                { "x_pct": 80.0, "y_pct": 2.6667 },
+                { "x_pct": 70.0, "y_pct": 4.0 },
+                { "x_pct": 60.0, "y_pct": 5.3333 },
+                { "x_pct": 50.0, "y_pct": 6.6667 },
+                { "x_pct": 40.0, "y_pct": 8.0 },
+                { "x_pct": 30.0, "y_pct": 9.3333 },
+                { "x_pct": 20.0, "y_pct": 10.6667 },
+                { "x_pct": 15.0, "y_pct": 11.3333 },
+                { "x_pct": 10.0, "y_pct": 12.0 },
+                { "x_pct": 6.1732, "y_pct": 11.0866 },
+                { "x_pct": 2.9289, "y_pct": 8.4852 },
+                { "x_pct": 0.7612, "y_pct": 4.5922 },
+                { "x_pct": 0.0, "y_pct": 0.0 },
+                { "x_pct": 0.7612, "y_pct": -4.5922 },
+                { "x_pct": 2.9289, "y_pct": -8.4852 },
+                { "x_pct": 6.1732, "y_pct": -11.0866 },
+                { "x_pct": 10.0, "y_pct": -12.0 },
+                { "x_pct": 15.0, "y_pct": -11.3333 },
+                { "x_pct": 20.0, "y_pct": -10.6667 },
+                { "x_pct": 30.0, "y_pct": -9.3333 },
+                { "x_pct": 40.0, "y_pct": -8.0 },
+                { "x_pct": 50.0, "y_pct": -6.6667 },
+                { "x_pct": 60.0, "y_pct": -5.3333 },
+                { "x_pct": 70.0, "y_pct": -4.0 },
+                { "x_pct": 80.0, "y_pct": -2.6667 },
+                { "x_pct": 90.0, "y_pct": -1.3333 },
+                { "x_pct": 100.0, "y_pct": 0.0 }
+              ]
+            },
+            {
+              "type": "webs",
+              "comment": ["C STEG: hinge spar at 10 % of the surface chord (end of the nose)"],
+              "webs": [
+                {
+                  "number": 1,
+                  "shell": 2,
+                  "upper_chord_pct": 10.0,
+                  "upper_offset_cm": 0.0,
+                  "lower_chord_pct": 10.0,
+                  "lower_offset_cm": 0.0,
+                  "last": true
+                }
+              ]
+            },
+            {
+              "type": "partition",
+              "comment": ["C EINT: skin all round"],
+              "sections": [
+                { "number": 1, "shell": 1, "search_mode": 3, "chord_pct": 0.0, "offset_cm": 0.0 },
+                { "number": 2, "shell": 1, "search_mode": 2, "chord_pct": 100.0, "offset_cm": 0.0 }
+              ]
+            }
+          ],
+          "layup_zones": [
+            { "name": "skin", "label": "Klappenhaut", "shell": 1, "stack": "control_skin" },
+            { "name": "hinge_spar", "label": "Scharnierholm", "shell": 2, "stack": "web_5" }
+          ]
+        },
+        {
+          "name": "aileron",
+          "label": "Querruder",
+          "y_start_m": 2.95,
+          "y_end_m": 4.85,
+          "chord_pct": 25.0,
+          "motion": "antisymmetric",
+          "cm_slope_per_deg": 0.019,
+          "hinges": [
+            { "y_m": 3.33 },
+            { "y_m": 4.47 }
+          ],
+          "actuator": { "horn_arm_m": 0.04 },
+          "actuator_stiffness_n_m_per_rad": 2000.0,
+          "deflection_limits_deg": { "trailing_edge_down_deg": 20.0, "trailing_edge_up_deg": 20.0 },
+          "mass": { "mass_kg": 2.6, "cg_chord_fraction": 0.35 },
+          "mass_balance": { "mass_kg": 1.2, "y_m": 4.8, "ahead_of_hinge_m": 0.08 },
+          "pilot_control": { "kind": "wheel", "hinge_moment_per_pilot_force_m": 0.3, "dual": true },
+          "structure": [
+            {
+              "type": "profile",
+              "comment": [
+                "C Control-surface section: elliptic nose, straight taper, 24 % thick (estimate)"
+              ],
+              "name": "Ruder Querruder",
+              "line_label": "RUDER",
+              "number": -1,
+              "normal_angles": "computed",
+              "points": [
+                { "x_pct": 100.0, "y_pct": 0.0 },
+                { "x_pct": 90.0, "y_pct": 1.3333 },
+                { "x_pct": 80.0, "y_pct": 2.6667 },
+                { "x_pct": 70.0, "y_pct": 4.0 },
+                { "x_pct": 60.0, "y_pct": 5.3333 },
+                { "x_pct": 50.0, "y_pct": 6.6667 },
+                { "x_pct": 40.0, "y_pct": 8.0 },
+                { "x_pct": 30.0, "y_pct": 9.3333 },
+                { "x_pct": 20.0, "y_pct": 10.6667 },
+                { "x_pct": 15.0, "y_pct": 11.3333 },
+                { "x_pct": 10.0, "y_pct": 12.0 },
+                { "x_pct": 6.1732, "y_pct": 11.0866 },
+                { "x_pct": 2.9289, "y_pct": 8.4852 },
+                { "x_pct": 0.7612, "y_pct": 4.5922 },
+                { "x_pct": 0.0, "y_pct": 0.0 },
+                { "x_pct": 0.7612, "y_pct": -4.5922 },
+                { "x_pct": 2.9289, "y_pct": -8.4852 },
+                { "x_pct": 6.1732, "y_pct": -11.0866 },
+                { "x_pct": 10.0, "y_pct": -12.0 },
+                { "x_pct": 15.0, "y_pct": -11.3333 },
+                { "x_pct": 20.0, "y_pct": -10.6667 },
+                { "x_pct": 30.0, "y_pct": -9.3333 },
+                { "x_pct": 40.0, "y_pct": -8.0 },
+                { "x_pct": 50.0, "y_pct": -6.6667 },
+                { "x_pct": 60.0, "y_pct": -5.3333 },
+                { "x_pct": 70.0, "y_pct": -4.0 },
+                { "x_pct": 80.0, "y_pct": -2.6667 },
+                { "x_pct": 90.0, "y_pct": -1.3333 },
+                { "x_pct": 100.0, "y_pct": 0.0 }
+              ]
+            },
+            {
+              "type": "webs",
+              "comment": ["C STEG: hinge spar at 10 % of the surface chord (end of the nose)"],
+              "webs": [
+                {
+                  "number": 1,
+                  "shell": 2,
+                  "upper_chord_pct": 10.0,
+                  "upper_offset_cm": 0.0,
+                  "lower_chord_pct": 10.0,
+                  "lower_offset_cm": 0.0,
+                  "last": true
+                }
+              ]
+            },
+            {
+              "type": "partition",
+              "comment": ["C EINT: skin all round"],
+              "sections": [
+                { "number": 1, "shell": 1, "search_mode": 3, "chord_pct": 0.0, "offset_cm": 0.0 },
+                { "number": 2, "shell": 1, "search_mode": 2, "chord_pct": 100.0, "offset_cm": 0.0 }
+              ]
+            }
+          ],
+          "layup_zones": [
+            { "name": "skin", "label": "Ruderhaut", "shell": 1, "stack": "control_skin" },
+            { "name": "hinge_spar", "label": "Scharnierholm", "shell": 2, "stack": "web_5" }
+          ]
+        }
+      ],
+      "alpha_distributions": [
+        {
+          "name": "washout",
+          "points": [
+            { "y_m": 0.0, "alpha_deg": 0.0 },
+            { "y_m": 5.105, "alpha_deg": -3.0 }
+          ]
+        },
+        { "name": "flap_30", "control_surface": "flap", "effective_angle_deg": 10.1 },
+        { "name": "aileron_full", "control_surface": "aileron", "effective_angle_deg": 9.2 },
+        { "name": "aileron_third", "control_surface": "aileron", "effective_angle_deg": 4.1 }
+      ],
+      "structure": [
+        {
+          "type": "profile",
+          "comment": [
+            "C NACA 230xx, 16.50 % thick (linear from 23016.5 at the root to 23012 at the tip),",
+            "C analytical, closed trailing edge; used for y = 0.001 ... 0.501 m"
+          ],
+          "name": "NACA 23016.5",
+          "line_label": "P1",
+          "number": -1,
+          "normal_angles": "computed",
+          "points": [
+            { "x_pct": 100.0, "y_pct": 0.0 },
+            { "x_pct": 99.574, "y_pct": 0.095 },
+            { "x_pct": 98.304, "y_pct": 0.374 },
+            { "x_pct": 96.21, "y_pct": 0.826 },
+            { "x_pct": 93.33, "y_pct": 1.431 },
+            { "x_pct": 89.71, "y_pct": 2.163 },
+            { "x_pct": 85.414, "y_pct": 2.996 },
+            { "x_pct": 80.515, "y_pct": 3.899 },
+            { "x_pct": 75.095, "y_pct": 4.842 },
+            { "x_pct": 69.247, "y_pct": 5.794 },
+            { "x_pct": 63.071, "y_pct": 6.722 },
+            { "x_pct": 56.673, "y_pct": 7.594 },
+            { "x_pct": 50.16, "y_pct": 8.371 },
+            { "x_pct": 43.645, "y_pct": 9.017 },
+            { "x_pct": 37.238, "y_pct": 9.496 },
+            { "x_pct": 31.048, "y_pct": 9.773 },
+            { "x_pct": 25.18, "y_pct": 9.823 },
+            { "x_pct": 19.732, "y_pct": 9.628 },
+            { "x_pct": 14.623, "y_pct": 9.137 },
+            { "x_pct": 9.966, "y_pct": 8.225 },
+            { "x_pct": 6.017, "y_pct": 6.876 },
+            { "x_pct": 2.98, "y_pct": 5.205 },
+            { "x_pct": 0.967, "y_pct": 3.394 },
+            { "x_pct": -0.008, "y_pct": 1.622 },
+            { "x_pct": 0.0, "y_pct": 0.0 },
+            { "x_pct": 0.863, "y_pct": -1.367 },
+            { "x_pct": 2.441, "y_pct": -2.446 },
+            { "x_pct": 4.632, "y_pct": -3.321 },
+            { "x_pct": 7.38, "y_pct": -4.079 },
+            { "x_pct": 10.699, "y_pct": -4.783 },
+            { "x_pct": 14.666, "y_pct": -5.461 },
+            { "x_pct": 19.392, "y_pct": -6.075 },
+            { "x_pct": 24.82, "y_pct": -6.51 },
+            { "x_pct": 30.684, "y_pct": -6.72 },
+            { "x_pct": 36.88, "y_pct": -6.716 },
+            { "x_pct": 43.302, "y_pct": -6.52 },
+            { "x_pct": 49.84, "y_pct": -6.162 },
+            { "x_pct": 56.38, "y_pct": -5.673 },
+            { "x_pct": 62.811, "y_pct": -5.086 },
+            { "x_pct": 69.021, "y_pct": -4.431 },
+            { "x_pct": 74.905, "y_pct": -3.737 },
+            { "x_pct": 80.362, "y_pct": -3.035 },
+            { "x_pct": 85.296, "y_pct": -2.349 },
+            { "x_pct": 89.625, "y_pct": -1.707 },
+            { "x_pct": 93.273, "y_pct": -1.135 },
+            { "x_pct": 96.178, "y_pct": -0.658 },
+            { "x_pct": 98.289, "y_pct": -0.299 },
+            { "x_pct": 99.57, "y_pct": -0.076 },
+            { "x_pct": 100.0, "y_pct": 0.0 }
+          ]
+        },
+        {
+          "type": "linear_distributions",
+          "comment": ["C LIVT 1: thickness of the CFRP UD spar cap (mm) over y (estimate)"],
+          "distributions": [
+            [
+              { "y_m": 0.0, "value": 8.0 },
+              { "y_m": 0.6, "value": 8.0 },
+              { "y_m": 1.5, "value": 6.5 },
+              { "y_m": 2.5, "value": 4.0 },
+              { "y_m": 3.5, "value": 2.0 },
+              { "y_m": 4.5, "value": 0.8 },
+              { "y_m": 5.105, "value": 0.5 }
+            ]
+          ]
+        },
+        {
+          "type": "linear_distributions",
+          "comment": [
+            "C LIVT 2: thickness of the +-45 plies per face of the spar web (mm, estimate)"
+          ],
+          "distributions": [
+            [
+              { "y_m": 0.0, "value": 1.25 },
+              { "y_m": 0.6, "value": 1.25 },
+              { "y_m": 1.6, "value": 1.0 },
+              { "y_m": 5.105, "value": 0.5 }
+            ]
+          ]
+        },
+        {
+          "type": "shell",
+          "comment": [
+            "C SCHA 1: control-surface region behind the rear web: non-structural",
+            "C (library material 1); the other shells come from the lay-up zones"
+          ],
+          "number": 1,
+          "layers": [
+            { "material": 1, "thickness_mm": 0.5 }
+          ]
+        },
+        {
+          "type": "webs",
+          "comment": ["C STEG: spar web at 25 %, rear web at 70 % chord (wing)"],
+          "webs": [
+            {
+              "number": 1,
+              "shell": 5,
+              "upper_chord_pct": 25.0,
+              "upper_offset_cm": 0.0,
+              "lower_chord_pct": 25.0,
+              "lower_offset_cm": 0.0,
+              "last": false
+            },
+            {
+              "number": 2,
+              "shell": 6,
+              "upper_chord_pct": 70.0,
+              "upper_offset_cm": 0.0,
+              "lower_chord_pct": 70.0,
+              "lower_offset_cm": 0.0,
+              "last": true
+            }
+          ]
+        },
+        {
+          "type": "partition",
+          "comment": [
+            "C EINT: skin to 71 %, box to the cap (25 % +- 4 cm), cap, nose;",
+            "C lower side mirrored"
+          ],
+          "sections": [
+            { "number": 1, "shell": 1, "search_mode": 1, "chord_pct": 71.0, "offset_cm": 0.0 },
+            { "number": 2, "shell": 2, "search_mode": 1, "chord_pct": 25.0, "offset_cm": 4.0 },
+            { "number": 3, "shell": 3, "search_mode": 1, "chord_pct": 25.0, "offset_cm": -4.0 },
+            { "number": 4, "shell": 4, "search_mode": 3, "chord_pct": 0.0, "offset_cm": 0.0 },
+            { "number": 5, "shell": 4, "search_mode": 2, "chord_pct": 25.0, "offset_cm": -4.0 },
+            { "number": 6, "shell": 3, "search_mode": 2, "chord_pct": 25.0, "offset_cm": 4.0 },
+            { "number": 7, "shell": 2, "search_mode": 2, "chord_pct": 71.0, "offset_cm": 0.0 },
+            { "number": 8, "shell": 1, "search_mode": 2, "chord_pct": 100.0, "offset_cm": 0.0 }
+          ]
+        },
+        {
+          "type": "wing_sections",
+          "stations_m": [0.001, 0.251, 0.501],
+          "summary": false,
+          "straight_contour": false,
+          "torsion_detail": true
+        },
+        {
+          "type": "profile",
+          "comment": [
+            "C NACA 230xx, 15.62 % thick (linear from 23016.5 at the root to 23012 at the tip),",
+            "C analytical, closed trailing edge; used for y = 0.751 ... 1.251 m"
+          ],
+          "name": "NACA 23015.6",
+          "line_label": "P2",
+          "number": -1,
+          "normal_angles": "computed",
+          "points": [
+            { "x_pct": 100.0, "y_pct": 0.0 },
+            { "x_pct": 99.574, "y_pct": 0.09 },
+            { "x_pct": 98.303, "y_pct": 0.356 },
+            { "x_pct": 96.209, "y_pct": 0.787 },
+            { "x_pct": 93.328, "y_pct": 1.362 },
+            { "x_pct": 89.708, "y_pct": 2.06 },
+            { "x_pct": 85.411, "y_pct": 2.853 },
+            { "x_pct": 80.511, "y_pct": 3.713 },
+            { "x_pct": 75.09, "y_pct": 4.612 },
+            { "x_pct": 69.241, "y_pct": 5.52 },
+            { "x_pct": 63.064, "y_pct": 6.407 },
+            { "x_pct": 56.665, "y_pct": 7.239 },
+            { "x_pct": 50.152, "y_pct": 7.982 },
+            { "x_pct": 43.636, "y_pct": 8.602 },
+            { "x_pct": 37.228, "y_pct": 9.062 },
+            { "x_pct": 31.038, "y_pct": 9.332 },
+            { "x_pct": 25.171, "y_pct": 9.386 },
+            { "x_pct": 19.723, "y_pct": 9.208 },
+            { "x_pct": 14.624, "y_pct": 8.747 },
+            { "x_pct": 9.985, "y_pct": 7.877 },
+            { "x_pct": 6.054, "y_pct": 6.583 },
+            { "x_pct": 3.025, "y_pct": 4.977 },
+            { "x_pct": 1.006, "y_pct": 3.238 },
+            { "x_pct": 0.015, "y_pct": 1.542 },
+            { "x_pct": 0.0, "y_pct": 0.0 },
+            { "x_pct": 0.84, "y_pct": -1.287 },
+            { "x_pct": 2.401, "y_pct": -2.29 },
+            { "x_pct": 4.587, "y_pct": -3.093 },
+            { "x_pct": 7.344, "y_pct": -3.786 },
+            { "x_pct": 10.68, "y_pct": -4.436 },
+            { "x_pct": 14.665, "y_pct": -5.07 },
+            { "x_pct": 19.401, "y_pct": -5.655 },
+            { "x_pct": 24.829, "y_pct": -6.074 },
+            { "x_pct": 30.693, "y_pct": -6.279 },
+            { "x_pct": 36.89, "y_pct": -6.282 },
+            { "x_pct": 43.311, "y_pct": -6.105 },
+            { "x_pct": 49.848, "y_pct": -5.774 },
+            { "x_pct": 56.388, "y_pct": -5.319 },
+            { "x_pct": 62.818, "y_pct": -4.77 },
+            { "x_pct": 69.027, "y_pct": -4.157 },
+            { "x_pct": 74.91, "y_pct": -3.508 },
+            { "x_pct": 80.366, "y_pct": -2.849 },
+            { "x_pct": 85.299, "y_pct": -2.206 },
+            { "x_pct": 89.627, "y_pct": -1.603 },
+            { "x_pct": 93.274, "y_pct": -1.066 },
+            { "x_pct": 96.178, "y_pct": -0.618 },
+            { "x_pct": 98.289, "y_pct": -0.281 },
+            { "x_pct": 99.57, "y_pct": -0.071 },
+            { "x_pct": 100.0, "y_pct": 0.0 }
+          ]
+        },
+        {
+          "type": "wing_sections",
+          "stations_m": [0.751, 1.001, 1.251],
+          "summary": false,
+          "straight_contour": false,
+          "torsion_detail": false
+        },
+        {
+          "type": "profile",
+          "comment": [
+            "C NACA 230xx, 14.96 % thick (linear from 23016.5 at the root to 23012 at the tip),",
+            "C analytical, closed trailing edge; used for y = 1.501 ... 2.001 m"
+          ],
+          "name": "NACA 23015.0",
+          "line_label": "P3",
+          "number": -1,
+          "normal_angles": "computed",
+          "points": [
+            { "x_pct": 100.0, "y_pct": 0.0 },
+            { "x_pct": 99.574, "y_pct": 0.087 },
+            { "x_pct": 98.303, "y_pct": 0.343 },
+            { "x_pct": 96.209, "y_pct": 0.757 },
+            { "x_pct": 93.327, "y_pct": 1.311 },
+            { "x_pct": 89.706, "y_pct": 1.982 },
+            { "x_pct": 85.409, "y_pct": 2.746 },
+            { "x_pct": 80.507, "y_pct": 3.574 },
+            { "x_pct": 75.086, "y_pct": 4.44 },
+            { "x_pct": 69.237, "y_pct": 5.316 },
+            { "x_pct": 63.059, "y_pct": 6.17 },
+            { "x_pct": 56.659, "y_pct": 6.973 },
+            { "x_pct": 50.145, "y_pct": 7.691 },
+            { "x_pct": 43.629, "y_pct": 8.29 },
+            { "x_pct": 37.221, "y_pct": 8.737 },
+            { "x_pct": 31.031, "y_pct": 9.002 },
+            { "x_pct": 25.163, "y_pct": 9.059 },
+            { "x_pct": 19.716, "y_pct": 8.893 },
+            { "x_pct": 14.625, "y_pct": 8.454 },
+            { "x_pct": 10.0, "y_pct": 7.617 },
+            { "x_pct": 6.081, "y_pct": 6.364 },
+            { "x_pct": 3.058, "y_pct": 4.806 },
+            { "x_pct": 1.036, "y_pct": 3.121 },
+            { "x_pct": 0.033, "y_pct": 1.483 },
+            { "x_pct": 0.0, "y_pct": 0.0 },
+            { "x_pct": 0.823, "y_pct": -1.227 },
+            { "x_pct": 2.372, "y_pct": -2.173 },
+            { "x_pct": 4.554, "y_pct": -2.922 },
+            { "x_pct": 7.317, "y_pct": -3.567 },
+            { "x_pct": 10.665, "y_pct": -4.175 },
+            { "x_pct": 14.664, "y_pct": -4.778 },
+            { "x_pct": 19.407, "y_pct": -5.341 },
+            { "x_pct": 24.837, "y_pct": -5.746 },
+            { "x_pct": 30.701, "y_pct": -5.948 },
+            { "x_pct": 36.897, "y_pct": -5.957 },
+            { "x_pct": 43.318, "y_pct": -5.794 },
+            { "x_pct": 49.855, "y_pct": -5.483 },
+            { "x_pct": 56.394, "y_pct": -5.053 },
+            { "x_pct": 62.823, "y_pct": -4.533 },
+            { "x_pct": 69.032, "y_pct": -3.952 },
+            { "x_pct": 74.914, "y_pct": -3.336 },
+            { "x_pct": 80.369, "y_pct": -2.71 },
+            { "x_pct": 85.302, "y_pct": -2.099 },
+            { "x_pct": 89.629, "y_pct": -1.526 },
+            { "x_pct": 93.276, "y_pct": -1.015 },
+            { "x_pct": 96.179, "y_pct": -0.589 },
+            { "x_pct": 98.29, "y_pct": -0.268 },
+            { "x_pct": 99.571, "y_pct": -0.068 },
+            { "x_pct": 100.0, "y_pct": 0.0 }
+          ]
+        },
+        {
+          "type": "wing_sections",
+          "stations_m": [1.501, 1.751, 2.001],
+          "summary": false,
+          "straight_contour": false
+        },
+        {
+          "type": "profile",
+          "comment": [
+            "C NACA 230xx, 14.30 % thick (linear from 23016.5 at the root to 23012 at the tip),",
+            "C analytical, closed trailing edge; used for y = 2.251 ... 2.751 m"
+          ],
+          "name": "NACA 23014.3",
+          "line_label": "P4",
+          "number": -1,
+          "normal_angles": "computed",
+          "points": [
+            { "x_pct": 100.0, "y_pct": 0.0 },
+            { "x_pct": 99.574, "y_pct": 0.083 },
+            { "x_pct": 98.303, "y_pct": 0.329 },
+            { "x_pct": 96.208, "y_pct": 0.727 },
+            { "x_pct": 93.326, "y_pct": 1.259 },
+            { "x_pct": 89.705, "y_pct": 1.905 },
+            { "x_pct": 85.406, "y_pct": 2.639 },
+            { "x_pct": 80.504, "y_pct": 3.435 },
+            { "x_pct": 75.082, "y_pct": 4.269 },
+            { "x_pct": 69.232, "y_pct": 5.111 },
+            { "x_pct": 63.054, "y_pct": 5.934 },
+            { "x_pct": 56.653, "y_pct": 6.707 },
+            { "x_pct": 50.139, "y_pct": 7.4 },
+            { "x_pct": 43.622, "y_pct": 7.979 },
+            { "x_pct": 37.214, "y_pct": 8.413 },
+            { "x_pct": 31.024, "y_pct": 8.671 },
+            { "x_pct": 25.156, "y_pct": 8.732 },
+            { "x_pct": 19.71, "y_pct": 8.579 },
+            { "x_pct": 14.626, "y_pct": 8.162 },
+            { "x_pct": 10.015, "y_pct": 7.356 },
+            { "x_pct": 6.108, "y_pct": 6.144 },
+            { "x_pct": 3.091, "y_pct": 4.635 },
+            { "x_pct": 1.065, "y_pct": 3.004 },
+            { "x_pct": 0.05, "y_pct": 1.423 },
+            { "x_pct": 0.0, "y_pct": 0.0 },
+            { "x_pct": 0.805, "y_pct": -1.168 },
+            { "x_pct": 2.342, "y_pct": -2.056 },
+            { "x_pct": 4.521, "y_pct": -2.752 },
+            { "x_pct": 7.289, "y_pct": -3.347 },
+            { "x_pct": 10.65, "y_pct": -3.914 },
+            { "x_pct": 14.664, "y_pct": -4.485 },
+            { "x_pct": 19.414, "y_pct": -5.026 },
+            { "x_pct": 24.844, "y_pct": -5.419 },
+            { "x_pct": 30.708, "y_pct": -5.618 },
+            { "x_pct": 36.904, "y_pct": -5.633 },
+            { "x_pct": 43.325, "y_pct": -5.482 },
+            { "x_pct": 49.861, "y_pct": -5.192 },
+            { "x_pct": 56.399, "y_pct": -4.787 },
+            { "x_pct": 62.828, "y_pct": -4.297 },
+            { "x_pct": 69.036, "y_pct": -3.747 },
+            { "x_pct": 74.918, "y_pct": -3.164 },
+            { "x_pct": 80.372, "y_pct": -2.571 },
+            { "x_pct": 85.304, "y_pct": -1.992 },
+            { "x_pct": 89.631, "y_pct": -1.448 },
+            { "x_pct": 93.277, "y_pct": -0.963 },
+            { "x_pct": 96.18, "y_pct": -0.559 },
+            { "x_pct": 98.29, "y_pct": -0.254 },
+            { "x_pct": 99.571, "y_pct": -0.064 },
+            { "x_pct": 100.0, "y_pct": 0.0 }
+          ]
+        },
+        {
+          "type": "wing_sections",
+          "stations_m": [2.251, 2.501, 2.751],
+          "summary": false,
+          "straight_contour": false
+        },
+        {
+          "type": "profile",
+          "comment": [
+            "C NACA 230xx, 13.63 % thick (linear from 23016.5 at the root to 23012 at the tip),",
+            "C analytical, closed trailing edge; used for y = 3.001 ... 3.501 m"
+          ],
+          "name": "NACA 23013.6",
+          "line_label": "P5",
+          "number": -1,
+          "normal_angles": "computed",
+          "points": [
+            { "x_pct": 100.0, "y_pct": 0.0 },
+            { "x_pct": 99.574, "y_pct": 0.08 },
+            { "x_pct": 98.302, "y_pct": 0.316 },
+            { "x_pct": 96.208, "y_pct": 0.697 },
+            { "x_pct": 93.325, "y_pct": 1.208 },
+            { "x_pct": 89.703, "y_pct": 1.827 },
+            { "x_pct": 85.404, "y_pct": 2.531 },
+            { "x_pct": 80.501, "y_pct": 3.296 },
+            { "x_pct": 75.078, "y_pct": 4.097 },
+            { "x_pct": 69.227, "y_pct": 4.906 },
+            { "x_pct": 63.049, "y_pct": 5.697 },
+            { "x_pct": 56.647, "y_pct": 6.441 },
+            { "x_pct": 50.133, "y_pct": 7.109 },
+            { "x_pct": 43.615, "y_pct": 7.668 },
+            { "x_pct": 37.207, "y_pct": 8.088 },
+            { "x_pct": 31.016, "y_pct": 8.341 },
+            { "x_pct": 25.149, "y_pct": 8.404 },
+            { "x_pct": 19.703, "y_pct": 8.264 },
+            { "x_pct": 14.627, "y_pct": 7.869 },
+            { "x_pct": 10.029, "y_pct": 7.095 },
+            { "x_pct": 6.136, "y_pct": 5.925 },
+            { "x_pct": 3.124, "y_pct": 4.464 },
+            { "x_pct": 1.095, "y_pct": 2.887 },
+            { "x_pct": 0.068, "y_pct": 1.363 },
+            { "x_pct": 0.0, "y_pct": 0.0 },
+            { "x_pct": 0.788, "y_pct": -1.108 },
+            { "x_pct": 2.313, "y_pct": -1.939 },
+            { "x_pct": 4.488, "y_pct": -2.581 },
+            { "x_pct": 7.262, "y_pct": -3.128 },
+            { "x_pct": 10.635, "y_pct": -3.654 },
+            { "x_pct": 14.663, "y_pct": -4.193 },
+            { "x_pct": 19.421, "y_pct": -4.711 },
+            { "x_pct": 24.851, "y_pct": -5.092 },
+            { "x_pct": 30.715, "y_pct": -5.287 },
+            { "x_pct": 36.911, "y_pct": -5.308 },
+            { "x_pct": 43.332, "y_pct": -5.171 },
+            { "x_pct": 49.867, "y_pct": -4.9 },
+            { "x_pct": 56.405, "y_pct": -4.521 },
+            { "x_pct": 62.833, "y_pct": -4.06 },
+            { "x_pct": 69.041, "y_pct": -3.543 },
+            { "x_pct": 74.922, "y_pct": -2.992 },
+            { "x_pct": 80.375, "y_pct": -2.432 },
+            { "x_pct": 85.307, "y_pct": -1.885 },
+            { "x_pct": 89.632, "y_pct": -1.371 },
+            { "x_pct": 93.278, "y_pct": -0.912 },
+            { "x_pct": 96.18, "y_pct": -0.529 },
+            { "x_pct": 98.29, "y_pct": -0.241 },
+            { "x_pct": 99.571, "y_pct": -0.061 },
+            { "x_pct": 100.0, "y_pct": 0.0 }
+          ]
+        },
+        {
+          "type": "wing_sections",
+          "stations_m": [3.001, 3.251, 3.501],
+          "summary": false,
+          "straight_contour": false
+        },
+        {
+          "type": "profile",
+          "comment": [
+            "C NACA 230xx, 12.97 % thick (linear from 23016.5 at the root to 23012 at the tip),",
+            "C analytical, closed trailing edge; used for y = 3.751 ... 4.251 m"
+          ],
+          "name": "NACA 23013.0",
+          "line_label": "P6",
+          "number": -1,
+          "normal_angles": "computed",
+          "points": [
+            { "x_pct": 100.0, "y_pct": 0.0 },
+            { "x_pct": 99.574, "y_pct": 0.076 },
+            { "x_pct": 98.302, "y_pct": 0.302 },
+            { "x_pct": 96.207, "y_pct": 0.668 },
+            { "x_pct": 93.324, "y_pct": 1.157 },
+            { "x_pct": 89.701, "y_pct": 1.75 },
+            { "x_pct": 85.402, "y_pct": 2.424 },
+            { "x_pct": 80.498, "y_pct": 3.158 },
+            { "x_pct": 75.074, "y_pct": 3.925 },
+            { "x_pct": 69.223, "y_pct": 4.701 },
+            { "x_pct": 63.043, "y_pct": 5.461 },
+            { "x_pct": 56.641, "y_pct": 6.176 },
+            { "x_pct": 50.126, "y_pct": 6.818 },
+            { "x_pct": 43.609, "y_pct": 7.357 },
+            { "x_pct": 37.2, "y_pct": 7.763 },
+            { "x_pct": 31.009, "y_pct": 8.011 },
+            { "x_pct": 25.142, "y_pct": 8.077 },
+            { "x_pct": 19.696, "y_pct": 7.949 },
+            { "x_pct": 14.628, "y_pct": 7.577 },
+            { "x_pct": 10.044, "y_pct": 6.835 },
+            { "x_pct": 6.163, "y_pct": 5.706 },
+            { "x_pct": 3.157, "y_pct": 4.294 },
+            { "x_pct": 1.124, "y_pct": 2.77 },
+            { "x_pct": 0.085, "y_pct": 1.303 },
+            { "x_pct": 0.0, "y_pct": 0.0 },
+            { "x_pct": 0.77, "y_pct": -1.048 },
+            { "x_pct": 2.283, "y_pct": -1.822 },
+            { "x_pct": 4.455, "y_pct": -2.41 },
+            { "x_pct": 7.235, "y_pct": -2.908 },
+            { "x_pct": 10.621, "y_pct": -3.393 },
+            { "x_pct": 14.662, "y_pct": -3.901 },
+            { "x_pct": 19.428, "y_pct": -4.397 },
+            { "x_pct": 24.858, "y_pct": -4.765 },
+            { "x_pct": 30.723, "y_pct": -4.957 },
+            { "x_pct": 36.918, "y_pct": -4.983 },
+            { "x_pct": 43.339, "y_pct": -4.86 },
+            { "x_pct": 49.874, "y_pct": -4.609 },
+            { "x_pct": 56.411, "y_pct": -4.256 },
+            { "x_pct": 62.838, "y_pct": -3.824 },
+            { "x_pct": 69.045, "y_pct": -3.338 },
+            { "x_pct": 74.926, "y_pct": -2.821 },
+            { "x_pct": 80.378, "y_pct": -2.294 },
+            { "x_pct": 85.309, "y_pct": -1.778 },
+            { "x_pct": 89.634, "y_pct": -1.293 },
+            { "x_pct": 93.279, "y_pct": -0.861 },
+            { "x_pct": 96.181, "y_pct": -0.499 },
+            { "x_pct": 98.29, "y_pct": -0.227 },
+            { "x_pct": 99.571, "y_pct": -0.058 },
+            { "x_pct": 100.0, "y_pct": 0.0 }
+          ]
+        },
+        {
+          "type": "wing_sections",
+          "stations_m": [3.751, 4.001, 4.251],
+          "summary": false,
+          "straight_contour": false
+        },
+        {
+          "type": "profile",
+          "comment": [
+            "C NACA 230xx, 12.31 % thick (linear from 23016.5 at the root to 23012 at the tip),",
+            "C analytical, closed trailing edge; used for y = 4.501 ... 5.001 m"
+          ],
+          "name": "NACA 23012.3",
+          "line_label": "P7",
+          "number": -1,
+          "normal_angles": "computed",
+          "points": [
+            { "x_pct": 100.0, "y_pct": 0.0 },
+            { "x_pct": 99.574, "y_pct": 0.073 },
+            { "x_pct": 98.302, "y_pct": 0.289 },
+            { "x_pct": 96.206, "y_pct": 0.638 },
+            { "x_pct": 93.322, "y_pct": 1.105 },
+            { "x_pct": 89.7, "y_pct": 1.672 },
+            { "x_pct": 85.399, "y_pct": 2.317 },
+            { "x_pct": 80.495, "y_pct": 3.019 },
+            { "x_pct": 75.071, "y_pct": 3.753 },
+            { "x_pct": 69.218, "y_pct": 4.496 },
+            { "x_pct": 63.038, "y_pct": 5.224 },
+            { "x_pct": 56.636, "y_pct": 5.91 },
+            { "x_pct": 50.12, "y_pct": 6.526 },
+            { "x_pct": 43.602, "y_pct": 7.045 },
+            { "x_pct": 37.193, "y_pct": 7.438 },
+            { "x_pct": 31.002, "y_pct": 7.68 },
+            { "x_pct": 25.135, "y_pct": 7.75 },
+            { "x_pct": 19.689, "y_pct": 7.635 },
+            { "x_pct": 14.628, "y_pct": 7.284 },
+            { "x_pct": 10.059, "y_pct": 6.574 },
+            { "x_pct": 6.19, "y_pct": 5.486 },
+            { "x_pct": 3.19, "y_pct": 4.123 },
+            { "x_pct": 1.154, "y_pct": 2.653 },
+            { "x_pct": 0.103, "y_pct": 1.243 },
+            { "x_pct": 0.0, "y_pct": 0.0 },
+            { "x_pct": 0.753, "y_pct": -0.988 },
+            { "x_pct": 2.254, "y_pct": -1.705 },
+            { "x_pct": 4.422, "y_pct": -2.239 },
+            { "x_pct": 7.207, "y_pct": -2.689 },
+            { "x_pct": 10.606, "y_pct": -3.133 },
+            { "x_pct": 14.661, "y_pct": -3.608 },
+            { "x_pct": 19.435, "y_pct": -4.082 },
+            { "x_pct": 24.865, "y_pct": -4.437 },
+            { "x_pct": 30.73, "y_pct": -4.627 },
+            { "x_pct": 36.925, "y_pct": -4.658 },
+            { "x_pct": 43.346, "y_pct": -4.549 },
+            { "x_pct": 49.88, "y_pct": -4.318 },
+            { "x_pct": 56.417, "y_pct": -3.99 },
+            { "x_pct": 62.844, "y_pct": -3.587 },
+            { "x_pct": 69.05, "y_pct": -3.133 },
+            { "x_pct": 74.929, "y_pct": -2.649 },
+            { "x_pct": 80.381, "y_pct": -2.155 },
+            { "x_pct": 85.311, "y_pct": -1.67 },
+            { "x_pct": 89.636, "y_pct": -1.216 },
+            { "x_pct": 93.28, "y_pct": -0.809 },
+            { "x_pct": 96.182, "y_pct": -0.47 },
+            { "x_pct": 98.291, "y_pct": -0.214 },
+            { "x_pct": 99.571, "y_pct": -0.054 },
+            { "x_pct": 100.0, "y_pct": 0.0 }
+          ]
+        },
+        {
+          "type": "wing_sections",
+          "stations_m": [4.501, 4.751, 5.001],
+          "summary": true,
+          "straight_contour": false
+        },
+        {
+          "type": "deflection",
+          "comment": ["C BIEG blank: deflection curve and twist of all design load cases"],
+          "load_cases": []
+        }
+      ],
+      "layup_zones": [
+        { "name": "box_skin", "label": "Kastenhaut", "shell": 2, "stack": "wing_box_skin" },
+        {
+          "name": "spar_cap",
+          "label": "Holmgurt",
+          "shell": 3,
+          "stack": "wing_spar_cap",
+          "pse": true
+        },
+        { "name": "nose_skin", "label": "Nasenschale", "shell": 4, "stack": "wing_nose_skin" },
+        { "name": "spar_web", "label": "Hauptsteg", "shell": 5, "stack": "wing_spar_web" },
+        { "name": "rear_web", "label": "Hintersteg", "shell": 6, "stack": "wing_rear_web" }
+      ],
+      "ribs": [
+        { "y_m": 0.6, "label": "Wurzelrippe" },
+        { "y_m": 1.07, "label": "Klappenscharnier innen" },
+        { "y_m": 1.46, "label": "Fahrwerksrippe" },
+        { "y_m": 1.95, "label": "Tankrippe" },
+        { "y_m": 2.45, "label": "Klappenscharnier außen" },
+        { "y_m": 2.92, "label": "Klappe/Querruder, Tankende" },
+        { "y_m": 3.33, "label": "Querruderscharnier innen" },
+        { "y_m": 3.9, "label": "Außenflügel" },
+        { "y_m": 4.47, "label": "Querruderscharnier außen" }
+      ],
+      "carry_through": {
+        "main_fitting_directions": ["x", "y", "z"],
+        "rear_fitting_directions": ["x", "z"],
+        "fitting_note": "Assumption (SOURCES.md): the usual two-frame arrangement, main spar fittings x, y, z, rear spar fittings x, z; rigid. No manufacturer data."
+      }
+    },
+    "horizontal_tail": {
+      "deck_name": "VTAIL4_VLW",
+      "title": "V-Leitwerk",
+      "role": "v_tail",
+      "placement": {
+        "root_leading_edge_x_m": 6.468,
+        "root_leading_edge_z_m": 0.15,
+        "incidence_deg": 0.0,
+        "dihedral_deg": 33.0
+      },
+      "planform": {
+        "chord": [
+          { "y_m": 0.0, "chord_m": 1.283 },
+          { "y_m": 1.727, "chord_m": 0.902 }
+        ],
+        "tip_ellipse_length_m": 0.0,
+        "leading_edge": [
+          { "y_m": 0.0, "x_m": 0.0 },
+          { "y_m": 1.727, "x_m": 0.45 }
+        ],
+        "tip_ellipse_leading_edge_offset_m": 0.0,
+        "profile_cm_half": 0.0
+      },
+      "lift_slope_fraction_of_2pi": 0.95,
+      "neutral_point_chord_fraction": 0.25,
+      "mass_kg": 22.0,
+      "mass_cg_chord_fraction": 0.35,
+      "output_station_step_m": 0.1,
+      "control_surfaces": [
+        {
+          "name": "ruddervator",
+          "label": "V-Ruder",
+          "y_start_m": 0.18,
+          "y_end_m": 1.68,
+          "chord_pct": 35.0,
+          "motion": "symmetric",
+          "cm_slope_per_deg": 0.015,
+          "hinges": [
+            { "y_m": 0.48 },
+            { "y_m": 1.38 }
+          ],
+          "actuator": { "horn_arm_m": 0.05 },
+          "actuator_stiffness_n_m_per_rad": 1500.0,
+          "deflection_limits_deg": { "trailing_edge_down_deg": 40.0, "trailing_edge_up_deg": 44.0 },
+          "mass": { "mass_kg": 3.0, "cg_chord_fraction": 0.35 },
+          "mass_balance": { "mass_kg": 1.5, "y_m": 1.65, "ahead_of_hinge_m": 0.1 },
+          "pilot_control": {
+            "kind": "wheel",
+            "hinge_moment_per_pilot_force_m": 0.33,
+            "dual": true
+          },
+          "ruddervator": {
+            "elevator_limits_deg": { "trailing_edge_down_deg": 19.0, "trailing_edge_up_deg": 22.5 },
+            "rudder_limit_deg": 26.0,
+            "rudder_pilot_control": {
+              "kind": "pedals",
+              "hinge_moment_per_pilot_force_m": 0.16,
+              "dual": true
+            }
+          },
+          "structure": [
+            {
+              "type": "profile",
+              "comment": [
+                "C Control-surface section: elliptic nose, straight taper, 20 % thick (estimate: NACA 0010 at the hinge line)"
+              ],
+              "name": "Ruder V-Ruder",
+              "line_label": "RUDER",
+              "number": -1,
+              "normal_angles": "computed",
+              "points": [
+                { "x_pct": 100.0, "y_pct": 0.0 },
+                { "x_pct": 90.0, "y_pct": 1.1111 },
+                { "x_pct": 80.0, "y_pct": 2.2222 },
+                { "x_pct": 70.0, "y_pct": 3.3333 },
+                { "x_pct": 60.0, "y_pct": 4.4444 },
+                { "x_pct": 50.0, "y_pct": 5.5556 },
+                { "x_pct": 40.0, "y_pct": 6.6667 },
+                { "x_pct": 30.0, "y_pct": 7.7778 },
+                { "x_pct": 20.0, "y_pct": 8.8889 },
+                { "x_pct": 15.0, "y_pct": 9.4444 },
+                { "x_pct": 10.0, "y_pct": 10.0 },
+                { "x_pct": 6.1732, "y_pct": 9.2388 },
+                { "x_pct": 2.9289, "y_pct": 7.071 },
+                { "x_pct": 0.7612, "y_pct": 3.8268 },
+                { "x_pct": 0.0, "y_pct": 0.0 },
+                { "x_pct": 0.7612, "y_pct": -3.8268 },
+                { "x_pct": 2.9289, "y_pct": -7.071 },
+                { "x_pct": 6.1732, "y_pct": -9.2388 },
+                { "x_pct": 10.0, "y_pct": -10.0 },
+                { "x_pct": 15.0, "y_pct": -9.4444 },
+                { "x_pct": 20.0, "y_pct": -8.8889 },
+                { "x_pct": 30.0, "y_pct": -7.7778 },
+                { "x_pct": 40.0, "y_pct": -6.6667 },
+                { "x_pct": 50.0, "y_pct": -5.5556 },
+                { "x_pct": 60.0, "y_pct": -4.4444 },
+                { "x_pct": 70.0, "y_pct": -3.3333 },
+                { "x_pct": 80.0, "y_pct": -2.2222 },
+                { "x_pct": 90.0, "y_pct": -1.1111 },
+                { "x_pct": 100.0, "y_pct": 0.0 }
+              ]
+            },
+            {
+              "type": "webs",
+              "comment": ["C STEG: hinge spar at 10 % of the surface chord (end of the nose)"],
+              "webs": [
+                {
+                  "number": 1,
+                  "shell": 2,
+                  "upper_chord_pct": 10.0,
+                  "upper_offset_cm": 0.0,
+                  "lower_chord_pct": 10.0,
+                  "lower_offset_cm": 0.0,
+                  "last": true
+                }
+              ]
+            },
+            {
+              "type": "partition",
+              "comment": ["C EINT: skin all round"],
+              "sections": [
+                { "number": 1, "shell": 1, "search_mode": 3, "chord_pct": 0.0, "offset_cm": 0.0 },
+                { "number": 2, "shell": 1, "search_mode": 2, "chord_pct": 100.0, "offset_cm": 0.0 }
+              ]
+            }
+          ],
+          "layup_zones": [
+            { "name": "skin", "label": "Ruderhaut", "shell": 1, "stack": "control_skin" },
+            { "name": "hinge_spar", "label": "Scharnierholm", "shell": 2, "stack": "web_5" }
+          ]
+        }
+      ],
+      "structure": [
+        {
+          "type": "profile",
+          "comment": [
+            "C NACA 0010 (analytical, closed trailing edge); assumption, the airfoil of the",
+            "C original V-tail is not in the sources"
+          ],
+          "name": "NACA 0010",
+          "line_label": "N0010",
+          "number": -1,
+          "normal_angles": "computed",
+          "points": [
+            { "x_pct": 100.0, "y_pct": 0.0 },
+            { "x_pct": 99.572, "y_pct": 0.052 },
+            { "x_pct": 98.296, "y_pct": 0.204 },
+            { "x_pct": 96.194, "y_pct": 0.45 },
+            { "x_pct": 93.301, "y_pct": 0.778 },
+            { "x_pct": 89.668, "y_pct": 1.173 },
+            { "x_pct": 85.355, "y_pct": 1.62 },
+            { "x_pct": 80.438, "y_pct": 2.101 },
+            { "x_pct": 75.0, "y_pct": 2.6 },
+            { "x_pct": 69.134, "y_pct": 3.099 },
+            { "x_pct": 62.941, "y_pct": 3.579 },
+            { "x_pct": 56.526, "y_pct": 4.021 },
+            { "x_pct": 50.0, "y_pct": 4.405 },
+            { "x_pct": 43.474, "y_pct": 4.71 },
+            { "x_pct": 37.059, "y_pct": 4.914 },
+            { "x_pct": 30.866, "y_pct": 4.999 },
+            { "x_pct": 25.0, "y_pct": 4.951 },
+            { "x_pct": 19.562, "y_pct": 4.759 },
+            { "x_pct": 14.645, "y_pct": 4.424 },
+            { "x_pct": 10.332, "y_pct": 3.948 },
+            { "x_pct": 6.699, "y_pct": 3.345 },
+            { "x_pct": 3.806, "y_pct": 2.632 },
+            { "x_pct": 1.704, "y_pct": 1.825 },
+            { "x_pct": 0.428, "y_pct": 0.944 },
+            { "x_pct": 0.0, "y_pct": 0.0 },
+            { "x_pct": 0.428, "y_pct": -0.944 },
+            { "x_pct": 1.704, "y_pct": -1.825 },
+            { "x_pct": 3.806, "y_pct": -2.632 },
+            { "x_pct": 6.699, "y_pct": -3.345 },
+            { "x_pct": 10.332, "y_pct": -3.948 },
+            { "x_pct": 14.645, "y_pct": -4.424 },
+            { "x_pct": 19.562, "y_pct": -4.759 },
+            { "x_pct": 25.0, "y_pct": -4.951 },
+            { "x_pct": 30.866, "y_pct": -4.999 },
+            { "x_pct": 37.059, "y_pct": -4.914 },
+            { "x_pct": 43.474, "y_pct": -4.71 },
+            { "x_pct": 50.0, "y_pct": -4.405 },
+            { "x_pct": 56.526, "y_pct": -4.021 },
+            { "x_pct": 62.941, "y_pct": -3.579 },
+            { "x_pct": 69.134, "y_pct": -3.099 },
+            { "x_pct": 75.0, "y_pct": -2.6 },
+            { "x_pct": 80.438, "y_pct": -2.101 },
+            { "x_pct": 85.355, "y_pct": -1.62 },
+            { "x_pct": 89.668, "y_pct": -1.173 },
+            { "x_pct": 93.301, "y_pct": -0.778 },
+            { "x_pct": 96.194, "y_pct": -0.45 },
+            { "x_pct": 98.296, "y_pct": -0.204 },
+            { "x_pct": 99.572, "y_pct": -0.052 },
+            { "x_pct": 100.0, "y_pct": 0.0 }
+          ]
+        },
+        {
+          "type": "linear_distributions",
+          "comment": ["C LIVT 1: thickness of the CFRP UD spar cap (mm) over y (estimate)"],
+          "distributions": [
+            [
+              { "y_m": 0.0, "value": 2.5 },
+              { "y_m": 0.3, "value": 2.5 },
+              { "y_m": 0.8, "value": 1.5 },
+              { "y_m": 1.3, "value": 0.75 },
+              { "y_m": 1.727, "value": 0.5 }
+            ]
+          ]
+        },
+        {
+          "type": "linear_distributions",
+          "comment": [
+            "C LIVT 2: thickness of the +-45 plies per face of the spar web (mm, estimate)"
+          ],
+          "distributions": [
+            [
+              { "y_m": 0.0, "value": 0.75 },
+              { "y_m": 0.5, "value": 0.75 },
+              { "y_m": 1.727, "value": 0.5 }
+            ]
+          ]
+        },
+        {
+          "type": "shell",
+          "comment": [
+            "C SCHA 1: control-surface region behind the rear web: non-structural",
+            "C (library material 1); the other shells come from the lay-up zones"
+          ],
+          "number": 1,
+          "layers": [
+            { "material": 1, "thickness_mm": 0.5 }
+          ]
+        },
+        {
+          "type": "webs",
+          "comment": ["C STEG: spar web at 30 %, rear web at 62 % chord (V-tail panel)"],
+          "webs": [
+            {
+              "number": 1,
+              "shell": 5,
+              "upper_chord_pct": 30.0,
+              "upper_offset_cm": 0.0,
+              "lower_chord_pct": 30.0,
+              "lower_offset_cm": 0.0,
+              "last": false
+            },
+            {
+              "number": 2,
+              "shell": 6,
+              "upper_chord_pct": 62.0,
+              "upper_offset_cm": 0.0,
+              "lower_chord_pct": 62.0,
+              "lower_offset_cm": 0.0,
+              "last": true
+            }
+          ]
+        },
+        {
+          "type": "partition",
+          "comment": [
+            "C EINT: skin to 63 %, box to the cap (30 % +- 2.5 cm), cap, nose;",
+            "C lower side mirrored"
+          ],
+          "sections": [
+            { "number": 1, "shell": 1, "search_mode": 1, "chord_pct": 63.0, "offset_cm": 0.0 },
+            { "number": 2, "shell": 2, "search_mode": 1, "chord_pct": 30.0, "offset_cm": 2.5 },
+            { "number": 3, "shell": 3, "search_mode": 1, "chord_pct": 30.0, "offset_cm": -2.5 },
+            { "number": 4, "shell": 4, "search_mode": 3, "chord_pct": 0.0, "offset_cm": 0.0 },
+            { "number": 5, "shell": 4, "search_mode": 2, "chord_pct": 30.0, "offset_cm": -2.5 },
+            { "number": 6, "shell": 3, "search_mode": 2, "chord_pct": 30.0, "offset_cm": 2.5 },
+            { "number": 7, "shell": 2, "search_mode": 2, "chord_pct": 63.0, "offset_cm": 0.0 },
+            { "number": 8, "shell": 1, "search_mode": 2, "chord_pct": 100.0, "offset_cm": 0.0 }
+          ]
+        },
+        {
+          "type": "wing_sections",
+          "stations_m": [
+            0.001,
+            0.101,
+            0.201,
+            0.301,
+            0.401,
+            0.501,
+            0.601,
+            0.701,
+            0.801,
+            0.901,
+            1.001,
+            1.101,
+            1.201,
+            1.301,
+            1.401,
+            1.501,
+            1.601,
+            1.701
+          ],
+          "summary": true,
+          "straight_contour": false,
+          "torsion_detail": true
+        },
+        {
+          "type": "deflection",
+          "comment": ["C BIEG blank: deflection curve and twist of all design load cases"],
+          "load_cases": []
+        }
+      ],
+      "layup_zones": [
+        { "name": "box_skin", "label": "Kastenhaut", "shell": 2, "stack": "tail_box_skin" },
+        {
+          "name": "spar_cap",
+          "label": "Holmgurt",
+          "shell": 3,
+          "stack": "tail_spar_cap",
+          "pse": true
+        },
+        { "name": "nose_skin", "label": "Nasenschale", "shell": 4, "stack": "tail_nose_skin" },
+        { "name": "spar_web", "label": "Hauptsteg", "shell": 5, "stack": "tail_spar_web" },
+        { "name": "rear_web", "label": "Hintersteg", "shell": 6, "stack": "web_5" }
+      ],
+      "ribs": [
+        { "y_m": 0.15, "label": "Wurzelrippe" },
+        { "y_m": 0.48, "label": "Ruderscharnier innen" },
+        { "y_m": 0.93, "label": "Mittelrippe" },
+        { "y_m": 1.38, "label": "Ruderscharnier außen" }
+      ]
+    },
+    "fuselage": {
+      "half_width": [
+        { "x_m": -0.25, "half_width_m": 0.0 },
+        { "x_m": -0.12, "half_width_m": 0.12 },
+        { "x_m": 0.05, "half_width_m": 0.18 },
+        { "x_m": 0.1, "half_width_m": 0.34 },
+        { "x_m": 0.4, "half_width_m": 0.42 },
+        { "x_m": 0.8, "half_width_m": 0.49 },
+        { "x_m": 1.27, "half_width_m": 0.54 },
+        { "x_m": 1.7, "half_width_m": 0.565 },
+        { "x_m": 2.1, "half_width_m": 0.57 },
+        { "x_m": 3.1, "half_width_m": 0.57 },
+        { "x_m": 3.7, "half_width_m": 0.53 },
+        { "x_m": 4.2, "half_width_m": 0.465 },
+        { "x_m": 4.8, "half_width_m": 0.375 },
+        { "x_m": 5.5, "half_width_m": 0.275 },
+        { "x_m": 6.2, "half_width_m": 0.195 },
+        { "x_m": 6.85, "half_width_m": 0.14 },
+        { "x_m": 7.3, "half_width_m": 0.105 },
+        { "x_m": 7.8, "half_width_m": 0.03 }
+      ],
+      "height": [
+        { "x_m": -0.25, "axis_z_m": 0.0, "upper_m": 0.0, "lower_m": 0.0 },
+        { "x_m": -0.12, "axis_z_m": 0.0, "upper_m": 0.12, "lower_m": 0.12 },
+        { "x_m": 0.05, "axis_z_m": 0.0, "upper_m": 0.18, "lower_m": 0.18 },
+        { "x_m": 0.1, "axis_z_m": -0.02, "upper_m": 0.28, "lower_m": 0.3 },
+        { "x_m": 0.4, "axis_z_m": -0.05, "upper_m": 0.36, "lower_m": 0.39 },
+        { "x_m": 0.8, "axis_z_m": -0.07, "upper_m": 0.44, "lower_m": 0.47 },
+        { "x_m": 1.27, "axis_z_m": -0.07, "upper_m": 0.5, "lower_m": 0.51 },
+        { "x_m": 1.6, "axis_z_m": 0.02, "upper_m": 0.6, "lower_m": 0.61 },
+        { "x_m": 2.0, "axis_z_m": 0.09, "upper_m": 0.69, "lower_m": 0.69 },
+        { "x_m": 2.5, "axis_z_m": 0.1, "upper_m": 0.7, "lower_m": 0.7 },
+        { "x_m": 3.1, "axis_z_m": 0.09, "upper_m": 0.67, "lower_m": 0.67 },
+        { "x_m": 3.7, "axis_z_m": 0.08, "upper_m": 0.59, "lower_m": 0.6 },
+        { "x_m": 4.2, "axis_z_m": 0.08, "upper_m": 0.51, "lower_m": 0.51 },
+        { "x_m": 4.8, "axis_z_m": 0.09, "upper_m": 0.41, "lower_m": 0.41 },
+        { "x_m": 5.5, "axis_z_m": 0.1, "upper_m": 0.31, "lower_m": 0.31 },
+        { "x_m": 6.2, "axis_z_m": 0.11, "upper_m": 0.23, "lower_m": 0.23 },
+        { "x_m": 6.85, "axis_z_m": 0.12, "upper_m": 0.17, "lower_m": 0.17 },
+        { "x_m": 7.3, "axis_z_m": 0.13, "upper_m": 0.12, "lower_m": 0.12 },
+        { "x_m": 7.8, "axis_z_m": 0.14, "upper_m": 0.03, "lower_m": 0.03 }
+      ],
+      "structure": {
+        "section_spacing_m": 0.4,
+        "sections": [
+          { "x_m": 2.111, "torsion_detail": true },
+          { "x_m": 3.099, "torsion_detail": true }
+        ],
+        "ranges": [
+          {
+            "x_start_m": -0.25,
+            "x_end_m": 3.099,
+            "upper_shape_factor": 1.05,
+            "lower_shape_factor": 1.08,
+            "structure": [
+              { "type": "webs", "webs": [], "zero_web_count": true },
+              {
+                "type": "partition",
+                "comment": [
+                  "C EINT: single-cell shell with longerons 10 cm wide, top and bottom centre"
+                ],
+                "sections": [
+                  { "number": 1, "shell": 1, "search_mode": 1, "chord_pct": 0.0, "offset_cm": 5.0 },
+                  {
+                    "number": 2,
+                    "shell": 2,
+                    "search_mode": 1,
+                    "chord_pct": 0.0,
+                    "offset_cm": -5.0
+                  },
+                  {
+                    "number": 3,
+                    "shell": 1,
+                    "search_mode": 2,
+                    "chord_pct": 0.0,
+                    "offset_cm": -5.0
+                  },
+                  { "number": 4, "shell": 2, "search_mode": 2, "chord_pct": 0.0, "offset_cm": 5.0 },
+                  { "number": 5, "shell": 1, "search_mode": 2, "chord_pct": 50.0, "offset_cm": 0.0 }
+                ]
+              }
+            ],
+            "layup_zones": [
+              {
+                "name": "skin",
+                "label": "Rumpfschale",
+                "shell": 1,
+                "stack": "fuselage_front_skin"
+              },
+              {
+                "name": "longeron",
+                "label": "Rumpfgurt",
+                "shell": 2,
+                "stack": "fuselage_front_longeron",
+                "pse": true
+              },
+              {
+                "name": "sill_longeron",
+                "label": "Brüstungsgurt",
+                "shell": 3,
+                "stack": "fuselage_sill_longeron",
+                "pse": true
+              }
+            ]
+          },
+          {
+            "x_start_m": 3.099,
+            "x_end_m": 7.8,
+            "upper_shape_factor": 1.0,
+            "lower_shape_factor": 1.05,
+            "structure": [
+              { "type": "webs", "webs": [], "zero_web_count": true },
+              {
+                "type": "partition",
+                "comment": [
+                  "C EINT: single-cell shell with longerons 8 cm wide, top and bottom centre"
+                ],
+                "sections": [
+                  { "number": 1, "shell": 1, "search_mode": 1, "chord_pct": 0.0, "offset_cm": 4.0 },
+                  {
+                    "number": 2,
+                    "shell": 2,
+                    "search_mode": 1,
+                    "chord_pct": 0.0,
+                    "offset_cm": -4.0
+                  },
+                  {
+                    "number": 3,
+                    "shell": 1,
+                    "search_mode": 2,
+                    "chord_pct": 0.0,
+                    "offset_cm": -4.0
+                  },
+                  { "number": 4, "shell": 2, "search_mode": 2, "chord_pct": 0.0, "offset_cm": 4.0 },
+                  { "number": 5, "shell": 1, "search_mode": 2, "chord_pct": 50.0, "offset_cm": 0.0 }
+                ]
+              }
+            ],
+            "layup_zones": [
+              { "name": "skin", "label": "Rumpfschale", "shell": 1, "stack": "fuselage_rear_skin" },
+              {
+                "name": "longeron",
+                "label": "Rumpfgurt",
+                "shell": 2,
+                "stack": "fuselage_rear_longeron",
+                "pse": true
+              },
+              {
+                "name": "sill_longeron",
+                "label": "Brüstungsgurt",
+                "shell": 3,
+                "stack": "fuselage_sill_longeron",
+                "pse": true
+              }
+            ]
+          }
+        ]
+      },
+      "frames": [
+        {
+          "name": "firewall",
+          "x_m": 1.27,
+          "purpose": "firewall",
+          "carries": ["nose_wheel"],
+          "label": "Brandschott"
+        },
+        {
+          "name": "instrument_panel",
+          "x_m": 1.66,
+          "purpose": "other",
+          "label": "Instrumentenspant"
+        },
+        { "name": "main_spar", "x_m": 2.111, "purpose": "spar_attachment", "label": "Hauptholm" },
+        { "name": "rear_spar", "x_m": 3.099, "purpose": "spar_attachment", "label": "Hintersteg" },
+        { "name": "rear_seat_back", "x_m": 3.48, "purpose": "other", "label": "Rücksitzlehne" },
+        {
+          "name": "cabin_aft",
+          "x_m": 4.1,
+          "purpose": "other",
+          "label": "Kabinenende, Gepäckraum"
+        },
+        { "name": "tail_cone_1", "x_m": 5.0, "purpose": "other", "label": "Rumpfröhre 1" },
+        { "name": "tail_cone_2", "x_m": 5.9, "purpose": "other", "label": "Rumpfröhre 2" },
+        {
+          "name": "tail_front",
+          "x_m": 6.853,
+          "purpose": "tail_attachment",
+          "label": "V-Leitwerk Hauptholm"
+        },
+        {
+          "name": "tail_rear",
+          "x_m": 7.263,
+          "purpose": "tail_attachment",
+          "label": "V-Leitwerk Hintersteg"
+        }
+      ],
+      "cutouts": [
+        {
+          "name": "cabin",
+          "label": "Windschutzscheibe (Annahme)",
+          "x_start_m": 1.45,
+          "x_end_m": 2.0,
+          "z_above_m": 0.22,
+          "sill_longeron": {
+            "zone": "sill_longeron",
+            "width_m": 0.05,
+            "x_start_m": 1.27,
+            "x_end_m": 4.1,
+            "wall_lower_edge": "clamped",
+            "profile": {
+              "shape": "angle",
+              "flange_width_m": 0.03,
+              "effective_wall_height_m": 0.0,
+              "crippling_curve": "mil_hdbk_17_3f"
+            },
+            "note": "Estimate (SOURCES.md): the windshield carries nothing; the sill rail runs below all openings from the firewall to the cabin end (at the door along its lower edge): sill rail as an L: 50 mm solid edge band with a 30 mm inward return flange of the same lay-up; lower wall edge clamped. No manufacturer data."
+          }
+        },
+        {
+          "name": "front_window_left",
+          "label": "Vorderes Fenster links (Annahme)",
+          "x_start_m": 2.08,
+          "x_end_m": 3.0,
+          "z_above_m": 0.22,
+          "z_below_m": 0.6,
+          "side": "left"
+        },
+        {
+          "name": "cabin_door_right",
+          "label": "Kabinentür rechts mit Fenster (Annahme)",
+          "x_start_m": 2.08,
+          "x_end_m": 3.0,
+          "z_above_m": 0.05,
+          "z_below_m": 0.6,
+          "side": "right"
+        },
+        {
+          "name": "rear_windows",
+          "label": "Hintere Fenster (Annahme)",
+          "x_start_m": 3.12,
+          "x_end_m": 3.85,
+          "z_above_m": 0.22,
+          "z_below_m": 0.52
+        }
+      ],
+      "window_posts": {
+        "stack": "fuselage_front_longeron",
+        "note": "Estimate (SOURCES.md): post lay-up of the fuselage longerons"
+      }
+    }
+  },
+  "load_cases": {
+    "source": "regulation",
+    "wing": [],
+    "horizontal_tail": [],
+    "fuselage": [],
+    "regulation": {
+      "code": "cs23",
+      "category": "utility",
+      "wing": {
+        "base_distributions": ["washout"],
+        "flap_distribution": "flap_30",
+        "aileron_va_distribution": "aileron_full",
+        "aileron_vd_distribution": "aileron_third"
+      },
+      "elevator_full_effective_deg": 9.5,
+      "max_operating_altitude_m": 5486.0,
+      "pitch_gyration_ratio": 0.38,
+      "yaw_gyration_ratio": 0.39,
+      "engine": {
+        "mass": "engine_group",
+        "power_kw": 212.52,
+        "propeller_rpm": 2700.0,
+        "cylinders": 6,
+        "propeller": {
+          "diameter_m": 2.032,
+          "mass": "propeller",
+          "blades": 3,
+          "disc_x_m": 0.025,
+          "axis_z_m": 0.0
+        }
+      },
+      "nose_gear": { "wheel": "nose_wheel", "main_gear": "main_gear" }
+    }
+  }
+}

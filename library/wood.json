@@ -1,0 +1,840 @@
+{
+  "format": "mulabit-library",
+  "schema_version": "1.0.0",
+  "name": "MULABIT public wood library (after H. Winter)",
+  "description": [
+    "Aircraft woods and plywood after H. Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion / Ringbuch, TU Braunschweig): the sole source of the values.",
+    "Values are Winter's calculation values (Festigkeitsrechenwerte) for the strength calculation, NOT mean values and NOT reduced by the composite knock-down 0.696; safety factor j not included. Solid wood at u = 12 %, plywood at u = 7 %.",
+    "Winter's kg/cm2 converted to MPa with g_n/100; the original values are kept in `wood[].values`. Derived values are marked in `wood[].notes`; corrections (moisture, temperature, grain angle) in mulabit_core::wood and library/README.md."
+  ],
+  "laminates": {
+    "ply_materials": [
+      {
+        "name": "wd_pine_4001",
+        "label": "Solid Kiefer (pine), Fliegwerkstoff 4001, grain along 1, u = 12 %, lamina 1 mm",
+        "source": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIa2, Zahlentafel 1, S. 4 (PDF S. 40); text S. 3 (PDF S. 39); kg/cm2 x g_n/100",
+        "form": "solid_wood",
+        "e1_mpa": 9806.65,
+        "e2_mpa": 490.332,
+        "g12_mpa": 784.532,
+        "nu12": 0.5673,
+        "density_g_per_cm3": 0.6,
+        "ply_thickness_mm": 1.0,
+        "strength": {
+          "tension_1_mpa": 68.647,
+          "compression_1_mpa": 39.227,
+          "tension_2_mpa": 2.942,
+          "compression_2_mpa": 3.923,
+          "shear_12_mpa": 3.923
+        }
+      },
+      {
+        "name": "wd_pine_4002",
+        "label": "Solid Kiefer (pine), Fliegwerkstoff 4002, grain along 1, u = 12 %, lamina 1 mm",
+        "source": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIa2, Zahlentafel 1, S. 4 (PDF S. 40); text S. 3 (PDF S. 39); kg/cm2 x g_n/100",
+        "form": "solid_wood",
+        "e1_mpa": 9806.65,
+        "e2_mpa": 490.332,
+        "g12_mpa": 784.532,
+        "nu12": 0.5673,
+        "density_g_per_cm3": 0.6,
+        "ply_thickness_mm": 1.0,
+        "strength": {
+          "tension_1_mpa": 78.453,
+          "compression_1_mpa": 47.072,
+          "tension_2_mpa": 2.942,
+          "compression_2_mpa": 3.923,
+          "shear_12_mpa": 4.903
+        }
+      },
+      {
+        "name": "wd_spruce_4010",
+        "label": "Solid Fichte (spruce), Fliegwerkstoff 4010, grain along 1, u = 12 %, lamina 1 mm",
+        "source": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIb, Zahlentafel 1, S. 4 (PDF S. 51); text S. 5 (PDF S. 52); kg/cm2 x g_n/100",
+        "form": "solid_wood",
+        "e1_mpa": 9806.65,
+        "e2_mpa": 371.388,
+        "g12_mpa": 500.561,
+        "nu12": 0.5673,
+        "density_g_per_cm3": 0.46,
+        "ply_thickness_mm": 1.0,
+        "strength": {
+          "tension_1_mpa": 58.84,
+          "compression_1_mpa": 34.323,
+          "tension_2_mpa": 1.961,
+          "compression_2_mpa": 2.942,
+          "shear_12_mpa": 3.923
+        }
+      },
+      {
+        "name": "wd_spruce_4011",
+        "label": "Solid Fichte (spruce), Fliegwerkstoff 4011, grain along 1, u = 12 %, lamina 1 mm",
+        "source": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIb, Zahlentafel 1, S. 4 (PDF S. 51); text S. 5 (PDF S. 52); kg/cm2 x g_n/100",
+        "form": "solid_wood",
+        "e1_mpa": 9806.65,
+        "e2_mpa": 371.388,
+        "g12_mpa": 500.561,
+        "nu12": 0.5673,
+        "density_g_per_cm3": 0.52,
+        "ply_thickness_mm": 1.0,
+        "strength": {
+          "tension_1_mpa": 68.647,
+          "compression_1_mpa": 39.227,
+          "tension_2_mpa": 2.942,
+          "compression_2_mpa": 3.923,
+          "shear_12_mpa": 3.923
+        }
+      },
+      {
+        "name": "wd_ash",
+        "label": "Solid Esche (ash), grain along 1, u = 12 %, lamina 1 mm",
+        "source": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIc, Zahlentafel 1, S. 2 (PDF S. 60); text S. 3 (PDF S. 61-62); kg/cm2 x g_n/100",
+        "form": "solid_wood",
+        "e1_mpa": 11767.98,
+        "e2_mpa": 882.599,
+        "g12_mpa": 1078.732,
+        "nu12": 0.5153,
+        "density_g_per_cm3": 0.7,
+        "ply_thickness_mm": 1.0,
+        "strength": {
+          "tension_1_mpa": 98.067,
+          "compression_1_mpa": 44.13,
+          "tension_2_mpa": 5.884,
+          "compression_2_mpa": 10.787,
+          "shear_12_mpa": 8.826
+        }
+      },
+      {
+        "name": "wd_lime",
+        "label": "Solid Linde (lime), grain along 1, u = 12 %, lamina 1 mm",
+        "source": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IId, Zahlentafel 1, S. 6 (PDF S. 71); text S. 3-4 (PDF S. 68-69); kg/cm2 x g_n/100",
+        "form": "solid_wood",
+        "e1_mpa": 6864.655,
+        "e2_mpa": 294.2,
+        "g12_mpa": 980.665,
+        "nu12": 0.5673,
+        "density_g_per_cm3": 0.52,
+        "ply_thickness_mm": 1.0,
+        "strength": {
+          "tension_1_mpa": 68.647,
+          "compression_1_mpa": 34.323,
+          "tension_2_mpa": 1.961,
+          "compression_2_mpa": 2.942,
+          "shear_12_mpa": 3.923
+        }
+      },
+      {
+        "name": "pw_birch_beech_1_0",
+        "label": "Aircraft plywood, birch or beech, DIN L 182/183 grades 1 and 2, 1.0 mm sheet, face grain along 1, u = 7 %",
+        "source": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIIa, Zahlentafel 3, S. 15 (PDF S. 87); text S. 14-17 (PDF S. 86-89); kg/cm2 x g_n/100",
+        "form": "plywood",
+        "e1_mpa": 9806.65,
+        "e2_mpa": 6864.655,
+        "g12_mpa": 980.665,
+        "nu12": 0.2143,
+        "density_g_per_cm3": 0.85,
+        "ply_thickness_mm": 1.0,
+        "strength": {
+          "tension_1_mpa": 68.647,
+          "compression_1_mpa": 47.072,
+          "tension_2_mpa": 53.937,
+          "compression_2_mpa": 41.188,
+          "shear_12_mpa": 19.613
+        }
+      },
+      {
+        "name": "pw_birch_beech_1_5",
+        "label": "Aircraft plywood, birch or beech, DIN L 182/183 grades 1 and 2, 1.5 mm sheet, face grain along 1, u = 7 %",
+        "source": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIIa, Zahlentafel 3, S. 15 (PDF S. 87); text S. 14-17 (PDF S. 86-89); kg/cm2 x g_n/100",
+        "form": "plywood",
+        "e1_mpa": 9806.65,
+        "e2_mpa": 6864.655,
+        "g12_mpa": 980.665,
+        "nu12": 0.2143,
+        "density_g_per_cm3": 0.85,
+        "ply_thickness_mm": 1.5,
+        "strength": {
+          "tension_1_mpa": 68.647,
+          "compression_1_mpa": 47.072,
+          "tension_2_mpa": 58.84,
+          "compression_2_mpa": 41.188,
+          "shear_12_mpa": 19.613
+        }
+      },
+      {
+        "name": "pw_birch_beech_2_0",
+        "label": "Aircraft plywood, birch or beech, DIN L 182/183 grades 1 and 2, 2.0 mm sheet, face grain along 1, u = 7 %",
+        "source": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIIa, Zahlentafel 3, S. 15 (PDF S. 87); text S. 14-17 (PDF S. 86-89); kg/cm2 x g_n/100",
+        "form": "plywood",
+        "e1_mpa": 9806.65,
+        "e2_mpa": 6864.655,
+        "g12_mpa": 980.665,
+        "nu12": 0.2143,
+        "density_g_per_cm3": 0.85,
+        "ply_thickness_mm": 2.0,
+        "strength": {
+          "tension_1_mpa": 68.647,
+          "compression_1_mpa": 47.072,
+          "tension_2_mpa": 58.84,
+          "compression_2_mpa": 41.188,
+          "shear_12_mpa": 19.613
+        }
+      },
+      {
+        "name": "pw_birch_beech_3_0",
+        "label": "Aircraft plywood, birch or beech, DIN L 182/183 grades 1 and 2, 3.0 mm sheet, face grain along 1, u = 7 %",
+        "source": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIIa, Zahlentafel 3, S. 15 (PDF S. 87); text S. 14-17 (PDF S. 86-89); kg/cm2 x g_n/100",
+        "form": "plywood",
+        "e1_mpa": 9806.65,
+        "e2_mpa": 6864.655,
+        "g12_mpa": 980.665,
+        "nu12": 0.2143,
+        "density_g_per_cm3": 0.8,
+        "ply_thickness_mm": 3.0,
+        "strength": {
+          "tension_1_mpa": 68.647,
+          "compression_1_mpa": 47.072,
+          "tension_2_mpa": 58.84,
+          "compression_2_mpa": 41.188,
+          "shear_12_mpa": 19.613
+        }
+      },
+      {
+        "name": "pw_birch_beech_4_0",
+        "label": "Aircraft plywood, birch or beech, DIN L 182/183 grades 1 and 2, 4.0 mm sheet, face grain along 1, u = 7 %",
+        "source": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIIa, Zahlentafel 3, S. 15 (PDF S. 87); text S. 14-17 (PDF S. 86-89); kg/cm2 x g_n/100",
+        "form": "plywood",
+        "e1_mpa": 9806.65,
+        "e2_mpa": 6864.655,
+        "g12_mpa": 980.665,
+        "nu12": 0.2143,
+        "density_g_per_cm3": 0.8,
+        "ply_thickness_mm": 4.0,
+        "strength": {
+          "tension_1_mpa": 68.647,
+          "compression_1_mpa": 47.072,
+          "tension_2_mpa": 58.84,
+          "compression_2_mpa": 41.188,
+          "shear_12_mpa": 19.613
+        }
+      },
+      {
+        "name": "pw_multi_ply_0_5_veneer",
+        "label": "Multi-ply plywood (Vielschichtsperrholz, DIN E 9147) of 0.5 mm veneers, plates 16-40 mm, u = 7 %, lamina 1 mm",
+        "source": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIIa, Zahlentafel 9, S. 24 (PDF S. 96); kg/cm2 x g_n/100",
+        "form": "plywood",
+        "e1_mpa": 9806.65,
+        "e2_mpa": 9806.65,
+        "g12_mpa": 980.665,
+        "nu12": 0.25,
+        "density_g_per_cm3": 0.8,
+        "ply_thickness_mm": 1.0,
+        "strength": {
+          "tension_1_mpa": 73.55,
+          "compression_1_mpa": 53.937,
+          "tension_2_mpa": 73.55,
+          "compression_2_mpa": 53.937,
+          "shear_12_mpa": 17.652
+        }
+      }
+    ],
+    "stacks": [
+      {
+        "name": "spar_cap_spruce_4011",
+        "label": "Spar cap, solid spruce 4011, 20 mm (20 x 1 mm lamina, grain spanwise); symmetric. Real caps taper: replace the count by a thickness distribution in the project",
+        "layers": [
+          { "ply": "wd_spruce_4011", "angle_deg": 0.0, "count": 10, "fixed": true },
+          { "ply": "wd_spruce_4011", "angle_deg": 0.0, "count": 10 }
+        ]
+      },
+      {
+        "name": "spar_cap_pine_4002",
+        "label": "Spar cap, solid pine 4002, 20 mm (20 x 1 mm lamina, grain spanwise); symmetric. Real caps taper: replace the count by a thickness distribution in the project",
+        "layers": [
+          { "ply": "wd_pine_4002", "angle_deg": 0.0, "count": 10, "fixed": true },
+          { "ply": "wd_pine_4002", "angle_deg": 0.0, "count": 10 }
+        ]
+      },
+      {
+        "name": "spar_web_plywood_diagonal",
+        "label": "Spar web, birch/beech plywood 2.0 mm with the face grain at 45 deg (diagonal plywood, recommended by Winter for spar webs, B IIIa S. 4); one sheet: symmetric, not balanced",
+        "layers": [
+          { "ply": "pw_birch_beech_2_0", "angle_deg": 45.0, "count": 1, "fixed": true }
+        ]
+      },
+      {
+        "name": "d_nose_plywood_diagonal",
+        "label": "D-nose, birch/beech plywood 2.0 mm with the face grain at 45 deg (diagonal plywood for torsion boxes, Winter B IIIa S. 4); one sheet: symmetric, not balanced",
+        "layers": [
+          { "ply": "pw_birch_beech_2_0", "angle_deg": 45.0, "count": 1, "fixed": true }
+        ]
+      },
+      {
+        "name": "wing_skin_plywood",
+        "label": "Wing/tail skin, birch/beech plywood 1.5 mm, face grain spanwise (normal plywood for skins, Winter B IIIa S. 4); one sheet: symmetric",
+        "layers": [
+          { "ply": "pw_birch_beech_1_5", "angle_deg": 0.0, "count": 1, "fixed": true }
+        ]
+      },
+      {
+        "name": "control_skin_plywood",
+        "label": "Control-surface skin, birch/beech plywood 1.0 mm, face grain spanwise; one sheet: symmetric",
+        "layers": [
+          { "ply": "pw_birch_beech_1_0", "angle_deg": 0.0, "count": 1, "fixed": true }
+        ]
+      },
+      {
+        "name": "fuselage_plywood",
+        "label": "Fuselage shell, birch/beech plywood 2.0 mm, face grain along the fuselage axis; one sheet: symmetric",
+        "layers": [
+          { "ply": "pw_birch_beech_2_0", "angle_deg": 0.0, "count": 1, "fixed": true }
+        ]
+      },
+      {
+        "name": "rib_cap_lime",
+        "label": "Rib cap, solid lime 8 mm (8 x 1 mm lamina, grain along the rib; lime for rib caps, Winter B IId S. 3); symmetric",
+        "layers": [
+          { "ply": "wd_lime", "angle_deg": 0.0, "count": 5, "fixed": true },
+          { "ply": "wd_lime", "angle_deg": 0.0, "count": 3 }
+        ]
+      }
+    ]
+  },
+  "ply_fibres": {
+    "pw_birch_beech_1_0": "wood",
+    "pw_birch_beech_1_5": "wood",
+    "pw_birch_beech_2_0": "wood",
+    "pw_birch_beech_3_0": "wood",
+    "pw_birch_beech_4_0": "wood",
+    "pw_multi_ply_0_5_veneer": "wood",
+    "wd_ash": "wood",
+    "wd_lime": "wood",
+    "wd_pine_4001": "wood",
+    "wd_pine_4002": "wood",
+    "wd_spruce_4010": "wood",
+    "wd_spruce_4011": "wood"
+  },
+  "standard_stacks": [
+    { "stack": "spar_cap_spruce_4011", "zone": "spar_cap" },
+    { "stack": "spar_cap_pine_4002", "zone": "spar_cap" },
+    { "stack": "spar_web_plywood_diagonal", "zone": "spar_web" },
+    { "stack": "d_nose_plywood_diagonal", "zone": "d_nose" },
+    { "stack": "wing_skin_plywood", "zone": "wing_skin" },
+    { "stack": "control_skin_plywood", "zone": "control_surface_skin" },
+    { "stack": "fuselage_plywood", "zone": "fuselage_shell" },
+    { "stack": "rib_cap_lime", "zone": "rib_cap" }
+  ],
+  "wood": [
+    {
+      "name": "wd_pine_4001",
+      "species": "Kiefer",
+      "product": "solid_wood",
+      "grade": "Fliegwerkstoff 4001",
+      "reference_moisture_pct": 12.0,
+      "value_basis": "calculation_value",
+      "reference": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIa2, Zahlentafel 1, S. 4 (PDF S. 40); text S. 3 (PDF S. 39)",
+      "values": {
+        "bearing_parallel": 250.0,
+        "bearing_perpendicular": 90.0,
+        "bending": 650.0,
+        "compression_parallel": 400.0,
+        "compression_perpendicular_radial": 40.0,
+        "compression_perpendicular_tangential": 60.0,
+        "density": 0.6,
+        "density_acceptance": 0.57,
+        "density_quality_comparison": 0.51,
+        "e_bending": 100000.0,
+        "e_compression_parallel": 100000.0,
+        "e_tension_parallel": 100000.0,
+        "e_tension_perpendicular": 5000.0,
+        "g_torsion": 8000.0,
+        "shear_end_grain": 150.0,
+        "shear_radial": 50.0,
+        "shear_tangential": 40.0,
+        "tension_parallel": 700.0,
+        "tension_perpendicular": 30.0,
+        "torsion": 130.0
+      },
+      "notes": [
+        "E_tension_perpendicular is printed as '~ 5000' (approximate value).",
+        "Compression across the grain at 45 deg to the growth rings drops to 32 kg/cm2 (text S. 3, PDF S. 39); the ply material uses the smaller tabulated value (radial 40).",
+        "Ply material: nu12 = 0.5673 derived from Carrington's spruce compliances (B IIa2, Zahlentafel 2, S. 3, PDF S. 39: nu_LT = 3.33/5.87; Winter: similar ratios for all grown woods). Shear S = smaller of the shear strengths radial/tangential. Lamina thickness 1 mm (count = thickness in mm)."
+      ]
+    },
+    {
+      "name": "wd_pine_4002",
+      "species": "Kiefer",
+      "product": "solid_wood",
+      "grade": "Fliegwerkstoff 4002",
+      "reference_moisture_pct": 12.0,
+      "value_basis": "calculation_value",
+      "reference": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIa2, Zahlentafel 1, S. 4 (PDF S. 40); text S. 3 (PDF S. 39)",
+      "values": {
+        "bearing_parallel": 300.0,
+        "bearing_perpendicular": 100.0,
+        "bending": 750.0,
+        "compression_parallel": 480.0,
+        "compression_perpendicular_radial": 40.0,
+        "compression_perpendicular_tangential": 60.0,
+        "density": 0.6,
+        "density_acceptance": 0.62,
+        "density_quality_comparison": 0.56,
+        "e_bending": 100000.0,
+        "e_compression_parallel": 100000.0,
+        "e_tension_parallel": 100000.0,
+        "e_tension_perpendicular": 5000.0,
+        "g_torsion": 8000.0,
+        "shear_end_grain": 180.0,
+        "shear_radial": 60.0,
+        "shear_tangential": 50.0,
+        "tension_parallel": 800.0,
+        "tension_perpendicular": 30.0,
+        "torsion": 130.0
+      },
+      "notes": [
+        "E_tension_perpendicular is printed as '~ 5000' (approximate value).",
+        "Compression across the grain at 45 deg to the growth rings drops to 32 kg/cm2 (text S. 3, PDF S. 39); the ply material uses the smaller tabulated value (radial 40).",
+        "Ply material: nu12 = 0.5673 derived from Carrington's spruce compliances (B IIa2, Zahlentafel 2, S. 3, PDF S. 39). Shear S = smaller of the shear strengths radial/tangential. Lamina thickness 1 mm (count = thickness in mm)."
+      ]
+    },
+    {
+      "name": "wd_spruce_4010",
+      "species": "Fichte",
+      "product": "solid_wood",
+      "grade": "Fliegwerkstoff 4010",
+      "reference_moisture_pct": 12.0,
+      "value_basis": "calculation_value",
+      "reference": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIb, Zahlentafel 1, S. 4 (PDF S. 51); text S. 5 (PDF S. 52)",
+      "values": {
+        "bearing_parallel": 220.0,
+        "bearing_perpendicular": 80.0,
+        "bending": 550.0,
+        "compression_parallel": 350.0,
+        "compression_perpendicular_radial": 30.0,
+        "compression_perpendicular_tangential": 45.0,
+        "density": 0.46,
+        "density_acceptance": 0.48,
+        "density_quality_comparison": 0.42,
+        "e_bending": 100000.0,
+        "e_compression_parallel": 100000.0,
+        "e_tension_parallel": 100000.0,
+        "shear_end_grain": 130.0,
+        "shear_radial": 40.0,
+        "shear_tangential": 40.0,
+        "tension_parallel": 600.0,
+        "tension_perpendicular": 20.0,
+        "torsion": 60.0
+      },
+      "notes": [
+        "Winter leaves E across the grain, E in compression across and the torsion modulus open (Lfd. Nr. 15, 17, 19 empty).",
+        "Ply material, DERIVED (not a Winter calculation value): E2 = E_L * alpha_22/alpha_11 = 3787.1 kg/cm2, G12 = E_L * alpha_22/alpha_66 = 5104.3 kg/cm2, nu12 = 0.5673 from Carrington's spruce compliances (B IIa2, Zahlentafel 2, S. 3, PDF S. 39).",
+        "Compression across the grain at 45 deg to the growth rings drops to 13 kg/cm2 (Gaber, text S. 5, PDF S. 52); the ply material uses the smaller tabulated value (radial 30).",
+        "Lamina thickness 1 mm (count = thickness in mm)."
+      ]
+    },
+    {
+      "name": "wd_spruce_4011",
+      "species": "Fichte",
+      "product": "solid_wood",
+      "grade": "Fliegwerkstoff 4011",
+      "reference_moisture_pct": 12.0,
+      "value_basis": "calculation_value",
+      "reference": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIb, Zahlentafel 1, S. 4 (PDF S. 51); text S. 5 (PDF S. 52)",
+      "values": {
+        "bearing_parallel": 250.0,
+        "bearing_perpendicular": 90.0,
+        "bending": 650.0,
+        "compression_parallel": 400.0,
+        "compression_perpendicular_radial": 40.0,
+        "compression_perpendicular_tangential": 60.0,
+        "density": 0.52,
+        "density_acceptance": 0.57,
+        "density_quality_comparison": 0.5,
+        "e_bending": 100000.0,
+        "e_compression_parallel": 100000.0,
+        "e_tension_parallel": 100000.0,
+        "shear_end_grain": 150.0,
+        "shear_radial": 50.0,
+        "shear_tangential": 40.0,
+        "tension_parallel": 700.0,
+        "tension_perpendicular": 30.0,
+        "torsion": 80.0
+      },
+      "notes": [
+        "Footnote of Zahlentafel 1: apart from the torsion strength the strength values of Kiefer 4001 and Fichte 4011 agree; they may replace each other.",
+        "bearing_parallel 250 carries a mark (smudge or footnote sign) in the scan; read as 250.",
+        "Winter leaves E across the grain, E in compression across and the torsion modulus open (Lfd. Nr. 15, 17, 19 empty).",
+        "Ply material, DERIVED (not a Winter calculation value): E2 = 3787.1 kg/cm2, G12 = 5104.3 kg/cm2, nu12 = 0.5673 from Carrington's spruce compliances (B IIa2, Zahlentafel 2, S. 3, PDF S. 39).",
+        "Compression across the grain at 45 deg to the growth rings drops to 13 kg/cm2 (Gaber, text S. 5, PDF S. 52); the ply material uses the smaller tabulated value (radial 40).",
+        "Lamina thickness 1 mm (count = thickness in mm)."
+      ]
+    },
+    {
+      "name": "wd_ash",
+      "species": "Esche",
+      "product": "solid_wood",
+      "reference_moisture_pct": 12.0,
+      "value_basis": "calculation_value",
+      "reference": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIc, Zahlentafel 1, S. 2 (PDF S. 60); text S. 3 (PDF S. 61-62)",
+      "values": {
+        "bearing_parallel": 400.0,
+        "bearing_perpendicular": 150.0,
+        "bending": 900.0,
+        "compression_parallel": 450.0,
+        "compression_perpendicular_radial": 110.0,
+        "compression_perpendicular_tangential": 130.0,
+        "density": 0.7,
+        "density_acceptance": 0.75,
+        "density_quality_comparison": 0.65,
+        "e_bending": 120000.0,
+        "e_compression_parallel": 120000.0,
+        "e_compression_perpendicular": 12000.0,
+        "e_tension_parallel": 120000.0,
+        "e_tension_perpendicular": 9000.0,
+        "fatigue_bending": 300.0,
+        "g_torsion": 11000.0,
+        "shear_end_grain": 400.0,
+        "shear_radial": 90.0,
+        "shear_tangential": 90.0,
+        "tension_parallel": 1000.0,
+        "tension_perpendicular": 60.0,
+        "torsion": 150.0
+      },
+      "notes": [
+        "density_acceptance 0.75 is the upper limit for acceptance tests (text S. 3, PDF S. 61).",
+        "Compression across the grain at 45 deg to the growth rings drops to 78 kg/cm2 (text S. 4, PDF S. 62); the ply material uses the smaller tabulated value (radial 110).",
+        "Ply material: nu12 = 0.5153 derived from Hoerig's compliances of ash (B IIc, Zahlentafel 2, S. 4, PDF S. 62: nu_LT = 3.2/6.21). Lamina thickness 1 mm (count = thickness in mm)."
+      ]
+    },
+    {
+      "name": "wd_lime",
+      "species": "Linde",
+      "product": "solid_wood",
+      "reference_moisture_pct": 12.0,
+      "value_basis": "calculation_value",
+      "reference": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IId, Zahlentafel 1, S. 6 (PDF S. 71); text S. 3-4 (PDF S. 68-69)",
+      "values": {
+        "bearing_parallel": 220.0,
+        "bearing_perpendicular": 80.0,
+        "bending": 650.0,
+        "compression_parallel": 350.0,
+        "compression_perpendicular_radial": 40.0,
+        "compression_perpendicular_tangential": 30.0,
+        "density": 0.52,
+        "density_acceptance": 0.55,
+        "density_quality_comparison": 0.5,
+        "e_bending": 70000.0,
+        "e_compression_parallel": 70000.0,
+        "e_compression_perpendicular": 3000.0,
+        "e_tension_parallel": 70000.0,
+        "e_tension_perpendicular": 3000.0,
+        "g_torsion": 10000.0,
+        "shear_end_grain": 130.0,
+        "shear_radial": 40.0,
+        "shear_tangential": 40.0,
+        "tension_parallel": 700.0,
+        "tension_perpendicular": 20.0,
+        "torsion": 60.0
+      },
+      "notes": [
+        "Used for moderately loaded parts and rib caps (text S. 3, PDF S. 68).",
+        "Ply material: nu12 = 0.5673 derived from Carrington's spruce compliances (B IIa2, Zahlentafel 2, S. 3, PDF S. 39); compression across = smaller tabulated value (tangential 30). Lamina thickness 1 mm (count = thickness in mm)."
+      ]
+    },
+    {
+      "name": "pw_birch_beech_1_0",
+      "species": "Buche/Birke",
+      "product": "plywood",
+      "grade": "Normalsperrholz DIN L 182/183, Sorte 1 und 2, 1.0 mm",
+      "reference_moisture_pct": 7.0,
+      "value_basis": "calculation_value",
+      "reference": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIIa, Zahlentafel 3, S. 15 (PDF S. 87); text S. 14-17 (PDF S. 86-89)",
+      "values": {
+        "bearing_bolt_in_sheet_plane": 500.0,
+        "bearing_bolt_normal_to_sheet": 700.0,
+        "bending": 800.0,
+        "compression_diagonal": 400.0,
+        "compression_parallel": 480.0,
+        "compression_perpendicular": 420.0,
+        "density": 0.85,
+        "density_max": 0.9,
+        "e_bending": 80000.0,
+        "e_compression_diagonal": 30000.0,
+        "e_compression_parallel": 100000.0,
+        "e_compression_perpendicular": 70000.0,
+        "e_tension_diagonal": 30000.0,
+        "e_tension_parallel": 100000.0,
+        "e_tension_perpendicular": 70000.0,
+        "fatigue_bending": 225.0,
+        "g_diagonal": 35000.0,
+        "g_parallel": 10000.0,
+        "g_torsion": 4000.0,
+        "shear_diagonal": 350.0,
+        "shear_glue_line": 35.0,
+        "shear_parallel": 200.0,
+        "tension_diagonal": 400.0,
+        "tension_parallel": 700.0,
+        "tension_perpendicular": 550.0,
+        "torsion": 100.0
+      },
+      "notes": [
+        "Thickness-dependent rows of Zahlentafel 3: density 0.90 (1.00) for 0.6 mm, 0.90 (0.95) for 0.8 and 1.2 mm, 0.85 (0.90) for 1.0 and 1.5-2.0 mm, 0.80 (0.85) for 2.5-16 mm (bracket = permitted maximum); tension across 500 / 550 / 600 for 0.6 / 0.8-1.0 / 1.2-16 mm; tension diagonal 400 / 350 / 300 for 0.6-3.0 / 4.0-8.0 / 10-16 mm.",
+        "Grade 3 (Sorte 3): tension along 630, across 450 / 500 / 540, diagonal 360 / 315 / 270, bending 720, shear parallel 180, diagonal 315 kg/cm2, rest as grades 1 and 2 (not shipped).",
+        "Ply material: E along/across and G parallel are Winter's values; nu12 = 0.2143 DERIVED from G_diagonal = 35000 kg/cm2 with Winter's Gl. (7) (B IIIa, S. 13, PDF S. 85). Lamina theory then gives E at 45 deg = 33300 kg/cm2 against Winter's 30000 (about 11 % stiffer).",
+        "The ply criterion uses tension/compression along and across and shear parallel; Winter's diagonal strengths (tension 400, shear 350 kg/cm2) are listed here for checks by hand. Face grain at 45 deg = diagonal plywood (DIN E 9149; B IIIa, S. 4 and 30, PDF S. 76 and 102: diagonal tension 300 kg/cm2 for 4-10 mm)."
+      ]
+    },
+    {
+      "name": "pw_birch_beech_1_5",
+      "species": "Buche/Birke",
+      "product": "plywood",
+      "grade": "Normalsperrholz DIN L 182/183, Sorte 1 und 2, 1.5 mm",
+      "reference_moisture_pct": 7.0,
+      "value_basis": "calculation_value",
+      "reference": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIIa, Zahlentafel 3, S. 15 (PDF S. 87); text S. 14-17 (PDF S. 86-89)",
+      "values": {
+        "bearing_bolt_in_sheet_plane": 500.0,
+        "bearing_bolt_normal_to_sheet": 700.0,
+        "bending": 800.0,
+        "compression_diagonal": 400.0,
+        "compression_parallel": 480.0,
+        "compression_perpendicular": 420.0,
+        "density": 0.85,
+        "density_max": 0.9,
+        "e_bending": 80000.0,
+        "e_compression_diagonal": 30000.0,
+        "e_compression_parallel": 100000.0,
+        "e_compression_perpendicular": 70000.0,
+        "e_tension_diagonal": 30000.0,
+        "e_tension_parallel": 100000.0,
+        "e_tension_perpendicular": 70000.0,
+        "fatigue_bending": 225.0,
+        "g_diagonal": 35000.0,
+        "g_parallel": 10000.0,
+        "g_torsion": 4000.0,
+        "shear_diagonal": 350.0,
+        "shear_glue_line": 35.0,
+        "shear_parallel": 200.0,
+        "tension_diagonal": 400.0,
+        "tension_parallel": 700.0,
+        "tension_perpendicular": 600.0,
+        "torsion": 100.0
+      },
+      "notes": [
+        "Thickness-dependent rows of Zahlentafel 3: density 0.90 (1.00) for 0.6 mm, 0.90 (0.95) for 0.8 and 1.2 mm, 0.85 (0.90) for 1.0 and 1.5-2.0 mm, 0.80 (0.85) for 2.5-16 mm (bracket = permitted maximum); tension across 500 / 550 / 600 for 0.6 / 0.8-1.0 / 1.2-16 mm; tension diagonal 400 / 350 / 300 for 0.6-3.0 / 4.0-8.0 / 10-16 mm.",
+        "Grade 3 (Sorte 3): tension along 630, across 450 / 500 / 540, diagonal 360 / 315 / 270, bending 720, shear parallel 180, diagonal 315 kg/cm2, rest as grades 1 and 2 (not shipped).",
+        "Ply material: E along/across and G parallel are Winter's values; nu12 = 0.2143 DERIVED from G_diagonal = 35000 kg/cm2 with Winter's Gl. (7) (B IIIa, S. 13, PDF S. 85). Lamina theory then gives E at 45 deg = 33300 kg/cm2 against Winter's 30000 (about 11 % stiffer).",
+        "The ply criterion uses tension/compression along and across and shear parallel; Winter's diagonal strengths (tension 400, shear 350 kg/cm2) are listed here for checks by hand. Face grain at 45 deg = diagonal plywood (DIN E 9149; B IIIa, S. 4 and 30, PDF S. 76 and 102: diagonal tension 300 kg/cm2 for 4-10 mm)."
+      ]
+    },
+    {
+      "name": "pw_birch_beech_2_0",
+      "species": "Buche/Birke",
+      "product": "plywood",
+      "grade": "Normalsperrholz DIN L 182/183, Sorte 1 und 2, 2.0 mm",
+      "reference_moisture_pct": 7.0,
+      "value_basis": "calculation_value",
+      "reference": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIIa, Zahlentafel 3, S. 15 (PDF S. 87); text S. 14-17 (PDF S. 86-89)",
+      "values": {
+        "bearing_bolt_in_sheet_plane": 500.0,
+        "bearing_bolt_normal_to_sheet": 700.0,
+        "bending": 800.0,
+        "compression_diagonal": 400.0,
+        "compression_parallel": 480.0,
+        "compression_perpendicular": 420.0,
+        "density": 0.85,
+        "density_max": 0.9,
+        "e_bending": 80000.0,
+        "e_compression_diagonal": 30000.0,
+        "e_compression_parallel": 100000.0,
+        "e_compression_perpendicular": 70000.0,
+        "e_tension_diagonal": 30000.0,
+        "e_tension_parallel": 100000.0,
+        "e_tension_perpendicular": 70000.0,
+        "fatigue_bending": 225.0,
+        "g_diagonal": 35000.0,
+        "g_parallel": 10000.0,
+        "g_torsion": 4000.0,
+        "shear_diagonal": 350.0,
+        "shear_glue_line": 35.0,
+        "shear_parallel": 200.0,
+        "tension_diagonal": 400.0,
+        "tension_parallel": 700.0,
+        "tension_perpendicular": 600.0,
+        "torsion": 100.0
+      },
+      "notes": [
+        "Thickness-dependent rows of Zahlentafel 3: density 0.90 (1.00) for 0.6 mm, 0.90 (0.95) for 0.8 and 1.2 mm, 0.85 (0.90) for 1.0 and 1.5-2.0 mm, 0.80 (0.85) for 2.5-16 mm (bracket = permitted maximum); tension across 500 / 550 / 600 for 0.6 / 0.8-1.0 / 1.2-16 mm; tension diagonal 400 / 350 / 300 for 0.6-3.0 / 4.0-8.0 / 10-16 mm.",
+        "Grade 3 (Sorte 3): tension along 630, across 450 / 500 / 540, diagonal 360 / 315 / 270, bending 720, shear parallel 180, diagonal 315 kg/cm2, rest as grades 1 and 2 (not shipped).",
+        "Ply material: E along/across and G parallel are Winter's values; nu12 = 0.2143 DERIVED from G_diagonal = 35000 kg/cm2 with Winter's Gl. (7) (B IIIa, S. 13, PDF S. 85). Lamina theory then gives E at 45 deg = 33300 kg/cm2 against Winter's 30000 (about 11 % stiffer).",
+        "The ply criterion uses tension/compression along and across and shear parallel; Winter's diagonal strengths (tension 400, shear 350 kg/cm2) are listed here for checks by hand. Face grain at 45 deg = diagonal plywood (DIN E 9149; B IIIa, S. 4 and 30, PDF S. 76 and 102: diagonal tension 300 kg/cm2 for 4-10 mm)."
+      ]
+    },
+    {
+      "name": "pw_birch_beech_3_0",
+      "species": "Buche/Birke",
+      "product": "plywood",
+      "grade": "Normalsperrholz DIN L 182/183, Sorte 1 und 2, 3.0 mm",
+      "reference_moisture_pct": 7.0,
+      "value_basis": "calculation_value",
+      "reference": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIIa, Zahlentafel 3, S. 15 (PDF S. 87); text S. 14-17 (PDF S. 86-89)",
+      "values": {
+        "bearing_bolt_in_sheet_plane": 500.0,
+        "bearing_bolt_normal_to_sheet": 700.0,
+        "bending": 800.0,
+        "compression_diagonal": 400.0,
+        "compression_parallel": 480.0,
+        "compression_perpendicular": 420.0,
+        "density": 0.8,
+        "density_max": 0.85,
+        "e_bending": 80000.0,
+        "e_compression_diagonal": 30000.0,
+        "e_compression_parallel": 100000.0,
+        "e_compression_perpendicular": 70000.0,
+        "e_tension_diagonal": 30000.0,
+        "e_tension_parallel": 100000.0,
+        "e_tension_perpendicular": 70000.0,
+        "fatigue_bending": 225.0,
+        "g_diagonal": 35000.0,
+        "g_parallel": 10000.0,
+        "g_torsion": 4000.0,
+        "shear_diagonal": 350.0,
+        "shear_glue_line": 35.0,
+        "shear_parallel": 200.0,
+        "tension_diagonal": 400.0,
+        "tension_parallel": 700.0,
+        "tension_perpendicular": 600.0,
+        "torsion": 100.0
+      },
+      "notes": [
+        "Thickness-dependent rows of Zahlentafel 3: density 0.90 (1.00) for 0.6 mm, 0.90 (0.95) for 0.8 and 1.2 mm, 0.85 (0.90) for 1.0 and 1.5-2.0 mm, 0.80 (0.85) for 2.5-16 mm (bracket = permitted maximum); tension across 500 / 550 / 600 for 0.6 / 0.8-1.0 / 1.2-16 mm; tension diagonal 400 / 350 / 300 for 0.6-3.0 / 4.0-8.0 / 10-16 mm.",
+        "Grade 3 (Sorte 3): tension along 630, across 450 / 500 / 540, diagonal 360 / 315 / 270, bending 720, shear parallel 180, diagonal 315 kg/cm2, rest as grades 1 and 2 (not shipped).",
+        "Ply material: E along/across and G parallel are Winter's values; nu12 = 0.2143 DERIVED from G_diagonal = 35000 kg/cm2 with Winter's Gl. (7) (B IIIa, S. 13, PDF S. 85). Lamina theory then gives E at 45 deg = 33300 kg/cm2 against Winter's 30000 (about 11 % stiffer).",
+        "The ply criterion uses tension/compression along and across and shear parallel; Winter's diagonal strengths (tension 400, shear 350 kg/cm2) are listed here for checks by hand. Face grain at 45 deg = diagonal plywood (DIN E 9149; B IIIa, S. 4 and 30, PDF S. 76 and 102: diagonal tension 300 kg/cm2 for 4-10 mm)."
+      ]
+    },
+    {
+      "name": "pw_birch_beech_4_0",
+      "species": "Buche/Birke",
+      "product": "plywood",
+      "grade": "Normalsperrholz DIN L 182/183, Sorte 1 und 2, 4.0 mm",
+      "reference_moisture_pct": 7.0,
+      "value_basis": "calculation_value",
+      "reference": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIIa, Zahlentafel 3, S. 15 (PDF S. 87); text S. 14-17 (PDF S. 86-89)",
+      "values": {
+        "bearing_bolt_in_sheet_plane": 500.0,
+        "bearing_bolt_normal_to_sheet": 700.0,
+        "bending": 800.0,
+        "compression_diagonal": 400.0,
+        "compression_parallel": 480.0,
+        "compression_perpendicular": 420.0,
+        "density": 0.8,
+        "density_max": 0.85,
+        "e_bending": 80000.0,
+        "e_compression_diagonal": 30000.0,
+        "e_compression_parallel": 100000.0,
+        "e_compression_perpendicular": 70000.0,
+        "e_tension_diagonal": 30000.0,
+        "e_tension_parallel": 100000.0,
+        "e_tension_perpendicular": 70000.0,
+        "fatigue_bending": 225.0,
+        "g_diagonal": 35000.0,
+        "g_parallel": 10000.0,
+        "g_torsion": 4000.0,
+        "shear_diagonal": 350.0,
+        "shear_glue_line": 35.0,
+        "shear_parallel": 200.0,
+        "tension_diagonal": 350.0,
+        "tension_parallel": 700.0,
+        "tension_perpendicular": 600.0,
+        "torsion": 100.0
+      },
+      "notes": [
+        "Thickness-dependent rows of Zahlentafel 3: density 0.90 (1.00) for 0.6 mm, 0.90 (0.95) for 0.8 and 1.2 mm, 0.85 (0.90) for 1.0 and 1.5-2.0 mm, 0.80 (0.85) for 2.5-16 mm (bracket = permitted maximum); tension across 500 / 550 / 600 for 0.6 / 0.8-1.0 / 1.2-16 mm; tension diagonal 400 / 350 / 300 for 0.6-3.0 / 4.0-8.0 / 10-16 mm.",
+        "Grade 3 (Sorte 3): tension along 630, across 450 / 500 / 540, diagonal 360 / 315 / 270, bending 720, shear parallel 180, diagonal 315 kg/cm2, rest as grades 1 and 2 (not shipped).",
+        "Ply material: E along/across and G parallel are Winter's values; nu12 = 0.2143 DERIVED from G_diagonal = 35000 kg/cm2 with Winter's Gl. (7) (B IIIa, S. 13, PDF S. 85). Lamina theory then gives E at 45 deg = 33300 kg/cm2 against Winter's 30000 (about 11 % stiffer).",
+        "The ply criterion uses tension/compression along and across and shear parallel; Winter's diagonal strengths (tension 400, shear 350 kg/cm2) are listed here for checks by hand. Face grain at 45 deg = diagonal plywood (DIN E 9149; B IIIa, S. 4 and 30, PDF S. 76 and 102: diagonal tension 300 kg/cm2 for 4-10 mm)."
+      ]
+    },
+    {
+      "name": "pw_multi_ply_0_5_veneer",
+      "species": "Buche/Birke",
+      "product": "plywood",
+      "grade": "Vielschichtsperrholz DIN E 9147, Furniere 0,5 mm",
+      "reference_moisture_pct": 7.0,
+      "value_basis": "calculation_value",
+      "reference": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt B IIIa, Zahlentafel 9, S. 24 (PDF S. 96)",
+      "values": {
+        "bearing_bolt_in_sheet_plane": 500.0,
+        "bearing_bolt_normal_to_sheet": 700.0,
+        "bending": 800.0,
+        "compression_diagonal": 500.0,
+        "compression_parallel": 550.0,
+        "compression_perpendicular": 550.0,
+        "density": 0.8,
+        "density_max": 0.85,
+        "e_bending": 80000.0,
+        "e_compression_parallel": 90000.0,
+        "e_tension_parallel": 100000.0,
+        "e_tension_perpendicular": 100000.0,
+        "fatigue_bending": 225.0,
+        "g_diagonal": 40000.0,
+        "g_parallel": 10000.0,
+        "g_torsion": 6000.0,
+        "shear_across_layers": 250.0,
+        "shear_diagonal": 360.0,
+        "shear_parallel": 180.0,
+        "shear_parallel_to_layers": 35.0,
+        "tension_diagonal": 450.0,
+        "tension_parallel": 750.0,
+        "tension_perpendicular": 750.0,
+        "torsion": 100.0
+      },
+      "notes": [
+        "Plates of 16 to 40 mm from 0.5 mm veneers, for highly loaded spots and blocks at fittings (B IIIa, S. 4, PDF S. 76).",
+        "Ply material: E = tension modulus (compression modulus 90000 kg/cm2); nu12 = 0.25 DERIVED from G_diagonal = 40000 kg/cm2 with Winter's Gl. (7) (B IIIa, S. 13, PDF S. 85). Lamina thickness 1 mm (count = thickness in mm)."
+      ]
+    },
+    {
+      "name": "wd_beech_solid",
+      "species": "Buche",
+      "product": "solid_wood",
+      "grade": "BVF Forderung 2511",
+      "reference_moisture_pct": 12.0,
+      "value_basis": "regulation_minimum",
+      "reference": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt C VIa (BVF Deckblatt 9 Vollholz, Juli 1943), Forderung 2511, S. 4 (PDF S. 267)",
+      "values": {
+        "bending": 900.0,
+        "compression_parallel": 500.0,
+        "density_max": 0.72,
+        "e_modulus": 140000.0,
+        "tension_parallel": 1000.0
+      },
+      "notes": [
+        "Catalogue only: Winter gives no values across the grain, no shear strength and no shear modulus for solid beech, so no ply material.",
+        "Minimum values of the regulation at u = 12 %; density = permitted maximum.",
+        "Mean values for orientation only (not for the strength calculation) in B I, Zahlentafel 5, S. 17 (PDF S. 22)."
+      ]
+    },
+    {
+      "name": "wd_birch_solid",
+      "species": "Birke",
+      "product": "solid_wood",
+      "grade": "BVF Forderung 2511",
+      "reference_moisture_pct": 12.0,
+      "value_basis": "regulation_minimum",
+      "reference": "Winter, Richtlinien für den Holzflugzeugbau (Kriegsversion), Abschnitt C VIa (BVF Deckblatt 9 Vollholz, Juli 1943), Forderung 2511, S. 4 (PDF S. 267)",
+      "values": {
+        "bending": 900.0,
+        "compression_parallel": 400.0,
+        "density_max": 0.7,
+        "e_modulus": 140000.0,
+        "tension_parallel": 1000.0
+      },
+      "notes": [
+        "Catalogue only: no values across the grain, no shear strength and no shear modulus, so no ply material.",
+        "Minimum values of the regulation at u = 12 %; density = permitted maximum."
+      ]
+    }
+  ]
+}

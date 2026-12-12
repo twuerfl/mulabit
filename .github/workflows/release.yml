@@ -1,0 +1,131 @@
+# Tests on Linux, builds the programs for Linux and Windows and, for a tag
+# v*, publishes them as a GitHub release. A tag with a suffix (v0.1.0-beta.1)
+# becomes a pre-release. Manual start or a push to the branch ci: tests and
+# packages without a release.
+#
+# Secret RUST_FEA_DEPLOY_KEY: private half of a read-only deploy key of the
+# repository twuerfl/rust-fea (dependency fea-linalg), see docs/RELEASE.md.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+    branches: ["ci"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # the numbers of the reference results belong to one compiler
+  RUST_VERSION: "1.97.0"
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag matches the version of the workspace
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          tag="${GITHUB_REF_NAME#v}"
+          test "${tag%%-*}" = "$version" || { echo "tag $tag, workspace $version"; exit 1; }
+      - name: Read access to rust-fea
+        env:
+          DEPLOY_KEY: ${{ secrets.RUST_FEA_DEPLOY_KEY }}
+        run: bash .github/rust-fea-access.sh
+      - name: Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal -c rustfmt -c clippy
+          rustup default "$RUST_VERSION"
+      - run: bash .github/check-format.sh
+      - name: Licences of the libraries
+        run: |
+          mkdir licences
+          python3 .github/third-party-licenses.py x86_64-unknown-linux-gnu licences/linux-x86_64.txt
+          python3 .github/third-party-licenses.py x86_64-pc-windows-msvc licences/windows-x86_64.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: licences
+          path: licences/*
+          if-no-files-found: error
+      - run: cargo clippy --locked --release --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --release --workspace --no-fail-fast
+
+  build:
+    needs: test
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-22.04, name: linux-x86_64, exe: "" }
+          - { os: windows-latest, name: windows-x86_64, exe: ".exe" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Keep line ends
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - name: Read access to rust-fea
+        env:
+          DEPLOY_KEY: ${{ secrets.RUST_FEA_DEPLOY_KEY }}
+        run: bash .github/rust-fea-access.sh
+      - name: Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+      - run: cargo build --locked --release -p mulabit-cli -p mulabit-gui -p mulabit-mcp
+      - name: Run an example
+        run: target/release/mulabit${{ matrix.exe }} project run --format json --output run.json examples/legacy/LEGACY_PROJECT.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: licences
+          path: licences
+      - name: Package
+        run: |
+          dir="mulabit-${GITHUB_REF_NAME//\//-}-${{ matrix.name }}"
+          mkdir -p "dist/$dir"
+          for p in mulabit mulabit-gui mulabit-mcp; do
+            cp "target/release/$p${{ matrix.exe }}" "dist/$dir/"
+          done
+          cp -r README.md LICENSE-MIT LICENSE-APACHE docs examples library skills "dist/$dir/"
+          cp "licences/${{ matrix.name }}.txt" "dist/$dir/THIRD-PARTY-LICENSES.txt"
+          cd dist
+          if [ "$RUNNER_OS" = Windows ]; then 7z a "$dir.zip" "$dir" > /dev/null
+          else tar czf "$dir.tar.gz" "$dir"; fi
+          rm -r "$dir"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: "*-x86_64"
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum mulabit-* > SHA256SUMS)
+          pre=""
+          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" $pre --verify-tag \
+            --title "MULABIT ${GITHUB_REF_NAME#v}" \
+            --notes-file docs/RELEASE_NOTES.md dist/*

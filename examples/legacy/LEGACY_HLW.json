@@ -1,0 +1,915 @@
+{
+  "format": "mulabit-input",
+  "schema_version": "1.0.0",
+  "encoding": "cp850",
+  "line_ending": "crlf",
+  "steps": [
+    {
+      "type": "planform",
+      "comment": [
+        "C ========================================================================",
+        "C MULABIT example deck LEGACY_HLW.DAT: horizontal tail",
+        "C Generic low-wing aircraft of composite construction, based on public",
+        "C data of the Lancair Legacy (POH 2008, three-view drawing).",
+        "C NOT manufacturer data, NOT a substantiation: program demonstration only.",
+        "C Do not use for certification, construction or operation.",
+        "C Sources, assumptions and load derivation: SOURCES.md (same directory).",
+        "C ========================================================================",
+        "C Units: lengths m, masses kg, speed km/h (EAS), angles deg.",
+        "C Loads are LIMIT loads per CS/FAR 23.421-23.425.",
+        "C Allowable stresses (SCHI) are design allowables WITHOUT factor of safety;",
+        "C j = 1.5 only in the evaluation: RF = 1/(j J), J = utilization (listing:",
+        "C MAXIMUM SAFETY FACTOR), MoS = RF - 1.",
+        "C",
+        "C Usual trick for tail calculations: mass G = 1000/9.80665 kg (weight",
+        "C 1 kN), G_nl = G (no inertia relief) -> the load factor N of the LAST",
+        "C card is the tail load in kN (positive up), here already minus the",
+        "C inertia force of the HT n*7 kg*g (assumption: distributed like the",
+        "C lift). Each load case has its own ALS distribution with the effective",
+        "C elevator angle tau*eta (torsion via -dcm/dalpha).",
+        "C",
+        "C ------------------------------------------------------------------------",
+        "C Part 1: planform, elevator distributions, Multhopp",
+        "C ------------------------------------------------------------------------",
+        "C The original allows at most 15 distributions per planform (basic",
+        "C distribution + 14 ALS; the 16th aborts with BEREICHSUEBERSCHREITUNG):",
+        "C hence two blocks. UMR clears the envelopes, UMRA does not; every",
+        "C UMRA with geometry starts a new neutral-point case (LADA).",
+        "C",
+        "C ------------------------------------------------------------------------",
+        "C Block 1: balancing 23.421 and manoeuvre 23.423 (load cases 2-12)",
+        "C ------------------------------------------------------------------------",
+        "C UMR: 1) chord: root (fuselage centre) 0.55 m, tip 0.40 m at",
+        "C    b_H/2 = 1.279 m (50.34 in, POH p. I-7), tip cap 0.05 m",
+        "C    -> F_H = 1.206 m2, aspect ratio 5.42 (chords from the three-view)",
+        "C 2) leading edge: 0 at the root, 0.11 m back at the tip",
+        "C    (three-view; elevator hinge line and trailing edge almost straight)",
+        "C 3) cm = 0 (symmetrical airfoil NACA 0012)"
+      ],
+      "title": "Legacy HLW",
+      "geometry": {
+        "chord": [
+          { "y_m": 0.0, "chord_m": 0.55 },
+          { "y_m": 1.279, "chord_m": 0.4 }
+        ],
+        "tip_ellipse_length_m": 0.05,
+        "leading_edge": [
+          { "y_m": 0.0, "x_m": 0.0 },
+          { "y_m": 1.279, "x_m": 0.11 }
+        ],
+        "tip_ellipse_leading_edge_offset_m": 0.25,
+        "profile_cm_half": 0.0
+      },
+      "dat_lines": [
+        "UMR Legacy HLW      0 0.550 1.279 0.400 0.05  F",
+        "0 0 1.279 0.110 0.25  F",
+        "0"
+      ]
+    },
+    {
+      "type": "alpha_distribution",
+      "comment": [
+        "C ALS 2..12: elevator y = 0.12 (fuselage side) .. 1.23 m, 33 % chord;",
+        "C effective angle tau*delta per load case (trim calculation SOURCES.md);",
+        "C last word 0.016 = -dcm/dalpha per deg (thin airfoil theory,",
+        "C flap chord 33 %: dcm/dalpha_eff = -0.914/rad)"
+      ],
+      "symmetry": "symmetric",
+      "points": [
+        { "y_m": 0.0, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": -9.99 },
+        { "y_m": 1.23, "alpha_deg": -9.99 },
+        { "y_m": 1.23, "alpha_deg": 0.0 },
+        { "y_m": 1.279, "alpha_deg": 0.0 }
+      ],
+      "flap_cm_slope_per_deg": 0.016
+    },
+    {
+      "type": "alpha_distribution",
+      "symmetry": "symmetric",
+      "points": [
+        { "y_m": 0.0, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": -2.26 },
+        { "y_m": 1.23, "alpha_deg": -2.26 },
+        { "y_m": 1.23, "alpha_deg": 0.0 },
+        { "y_m": 1.279, "alpha_deg": 0.0 }
+      ],
+      "flap_cm_slope_per_deg": 0.016
+    },
+    {
+      "type": "alpha_distribution",
+      "symmetry": "symmetric",
+      "points": [
+        { "y_m": 0.0, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 3.38 },
+        { "y_m": 1.23, "alpha_deg": 3.38 },
+        { "y_m": 1.23, "alpha_deg": 0.0 },
+        { "y_m": 1.279, "alpha_deg": 0.0 }
+      ],
+      "flap_cm_slope_per_deg": 0.016
+    },
+    {
+      "type": "alpha_distribution",
+      "symmetry": "symmetric",
+      "points": [
+        { "y_m": 0.0, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 1.25 },
+        { "y_m": 1.23, "alpha_deg": 1.25 },
+        { "y_m": 1.23, "alpha_deg": 0.0 },
+        { "y_m": 1.279, "alpha_deg": 0.0 }
+      ],
+      "flap_cm_slope_per_deg": 0.016
+    },
+    {
+      "type": "alpha_distribution",
+      "symmetry": "symmetric",
+      "points": [
+        { "y_m": 0.0, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": -11.51 },
+        { "y_m": 1.23, "alpha_deg": -11.51 },
+        { "y_m": 1.23, "alpha_deg": 0.0 },
+        { "y_m": 1.279, "alpha_deg": 0.0 }
+      ],
+      "flap_cm_slope_per_deg": 0.016
+    },
+    {
+      "type": "alpha_distribution",
+      "symmetry": "symmetric",
+      "points": [
+        { "y_m": 0.0, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": -9.59 },
+        { "y_m": 1.23, "alpha_deg": -9.59 },
+        { "y_m": 1.23, "alpha_deg": 0.0 },
+        { "y_m": 1.279, "alpha_deg": 0.0 }
+      ],
+      "flap_cm_slope_per_deg": 0.016
+    },
+    {
+      "type": "alpha_distribution",
+      "symmetry": "symmetric",
+      "points": [
+        { "y_m": 0.0, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 7.9 },
+        { "y_m": 1.23, "alpha_deg": 7.9 },
+        { "y_m": 1.23, "alpha_deg": 0.0 },
+        { "y_m": 1.279, "alpha_deg": 0.0 }
+      ],
+      "flap_cm_slope_per_deg": 0.016,
+      "dat_lines": ["ALS 0 0 0.12 0 0.12 7.90 1.23 7.90 1.23 0 1.279 0 0.016"]
+    },
+    {
+      "type": "alpha_distribution",
+      "symmetry": "symmetric",
+      "points": [
+        { "y_m": 0.0, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": -4.39 },
+        { "y_m": 1.23, "alpha_deg": -4.39 },
+        { "y_m": 1.23, "alpha_deg": 0.0 },
+        { "y_m": 1.279, "alpha_deg": 0.0 }
+      ],
+      "flap_cm_slope_per_deg": 0.016
+    },
+    {
+      "type": "alpha_distribution",
+      "symmetry": "symmetric",
+      "points": [
+        { "y_m": 0.0, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": -2.81 },
+        { "y_m": 1.23, "alpha_deg": -2.81 },
+        { "y_m": 1.23, "alpha_deg": 0.0 },
+        { "y_m": 1.279, "alpha_deg": 0.0 }
+      ],
+      "flap_cm_slope_per_deg": 0.016
+    },
+    {
+      "type": "alpha_distribution",
+      "symmetry": "symmetric",
+      "points": [
+        { "y_m": 0.0, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": -0.09 },
+        { "y_m": 1.23, "alpha_deg": -0.09 },
+        { "y_m": 1.23, "alpha_deg": 0.0 },
+        { "y_m": 1.279, "alpha_deg": 0.0 }
+      ],
+      "flap_cm_slope_per_deg": 0.016
+    },
+    {
+      "type": "alpha_distribution",
+      "symmetry": "symmetric",
+      "points": [
+        { "y_m": 0.0, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": -1.72 },
+        { "y_m": 1.23, "alpha_deg": -1.72 },
+        { "y_m": 1.23, "alpha_deg": 0.0 },
+        { "y_m": 1.279, "alpha_deg": 0.0 }
+      ],
+      "flap_cm_slope_per_deg": 0.016
+    },
+    {
+      "type": "multhopp",
+      "comment": ["C MLTH: c = 1/2 dca/dalpha = 0.95 pi (NACA 0012), xi_NP = 0.25"],
+      "half_lift_slope_per_rad": 2.985,
+      "neutral_point_chord_fraction": 0.25
+    },
+    {
+      "type": "mass_case",
+      "comment": [
+        "C LADA: G_tot = G_nl = 101.972 kg (1 kN), stations every 0.1 m,",
+        "C shear centre x_LE + 0.35 c (box between 30 % and 65 %),",
+        "C no tail correction"
+      ],
+      "total_mass_kg": 101.972,
+      "non_lifting_mass_kg": 101.972,
+      "stations": [
+        { "y_m": 0.0, "step_m": 0.1 }
+      ],
+      "shear_center": [
+        { "y_m": 0.0, "x_m": 0.193 },
+        { "y_m": 1.279, "x_m": 0.25 }
+      ],
+      "tail": {
+        "cg_offset_m": 0.0,
+        "tail_arm_m": 0.0,
+        "tail_cm0": 0.0,
+        "tail_chord_m": 0.0,
+        "tail_area_m2": 0.0,
+        "fuselage_neutral_point_shift_m": 0.0
+      },
+      "dat_lines": ["LADA 101.972 101.972 F", "0 0.1  F", "0 0.193 1.279 0.250  F", "0 0 0 0 0 0"]
+    },
+    {
+      "type": "load_case",
+      "comment": [
+        "C LAST: text, from column 31: N = tail load in kN, V (km/h EAS),",
+        "C distribution (own ALS), ballast marker 0. Mass case 998 kg (MTOW, critical",
+        "C everywhere), CG forward 10 % / aft 25 % MAC (POH p. VI-9)."
+      ],
+      "title": " 421 VA +4.4 vorn",
+      "load_factor": -2.462,
+      "speed_kmh": 314.8,
+      "distributions": [2],
+      "ballast_marker": 0,
+      "tail_correction": false,
+      "dat_lines": ["LAST 421 VA +4.4 vorn         -2.4620 314.8 2 0"]
+    },
+    {
+      "type": "load_case",
+      "title": " 421 VD +4.4 vorn",
+      "load_factor": -4.628,
+      "speed_kmh": 563.7,
+      "distributions": [3],
+      "ballast_marker": 0,
+      "tail_correction": false,
+      "dat_lines": ["LAST 421 VD +4.4 vorn         -4.6280 563.7 3 0"]
+    },
+    {
+      "type": "load_case",
+      "title": " 421 VC -2.2 hinten",
+      "load_factor": -1.7877,
+      "speed_kmh": 407.4,
+      "distributions": [4],
+      "ballast_marker": 0,
+      "tail_correction": false
+    },
+    {
+      "type": "load_case",
+      "title": " 421 VD 0.0",
+      "load_factor": -3.1478,
+      "speed_kmh": 563.7,
+      "distributions": [5],
+      "ballast_marker": 0,
+      "tail_correction": false
+    },
+    {
+      "type": "load_case",
+      "title": " 421 VF +2.0 Kl vorn",
+      "load_factor": -1.7001,
+      "speed_kmh": 222.2,
+      "distributions": [6],
+      "ballast_marker": 0,
+      "tail_correction": false
+    },
+    {
+      "type": "load_case",
+      "title": " 423a VA hoch vorn",
+      "load_factor": -4.8941,
+      "speed_kmh": 314.8,
+      "distributions": [7],
+      "ballast_marker": 0,
+      "tail_correction": false
+    },
+    {
+      "type": "load_case",
+      "title": " 423a VA tief hinten",
+      "load_factor": 2.6594,
+      "speed_kmh": 314.8,
+      "distributions": [8],
+      "ballast_marker": 0,
+      "tail_correction": false
+    },
+    {
+      "type": "load_case",
+      "title": " 423b VA auf 1.0 vorn",
+      "load_factor": -2.651,
+      "speed_kmh": 314.8,
+      "distributions": [9],
+      "ballast_marker": 0,
+      "tail_correction": false,
+      "dat_lines": ["LAST 423b VA auf 1.0 vorn     -2.6510 314.8 9 0"]
+    },
+    {
+      "type": "load_case",
+      "title": " 423b VA ab 4.4 hinten",
+      "load_factor": 0.6381,
+      "speed_kmh": 314.8,
+      "distributions": [10],
+      "ballast_marker": 0,
+      "tail_correction": false
+    },
+    {
+      "type": "load_case",
+      "title": " 423b VD auf 1.0 vorn",
+      "load_factor": -4.2285,
+      "speed_kmh": 563.7,
+      "distributions": [11],
+      "ballast_marker": 0,
+      "tail_correction": false
+    },
+    {
+      "type": "load_case",
+      "title": " 423b VD ab 4.4 vorn",
+      "load_factor": -3.8836,
+      "speed_kmh": 563.7,
+      "distributions": [12],
+      "ballast_marker": 0,
+      "tail_correction": false
+    },
+    {
+      "type": "planform_change",
+      "comment": [
+        "C",
+        "C ------------------------------------------------------------------------",
+        "C Block 2: gusts 23.425 (load cases 14-19; 13 = neutral-point case)",
+        "C ------------------------------------------------------------------------",
+        "C UMRA: 1) chord: root (fuselage centre) 0.55 m, tip 0.40 m at",
+        "C    b_H/2 = 1.279 m (50.34 in, POH p. I-7), tip cap 0.05 m",
+        "C    -> F_H = 1.206 m2, aspect ratio 5.42 (chords from the three-view)",
+        "C 2) leading edge: 0 at the root, 0.11 m back at the tip",
+        "C    (three-view; elevator hinge line and trailing edge almost straight)",
+        "C 3) cm = 0 (symmetrical airfoil NACA 0012)"
+      ],
+      "title": " Legacy HLW",
+      "geometry": {
+        "chord": [
+          { "y_m": 0.0, "chord_m": 0.55 },
+          { "y_m": 1.279, "chord_m": 0.4 }
+        ],
+        "tip_ellipse_length_m": 0.05,
+        "leading_edge": [
+          { "y_m": 0.0, "x_m": 0.0 },
+          { "y_m": 1.279, "x_m": 0.11 }
+        ],
+        "tip_ellipse_leading_edge_offset_m": 0.25,
+        "profile_cm_half": 0.0
+      },
+      "dat_lines": [
+        "UMRA Legacy HLW     0 0.550 1.279 0.400 0.05  F",
+        "0 0 1.279 0.110 0.25  F",
+        "0"
+      ]
+    },
+    {
+      "type": "alpha_distribution",
+      "comment": [
+        "C ALS 2..7: elevator y = 0.12 (fuselage side) .. 1.23 m, 33 % chord;",
+        "C effective angle tau*delta per load case (trim calculation SOURCES.md);",
+        "C last word 0.016 = -dcm/dalpha per deg (thin airfoil theory,",
+        "C flap chord 33 %: dcm/dalpha_eff = -0.914/rad)"
+      ],
+      "symmetry": "symmetric",
+      "points": [
+        { "y_m": 0.0, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.28 },
+        { "y_m": 1.23, "alpha_deg": 0.28 },
+        { "y_m": 1.23, "alpha_deg": 0.0 },
+        { "y_m": 1.279, "alpha_deg": 0.0 }
+      ],
+      "flap_cm_slope_per_deg": 0.016
+    },
+    {
+      "type": "alpha_distribution",
+      "symmetry": "symmetric",
+      "points": [
+        { "y_m": 0.0, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": -0.28 },
+        { "y_m": 1.23, "alpha_deg": -0.28 },
+        { "y_m": 1.23, "alpha_deg": 0.0 },
+        { "y_m": 1.279, "alpha_deg": 0.0 }
+      ],
+      "flap_cm_slope_per_deg": 0.016
+    },
+    {
+      "type": "alpha_distribution",
+      "symmetry": "symmetric",
+      "points": [
+        { "y_m": 0.0, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.74 },
+        { "y_m": 1.23, "alpha_deg": 0.74 },
+        { "y_m": 1.23, "alpha_deg": 0.0 },
+        { "y_m": 1.279, "alpha_deg": 0.0 }
+      ],
+      "flap_cm_slope_per_deg": 0.016
+    },
+    {
+      "type": "alpha_distribution",
+      "symmetry": "symmetric",
+      "points": [
+        { "y_m": 0.0, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.45 },
+        { "y_m": 1.23, "alpha_deg": 0.45 },
+        { "y_m": 1.23, "alpha_deg": 0.0 },
+        { "y_m": 1.279, "alpha_deg": 0.0 }
+      ],
+      "flap_cm_slope_per_deg": 0.016
+    },
+    {
+      "type": "alpha_distribution",
+      "symmetry": "symmetric",
+      "points": [
+        { "y_m": 0.0, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": -4.51 },
+        { "y_m": 1.23, "alpha_deg": -4.51 },
+        { "y_m": 1.23, "alpha_deg": 0.0 },
+        { "y_m": 1.279, "alpha_deg": 0.0 }
+      ],
+      "flap_cm_slope_per_deg": 0.016
+    },
+    {
+      "type": "alpha_distribution",
+      "symmetry": "symmetric",
+      "points": [
+        { "y_m": 0.0, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": 0.0 },
+        { "y_m": 0.12, "alpha_deg": -6.38 },
+        { "y_m": 1.23, "alpha_deg": -6.38 },
+        { "y_m": 1.23, "alpha_deg": 0.0 },
+        { "y_m": 1.279, "alpha_deg": 0.0 }
+      ],
+      "flap_cm_slope_per_deg": 0.016
+    },
+    {
+      "type": "multhopp",
+      "comment": ["C MLTH: c = 1/2 dca/dalpha = 0.95 pi (NACA 0012), xi_NP = 0.25"],
+      "half_lift_slope_per_rad": 2.985,
+      "neutral_point_chord_fraction": 0.25
+    },
+    {
+      "type": "mass_case",
+      "comment": [
+        "C LADA: G_tot = G_nl = 101.972 kg (1 kN), stations every 0.1 m,",
+        "C shear centre x_LE + 0.35 c (box between 30 % and 65 %),",
+        "C no tail correction"
+      ],
+      "total_mass_kg": 101.972,
+      "non_lifting_mass_kg": 101.972,
+      "stations": [
+        { "y_m": 0.0, "step_m": 0.1 }
+      ],
+      "shear_center": [
+        { "y_m": 0.0, "x_m": 0.193 },
+        { "y_m": 1.279, "x_m": 0.25 }
+      ],
+      "tail": {
+        "cg_offset_m": 0.0,
+        "tail_arm_m": 0.0,
+        "tail_cm0": 0.0,
+        "tail_chord_m": 0.0,
+        "tail_area_m2": 0.0,
+        "fuselage_neutral_point_shift_m": 0.0
+      },
+      "dat_lines": ["LADA 101.972 101.972 F", "0 0.1  F", "0 0.193 1.279 0.250  F", "0 0 0 0 0 0"]
+    },
+    {
+      "type": "load_case",
+      "comment": [
+        "C LAST: text, from column 31: N = tail load in kN, V (km/h EAS),",
+        "C distribution (own ALS), ballast marker 0. Mass case 998 kg (MTOW, critical",
+        "C everywhere), CG forward 10 % / aft 25 % MAC (POH p. VI-9)."
+      ],
+      "title": " 425 VC +15m/s hinten",
+      "load_factor": 1.0769,
+      "speed_kmh": 407.4,
+      "distributions": [2],
+      "ballast_marker": 0,
+      "tail_correction": false
+    },
+    {
+      "type": "load_case",
+      "title": " 425 VC -15m/s vorn",
+      "load_factor": -4.6365,
+      "speed_kmh": 407.4,
+      "distributions": [3],
+      "ballast_marker": 0,
+      "tail_correction": false
+    },
+    {
+      "type": "load_case",
+      "title": " 425 VD +7.6m/s hinten",
+      "load_factor": -1.2452,
+      "speed_kmh": 563.7,
+      "distributions": [4],
+      "ballast_marker": 0,
+      "tail_correction": false
+    },
+    {
+      "type": "load_case",
+      "title": " 425 VD -7.6m/s vorn",
+      "load_factor": -5.3216,
+      "speed_kmh": 563.7,
+      "distributions": [5],
+      "ballast_marker": 0,
+      "tail_correction": false
+    },
+    {
+      "type": "load_case",
+      "title": " 425 VF +7.6 Kl hinten",
+      "load_factor": -0.2377,
+      "speed_kmh": 222.2,
+      "distributions": [6],
+      "ballast_marker": 0,
+      "tail_correction": false
+    },
+    {
+      "type": "load_case",
+      "title": " 425 VF -7.6 Kl vorn",
+      "load_factor": -2.088,
+      "speed_kmh": 222.2,
+      "distributions": [7],
+      "ballast_marker": 0,
+      "tail_correction": false,
+      "dat_lines": ["LAST 425 VF -7.6 Kl vorn      -2.0880 222.2 7 0"]
+    },
+    {
+      "type": "profile",
+      "comment": [
+        "C",
+        "C ------------------------------------------------------------------------",
+        "C Part 3: cross section and strength",
+        "C ------------------------------------------------------------------------",
+        "C PROF format 2: NACA 0012 (analytical, closed trailing edge,",
+        "C cosine spacing, 61 points), trailing edge upper -> nose -> lower.",
+        "C Assumption: symmetrical 12 % airfoil (original not published)."
+      ],
+      "name": "NACA 0012",
+      "line_label": "N0012",
+      "number": -1,
+      "normal_angles": "computed",
+      "points": [
+        { "x_pct": 100.0, "y_pct": 0.0 },
+        { "x_pct": 99.7261, "y_pct": 0.0397 },
+        { "x_pct": 98.9074, "y_pct": 0.1577 },
+        { "x_pct": 97.5528, "y_pct": 0.3501 },
+        { "x_pct": 95.6773, "y_pct": 0.6112 },
+        { "x_pct": 93.3013, "y_pct": 0.9332 },
+        { "x_pct": 90.4508, "y_pct": 1.3071 },
+        { "x_pct": 87.1572, "y_pct": 1.7232 },
+        { "x_pct": 83.4565, "y_pct": 2.1712 },
+        { "x_pct": 79.3893, "y_pct": 2.6405 },
+        { "x_pct": 75.0, "y_pct": 3.1204 },
+        { "x_pct": 70.3368, "y_pct": 3.6002 },
+        { "x_pct": 65.4508, "y_pct": 4.0686 },
+        { "x_pct": 60.3956, "y_pct": 4.514 },
+        { "x_pct": 55.2264, "y_pct": 4.9241 },
+        { "x_pct": 50.0, "y_pct": 5.2862 },
+        { "x_pct": 44.7736, "y_pct": 5.5872 },
+        { "x_pct": 39.6044, "y_pct": 5.8144 },
+        { "x_pct": 34.5492, "y_pct": 5.9557 },
+        { "x_pct": 29.6632, "y_pct": 6.0005 },
+        { "x_pct": 25.0, "y_pct": 5.9407 },
+        { "x_pct": 20.6107, "y_pct": 5.7712 },
+        { "x_pct": 16.5435, "y_pct": 5.4901 },
+        { "x_pct": 12.8428, "y_pct": 5.0995 },
+        { "x_pct": 9.5492, "y_pct": 4.6049 },
+        { "x_pct": 6.6987, "y_pct": 4.0145 },
+        { "x_pct": 4.3227, "y_pct": 3.3389 },
+        { "x_pct": 2.4472, "y_pct": 2.5893 },
+        { "x_pct": 1.0926, "y_pct": 1.777 },
+        { "x_pct": 0.2739, "y_pct": 0.9114 },
+        { "x_pct": 0.0, "y_pct": 0.0 },
+        { "x_pct": 0.2739, "y_pct": -0.9114 },
+        { "x_pct": 1.0926, "y_pct": -1.777 },
+        { "x_pct": 2.4472, "y_pct": -2.5893 },
+        { "x_pct": 4.3227, "y_pct": -3.3389 },
+        { "x_pct": 6.6987, "y_pct": -4.0145 },
+        { "x_pct": 9.5492, "y_pct": -4.6049 },
+        { "x_pct": 12.8428, "y_pct": -5.0995 },
+        { "x_pct": 16.5435, "y_pct": -5.4901 },
+        { "x_pct": 20.6107, "y_pct": -5.7712 },
+        { "x_pct": 25.0, "y_pct": -5.9407 },
+        { "x_pct": 29.6632, "y_pct": -6.0005 },
+        { "x_pct": 34.5492, "y_pct": -5.9557 },
+        { "x_pct": 39.6044, "y_pct": -5.8144 },
+        { "x_pct": 44.7736, "y_pct": -5.5872 },
+        { "x_pct": 50.0, "y_pct": -5.2862 },
+        { "x_pct": 55.2264, "y_pct": -4.9241 },
+        { "x_pct": 60.3956, "y_pct": -4.514 },
+        { "x_pct": 65.4508, "y_pct": -4.0686 },
+        { "x_pct": 70.3368, "y_pct": -3.6002 },
+        { "x_pct": 75.0, "y_pct": -3.1204 },
+        { "x_pct": 79.3893, "y_pct": -2.6405 },
+        { "x_pct": 83.4565, "y_pct": -2.1712 },
+        { "x_pct": 87.1572, "y_pct": -1.7232 },
+        { "x_pct": 90.4508, "y_pct": -1.3071 },
+        { "x_pct": 93.3013, "y_pct": -0.9332 },
+        { "x_pct": 95.6773, "y_pct": -0.6112 },
+        { "x_pct": 97.5528, "y_pct": -0.3501 },
+        { "x_pct": 98.9074, "y_pct": -0.1577 },
+        { "x_pct": 99.7261, "y_pct": -0.0397 },
+        { "x_pct": 100.0, "y_pct": 0.0 }
+      ],
+      "dat_lines": [
+        "PROF NACA 0012",
+        "N0012 -1 100.0000   0.0000  99.7261   0.0397  98.9074   0.1577  97.5528   0.3501",
+        "N0012  2  95.6773   0.6112  93.3013   0.9332  90.4508   1.3071  87.1572   1.7232",
+        "N0012  3  83.4565   2.1712  79.3893   2.6405  75.0000   3.1204  70.3368   3.6002",
+        "N0012  4  65.4508   4.0686  60.3956   4.5140  55.2264   4.9241  50.0000   5.2862",
+        "N0012  5  44.7736   5.5872  39.6044   5.8144  34.5492   5.9557  29.6632   6.0005",
+        "N0012  6  25.0000   5.9407  20.6107   5.7712  16.5435   5.4901  12.8428   5.0995",
+        "N0012  7   9.5492   4.6049   6.6987   4.0145   4.3227   3.3389   2.4472   2.5893",
+        "N0012  8   1.0926   1.7770   0.2739   0.9114   0.0000   0.0000   0.2739  -0.9114",
+        "N0012  9   1.0926  -1.7770   2.4472  -2.5893   4.3227  -3.3389   6.6987  -4.0145",
+        "N0012 10   9.5492  -4.6049  12.8428  -5.0995  16.5435  -5.4901  20.6107  -5.7712",
+        "N0012 11  25.0000  -5.9407  29.6632  -6.0005  34.5492  -5.9557  39.6044  -5.8144",
+        "N0012 12  44.7736  -5.5872  50.0000  -5.2862  55.2264  -4.9241  60.3956  -4.5140",
+        "N0012 13  65.4508  -4.0686  70.3368  -3.6002  75.0000  -3.1204  79.3893  -2.6405",
+        "N0012 14  83.4565  -2.1712  87.1572  -1.7232  90.4508  -1.3071  93.3013  -0.9332",
+        "N0012 15  95.6773  -0.6112  97.5528  -0.3501  98.9074  -0.1577  99.7261  -0.0397",
+        "N0012 16 100.0000   0.0000"
+      ]
+    },
+    {
+      "type": "material",
+      "comment": [
+        "C",
+        "C SCHI: layers (text columns 6-35, from column 41: E_long E_trans G",
+        "C rho sigma_allow tau_allow). ' N' after layer 1: forces in newton, so",
+        "C E, G, sigma, tau in N/cm2 (1 MPa = 100 N/cm2), rho in g/cm3.",
+        "C Material set as in LEGACY.DAT (same stiffnesses and allowable",
+        "C stresses): allowable = design allowable = ultimate / (1.25*1.15)",
+        "C = 0.696 * ultimate strength, WITHOUT factor of safety j; derivation",
+        "C SOURCES.md, section materials. First layer = reference modulus."
+      ],
+      "name": "01 GFK-Gewebe 0/90",
+      "restart_numbering": false,
+      "e_spanwise_per_cm2": 2500000.0,
+      "e_chordwise_per_cm2": 2500000.0,
+      "shear_modulus_per_cm2": 400000.0,
+      "density_g_per_cm3": 1.9,
+      "sigma_allowable_per_cm2": 29600.0,
+      "tau_allowable_per_cm2": 2780.0,
+      "forces_in_newton": true
+    },
+    {
+      "type": "material",
+      "name": "02 GFK-Gewebe +-45",
+      "restart_numbering": false,
+      "e_spanwise_per_cm2": 1270000.0,
+      "e_chordwise_per_cm2": 1270000.0,
+      "shear_modulus_per_cm2": 1040000.0,
+      "density_g_per_cm3": 1.9,
+      "sigma_allowable_per_cm2": 5570.0,
+      "tau_allowable_per_cm2": 14800.0,
+      "forces_in_newton": false,
+      "dat_lines": [
+        "SCHI 02 GFK-Gewebe +-45                 1270000 1270000 1040000 1.9 5570 14800"
+      ]
+    },
+    {
+      "type": "material",
+      "name": "03 CFK-UD (Gurt)",
+      "restart_numbering": false,
+      "e_spanwise_per_cm2": 13500000.0,
+      "e_chordwise_per_cm2": 1000000.0,
+      "shear_modulus_per_cm2": 500000.0,
+      "density_g_per_cm3": 1.6,
+      "sigma_allowable_per_cm2": 83500.0,
+      "tau_allowable_per_cm2": 4870.0,
+      "forces_in_newton": false,
+      "dat_lines": [
+        "SCHI 03 CFK-UD (Gurt)                   13500000 1000000 500000 1.6 83500 4870"
+      ]
+    },
+    {
+      "type": "material",
+      "name": "04 PVC-Schaum 80 kg/m3",
+      "restart_numbering": false,
+      "e_spanwise_per_cm2": 9500.0,
+      "e_chordwise_per_cm2": 9500.0,
+      "shear_modulus_per_cm2": 2700.0,
+      "density_g_per_cm3": 0.08,
+      "sigma_allowable_per_cm2": 97.0,
+      "tau_allowable_per_cm2": 80.0,
+      "forces_in_newton": false
+    },
+    {
+      "type": "material",
+      "name": "05 nichttragende Huelle",
+      "restart_numbering": false,
+      "e_spanwise_per_cm2": 1.0,
+      "e_chordwise_per_cm2": 1.0,
+      "shear_modulus_per_cm2": 1.0,
+      "density_g_per_cm3": 0.001,
+      "sigma_allowable_per_cm2": 100000.0,
+      "tau_allowable_per_cm2": 100000.0,
+      "forces_in_newton": false
+    },
+    {
+      "type": "linear_distributions",
+      "comment": ["C", "C LIVT 1: thickness of the CFRP UD spar cap (mm) over y"],
+      "distributions": [
+        [
+          { "y_m": 0.0, "value": 1.4 },
+          { "y_m": 0.3, "value": 1.4 },
+          { "y_m": 0.7, "value": 0.9 },
+          { "y_m": 1.0, "value": 0.5 },
+          { "y_m": 1.279, "value": 0.3 }
+        ]
+      ],
+      "dat_lines": ["LIVT 0 1.4 0.30 1.4 0.70 0.9 1.00 0.5 1.279 0.3"]
+    },
+    {
+      "type": "linear_distributions",
+      "comment": ["C LIVT 2: thickness of the +-45 plies of the spar web (mm)"],
+      "distributions": [
+        [
+          { "y_m": 0.0, "value": 0.5 },
+          { "y_m": 1.279, "value": 0.3 }
+        ]
+      ]
+    },
+    {
+      "type": "shell",
+      "comment": [
+        "C",
+        "C SCHA: 1 elevator region behind the rear web, non-structural",
+        "C   2 sandwich shell: 0.25 0/90 + 0.25 +-45 / 5 foam / 0.25 +-45",
+        "C   3 spar cap: 0.25 0/90 + 0.25 +-45 / CFRP UD (LIVT 1) / 0.25 +-45",
+        "C   4 nose: 0.25 0/90 + 0.4 +-45 / 5 foam / 0.4 +-45",
+        "C   5 spar web: +-45 (LIVT 2) / 8 foam / +-45 (LIVT 2)",
+        "C   6 rear web: 0.25 +-45 / 5 foam / 0.25 +-45"
+      ],
+      "number": 1,
+      "layers": [
+        { "material": 5, "thickness_mm": 0.5 }
+      ]
+    },
+    {
+      "type": "shell",
+      "number": 2,
+      "layers": [
+        { "material": 1, "thickness_mm": 0.25 },
+        { "material": 2, "thickness_mm": 0.25 },
+        { "material": 4, "thickness_mm": 5.0 },
+        { "material": 2, "thickness_mm": 0.25 }
+      ]
+    },
+    {
+      "type": "shell",
+      "number": 3,
+      "layers": [
+        { "material": 1, "thickness_mm": 0.25 },
+        { "material": 2, "thickness_mm": 0.25 },
+        { "material": 3, "thickness_distribution": 1 },
+        { "material": 2, "thickness_mm": 0.25 }
+      ]
+    },
+    {
+      "type": "shell",
+      "number": 4,
+      "layers": [
+        { "material": 1, "thickness_mm": 0.25 },
+        { "material": 2, "thickness_mm": 0.4 },
+        { "material": 4, "thickness_mm": 5.0 },
+        { "material": 2, "thickness_mm": 0.4 }
+      ]
+    },
+    {
+      "type": "shell",
+      "number": 5,
+      "layers": [
+        { "material": 2, "thickness_distribution": 2 },
+        { "material": 4, "thickness_mm": 8.0 },
+        { "material": 2, "thickness_distribution": 2 }
+      ]
+    },
+    {
+      "type": "shell",
+      "number": 6,
+      "layers": [
+        { "material": 2, "thickness_mm": 0.25 },
+        { "material": 4, "thickness_mm": 5.0 },
+        { "material": 2, "thickness_mm": 0.25 }
+      ]
+    },
+    {
+      "type": "webs",
+      "comment": [
+        "C STEG: spar web at 30 % (maximum thickness), rear web at 65 % (ahead of",
+        "C the elevator hinge line at 67 %)"
+      ],
+      "webs": [
+        {
+          "number": 1,
+          "shell": 5,
+          "upper_chord_pct": 30.0,
+          "upper_offset_cm": 0.0,
+          "lower_chord_pct": 30.0,
+          "lower_offset_cm": 0.0,
+          "last": false
+        }
+      ]
+    },
+    {
+      "type": "webs",
+      "webs": [
+        {
+          "number": 2,
+          "shell": 6,
+          "upper_chord_pct": 65.0,
+          "upper_offset_cm": 0.0,
+          "lower_chord_pct": 65.0,
+          "lower_offset_cm": 0.0,
+          "last": true
+        }
+      ]
+    },
+    {
+      "type": "partition",
+      "comment": [
+        "C EINT: 1 skin to 66 %, 2 box to the cap (30 % + 2 cm), 3 cap",
+        "C (4 cm wide), 4 nose to the leading edge, lower side mirrored"
+      ],
+      "sections": [
+        { "number": 1, "shell": 1, "search_mode": 1, "chord_pct": 66.0, "offset_cm": 0.0 },
+        { "number": 2, "shell": 2, "search_mode": 1, "chord_pct": 30.0, "offset_cm": 2.0 },
+        { "number": 3, "shell": 3, "search_mode": 1, "chord_pct": 30.0, "offset_cm": -2.0 },
+        { "number": 4, "shell": 4, "search_mode": 3, "chord_pct": 0.0, "offset_cm": 0.0 }
+      ]
+    },
+    {
+      "type": "partition",
+      "sections": [
+        { "number": 5, "shell": 4, "search_mode": 2, "chord_pct": 30.0, "offset_cm": -2.0 },
+        { "number": 6, "shell": 3, "search_mode": 2, "chord_pct": 30.0, "offset_cm": 2.0 },
+        { "number": 7, "shell": 2, "search_mode": 2, "chord_pct": 66.0, "offset_cm": 0.0 },
+        { "number": 8, "shell": 1, "search_mode": 2, "chord_pct": 100.0, "offset_cm": 0.0 }
+      ]
+    },
+    {
+      "type": "wing_sections",
+      "comment": [
+        "C STRT: cuts at all LADA stations; last value negative ->",
+        "C summaries; *T at the root (torsion/shear force print)"
+      ],
+      "stations_m": [0.001],
+      "summary": false,
+      "straight_contour": false,
+      "torsion_detail": true
+    },
+    {
+      "type": "wing_sections",
+      "stations_m": [0.101],
+      "summary": false,
+      "straight_contour": false,
+      "torsion_detail": false
+    },
+    {
+      "type": "wing_sections",
+      "stations_m": [0.201, 0.301, 0.401, 0.501, 0.601, 0.701, 0.801, 0.901, 1.001, 1.101, 1.201],
+      "summary": true,
+      "straight_contour": false
+    },
+    {
+      "type": "deflection",
+      "comment": ["C BIEG blank: deflection curve/twist of the design load cases"],
+      "load_cases": []
+    },
+    { "type": "end" }
+  ]
+}
