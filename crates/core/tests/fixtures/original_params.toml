@@ -1,0 +1,10 @@
+# Parameters for the regression comparison with the reference listings of
+# the original MULABIT program (docs/PARAMETERS.md). All other values =
+# default. Only deviation from the default: the air density.
+#
+# The original program computes with rho = 1.2454445 kg/m^3, i.e.
+# 0.127 kp s^2/m^4 * 9.80665 m/s^2. In the ISA this corresponds to the
+# density at about -180 m altitude, or sea level at about 10.5 degC
+# instead of 15 degC.
+[model]
+rho_override = 1.24544455

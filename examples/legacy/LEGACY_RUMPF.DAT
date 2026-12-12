@@ -1,0 +1,70 @@
+C ========================================================================
+C MULABIT example deck LEGACY_RUMPF.DAT: rear fuselage
+C Generic low-wing aircraft of composite construction, based on public
+C data of the Lancair Legacy (POH 2008, three-view drawing).
+C NOT manufacturer data, NOT a substantiation: program demonstration only.
+C Do not use for certification, construction or operation.
+C Sources, assumptions and load derivation: SOURCES.md (same directory).
+C ========================================================================
+C Units: lengths m (x = fuselage station FS in inches * 0.0254, FS 0 =
+C POH datum ahead of the spinner), forces N, moments N m.
+C RULA loads are LIMIT loads. Allowable stresses (SCHI) are design
+C allowables WITHOUT factor of safety; j = 1.5 only in the evaluation:
+C RF = 1/(j J), J = utilization (MAXIMUM SAFETY FACTOR).
+C BIEG is not admitted for fuselage decks (docs/DEFECTS.md F20).
+C
+C Rear fuselage as a cantilever from the cabin end (FS 138) to the tail.
+C Load per RULA card: F_V (up +) at the HT load point x_FV = 6.060 m
+C (c/4 of the mean HT chord, FS 238.6), F_H (sideways) at the VT load
+C point x_FH = 6.325 m (FS 249), M_D = torsion (VT load * 0.60 m lever
+C above the fuselage axis, or unsymmetrical HT load per 23.427).
+C F_V = HT load (LEGACY_HLW.DAT, already without HT mass) - n * 10 kg * g
+C (fin, rudder, tail cone: assumption, at the HT load point).
+C
+C SCHI: layers (text columns 6-35, from column 41: E_long E_trans G
+C rho sigma_allow tau_allow). ' N' after layer 1: forces in newton, so
+C E, G, sigma, tau in N/cm2 (1 MPa = 100 N/cm2), rho in g/cm3.
+C Material set as in LEGACY.DAT (same stiffnesses and allowable
+C stresses): allowable = design allowable = ultimate / (1.25*1.15)
+C = 0.696 * ultimate strength, WITHOUT factor of safety j; derivation
+C SOURCES.md, section materials. First layer = reference modulus.
+SCHI 01 GFK-Gewebe 0/90                 2500000 2500000 400000 1.9 29600 2780  N
+SCHI 02 GFK-Gewebe +-45                 1270000 1270000 1040000 1.9 5570 14800
+SCHI 03 CFK-UD (Gurt)                   13500000 1000000 500000 1.6 83500 4870
+SCHI 04 PVC-Schaum 80 kg/m3             9500 9500 2700 0.08 97 80
+SCHI 05 nichttragende Huelle            1 1 1 0.001 100000 100000
+C
+C SCHA 1: sandwich fuselage shell 0.25 0/90 + 0.25 +-45 / 6 foam / same
+C SCHA 2: as 1 with CFRP UD cap 1.0 mm (4 cm wide, top and bottom)
+SCHA 1 1 0.25 2 0.25 4 6 2 0.25 1 0.25
+SCHA 2 1 0.25 2 0.25 3 1.0 4 6 2 0.25 1 0.25
+C STEG 0: no webs (single-cell shell)
+STEG 0
+C EINT: contour from x = +50 % (right) over the top to -50 % and back
+C along the bottom; caps 4 cm wide each at the centre, top and bottom
+EINT 1 1 1 0 2  2 2 1 0 -2  3 1 2 0 -2  4 2 2 0 2  5 1 2 50 0
+C
+C RULA (first card): load set from column 41, F -> half fuselage width
+C a(x) (plan view POH p. I-7, measured), F -> cut stations x_i; ' N' at
+C the end: forces in newton. Load derivation SOURCES.md.
+RULA 425 Boe VD -7.6 m/s HLW            -5420 0 0 6.060  F
+3.48 0.533 4.14 0.450 4.78 0.326 5.44 0.182 6.10 0.100  F
+3.50 4.00 4.50 5.00 5.50  N
+RULA 423a VA Ruder hoch                 -4992 0 0 6.060
+RULA 423a VA Ruder tief                 2561 0 0 6.060
+RULA 421 VD +4.4 HLW + Massen           -5059 0 0 6.060
+RULA 427 unsymm. 100/66 % VD Boe        -4515 0 491 6.060
+RULA 443 SLW-Boe VC 15 m/s              -1677 1492 895 6.060 6.325
+RULA 441 SLW 15 Grad Schieben VA        -1416 2030 1218 6.060 6.325
+RULA 473 Landung n=2.67 Massen          -445 0 0 6.060
+C
+C RUMP from column 7: x_R a b s b' s' (m). a is interpolated from RULA;
+C b, b' = half height top/bottom (side view POH p. I-7); s = s_e
+C (half ellipse) on top, s' = 1.06 s_e at the bottom (boxier). Last
+C card s' < 0 -> summaries. *T: torsion/shear force print.
+RUMP  3.50 0.530 0.472 0.502 0.472 0.532  *T
+RUMP  4.00 0.468 0.384 0.428 0.384 0.453  *TN
+RUMP  4.50 0.380 0.302 0.344 0.302 0.364
+RUMP  5.00 0.278 0.223 0.252 0.223 0.267
+RUMP  5.50 0.175 0.189 0.182 0.189 -0.193
+ENDE

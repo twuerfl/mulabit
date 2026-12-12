@@ -1,0 +1,191 @@
+C ========================================================================
+C MULABIT example deck LEGACY_HLW.DAT: horizontal tail
+C Generic low-wing aircraft of composite construction, based on public
+C data of the Lancair Legacy (POH 2008, three-view drawing).
+C NOT manufacturer data, NOT a substantiation: program demonstration only.
+C Do not use for certification, construction or operation.
+C Sources, assumptions and load derivation: SOURCES.md (same directory).
+C ========================================================================
+C Units: lengths m, masses kg, speed km/h (EAS), angles deg.
+C Loads are LIMIT loads per CS/FAR 23.421-23.425.
+C Allowable stresses (SCHI) are design allowables WITHOUT factor of safety;
+C j = 1.5 only in the evaluation: RF = 1/(j J), J = utilization (listing:
+C MAXIMUM SAFETY FACTOR), MoS = RF - 1.
+C
+C Usual trick for tail calculations: mass G = 1000/9.80665 kg (weight
+C 1 kN), G_nl = G (no inertia relief) -> the load factor N of the LAST
+C card is the tail load in kN (positive up), here already minus the
+C inertia force of the HT n*7 kg*g (assumption: distributed like the
+C lift). Each load case has its own ALS distribution with the effective
+C elevator angle tau*eta (torsion via -dcm/dalpha).
+C
+C ------------------------------------------------------------------------
+C Part 1: planform, elevator distributions, Multhopp
+C ------------------------------------------------------------------------
+C The original allows at most 15 distributions per planform (basic
+C distribution + 14 ALS; the 16th aborts with BEREICHSUEBERSCHREITUNG):
+C hence two blocks. UMR clears the envelopes, UMRA does not; every
+C UMRA with geometry starts a new neutral-point case (LADA).
+C
+C ------------------------------------------------------------------------
+C Block 1: balancing 23.421 and manoeuvre 23.423 (load cases 2-12)
+C ------------------------------------------------------------------------
+C UMR: 1) chord: root (fuselage centre) 0.55 m, tip 0.40 m at
+C    b_H/2 = 1.279 m (50.34 in, POH p. I-7), tip cap 0.05 m
+C    -> F_H = 1.206 m2, aspect ratio 5.42 (chords from the three-view)
+C 2) leading edge: 0 at the root, 0.11 m back at the tip
+C    (three-view; elevator hinge line and trailing edge almost straight)
+C 3) cm = 0 (symmetrical airfoil NACA 0012)
+UMR Legacy HLW      0 0.550 1.279 0.400 0.05  F
+0 0 1.279 0.110 0.25  F
+0
+C ALS 2..12: elevator y = 0.12 (fuselage side) .. 1.23 m, 33 % chord;
+C effective angle tau*delta per load case (trim calculation SOURCES.md);
+C last word 0.016 = -dcm/dalpha per deg (thin airfoil theory,
+C flap chord 33 %: dcm/dalpha_eff = -0.914/rad)
+ALS 0 0 0.12 0 0.12 -9.99 1.23 -9.99 1.23 0 1.279 0 0.016
+ALS 0 0 0.12 0 0.12 -2.26 1.23 -2.26 1.23 0 1.279 0 0.016
+ALS 0 0 0.12 0 0.12 3.38 1.23 3.38 1.23 0 1.279 0 0.016
+ALS 0 0 0.12 0 0.12 1.25 1.23 1.25 1.23 0 1.279 0 0.016
+ALS 0 0 0.12 0 0.12 -11.51 1.23 -11.51 1.23 0 1.279 0 0.016
+ALS 0 0 0.12 0 0.12 -9.59 1.23 -9.59 1.23 0 1.279 0 0.016
+ALS 0 0 0.12 0 0.12 7.90 1.23 7.90 1.23 0 1.279 0 0.016
+ALS 0 0 0.12 0 0.12 -4.39 1.23 -4.39 1.23 0 1.279 0 0.016
+ALS 0 0 0.12 0 0.12 -2.81 1.23 -2.81 1.23 0 1.279 0 0.016
+ALS 0 0 0.12 0 0.12 -0.09 1.23 -0.09 1.23 0 1.279 0 0.016
+ALS 0 0 0.12 0 0.12 -1.72 1.23 -1.72 1.23 0 1.279 0 0.016
+C MLTH: c = 1/2 dca/dalpha = 0.95 pi (NACA 0012), xi_NP = 0.25
+MLTH 2.985 0.25
+C LADA: G_tot = G_nl = 101.972 kg (1 kN), stations every 0.1 m,
+C shear centre x_LE + 0.35 c (box between 30 % and 65 %),
+C no tail correction
+LADA 101.972 101.972 F
+0 0.1  F
+0 0.193 1.279 0.250  F
+0 0 0 0 0 0
+C LAST: text, from column 31: N = tail load in kN, V (km/h EAS),
+C distribution (own ALS), ballast marker 0. Mass case 998 kg (MTOW, critical
+C everywhere), CG forward 10 % / aft 25 % MAC (POH p. VI-9).
+LAST 421 VA +4.4 vorn         -2.4620 314.8 2 0
+LAST 421 VD +4.4 vorn         -4.6280 563.7 3 0
+LAST 421 VC -2.2 hinten       -1.7877 407.4 4 0
+LAST 421 VD 0.0               -3.1478 563.7 5 0
+LAST 421 VF +2.0 Kl vorn      -1.7001 222.2 6 0
+LAST 423a VA hoch vorn        -4.8941 314.8 7 0
+LAST 423a VA tief hinten      2.6594 314.8 8 0
+LAST 423b VA auf 1.0 vorn     -2.6510 314.8 9 0
+LAST 423b VA ab 4.4 hinten    0.6381 314.8 10 0
+LAST 423b VD auf 1.0 vorn     -4.2285 563.7 11 0
+LAST 423b VD ab 4.4 vorn      -3.8836 563.7 12 0
+C
+C ------------------------------------------------------------------------
+C Block 2: gusts 23.425 (load cases 14-19; 13 = neutral-point case)
+C ------------------------------------------------------------------------
+C UMRA: 1) chord: root (fuselage centre) 0.55 m, tip 0.40 m at
+C    b_H/2 = 1.279 m (50.34 in, POH p. I-7), tip cap 0.05 m
+C    -> F_H = 1.206 m2, aspect ratio 5.42 (chords from the three-view)
+C 2) leading edge: 0 at the root, 0.11 m back at the tip
+C    (three-view; elevator hinge line and trailing edge almost straight)
+C 3) cm = 0 (symmetrical airfoil NACA 0012)
+UMRA Legacy HLW     0 0.550 1.279 0.400 0.05  F
+0 0 1.279 0.110 0.25  F
+0
+C ALS 2..7: elevator y = 0.12 (fuselage side) .. 1.23 m, 33 % chord;
+C effective angle tau*delta per load case (trim calculation SOURCES.md);
+C last word 0.016 = -dcm/dalpha per deg (thin airfoil theory,
+C flap chord 33 %: dcm/dalpha_eff = -0.914/rad)
+ALS 0 0 0.12 0 0.12 0.28 1.23 0.28 1.23 0 1.279 0 0.016
+ALS 0 0 0.12 0 0.12 -0.28 1.23 -0.28 1.23 0 1.279 0 0.016
+ALS 0 0 0.12 0 0.12 0.74 1.23 0.74 1.23 0 1.279 0 0.016
+ALS 0 0 0.12 0 0.12 0.45 1.23 0.45 1.23 0 1.279 0 0.016
+ALS 0 0 0.12 0 0.12 -4.51 1.23 -4.51 1.23 0 1.279 0 0.016
+ALS 0 0 0.12 0 0.12 -6.38 1.23 -6.38 1.23 0 1.279 0 0.016
+C MLTH: c = 1/2 dca/dalpha = 0.95 pi (NACA 0012), xi_NP = 0.25
+MLTH 2.985 0.25
+C LADA: G_tot = G_nl = 101.972 kg (1 kN), stations every 0.1 m,
+C shear centre x_LE + 0.35 c (box between 30 % and 65 %),
+C no tail correction
+LADA 101.972 101.972 F
+0 0.1  F
+0 0.193 1.279 0.250  F
+0 0 0 0 0 0
+C LAST: text, from column 31: N = tail load in kN, V (km/h EAS),
+C distribution (own ALS), ballast marker 0. Mass case 998 kg (MTOW, critical
+C everywhere), CG forward 10 % / aft 25 % MAC (POH p. VI-9).
+LAST 425 VC +15m/s hinten     1.0769 407.4 2 0
+LAST 425 VC -15m/s vorn       -4.6365 407.4 3 0
+LAST 425 VD +7.6m/s hinten    -1.2452 563.7 4 0
+LAST 425 VD -7.6m/s vorn      -5.3216 563.7 5 0
+LAST 425 VF +7.6 Kl hinten    -0.2377 222.2 6 0
+LAST 425 VF -7.6 Kl vorn      -2.0880 222.2 7 0
+C
+C ------------------------------------------------------------------------
+C Part 3: cross section and strength
+C ------------------------------------------------------------------------
+C PROF format 2: NACA 0012 (analytical, closed trailing edge,
+C cosine spacing, 61 points), trailing edge upper -> nose -> lower.
+C Assumption: symmetrical 12 % airfoil (original not published).
+PROF NACA 0012
+N0012 -1 100.0000   0.0000  99.7261   0.0397  98.9074   0.1577  97.5528   0.3501
+N0012  2  95.6773   0.6112  93.3013   0.9332  90.4508   1.3071  87.1572   1.7232
+N0012  3  83.4565   2.1712  79.3893   2.6405  75.0000   3.1204  70.3368   3.6002
+N0012  4  65.4508   4.0686  60.3956   4.5140  55.2264   4.9241  50.0000   5.2862
+N0012  5  44.7736   5.5872  39.6044   5.8144  34.5492   5.9557  29.6632   6.0005
+N0012  6  25.0000   5.9407  20.6107   5.7712  16.5435   5.4901  12.8428   5.0995
+N0012  7   9.5492   4.6049   6.6987   4.0145   4.3227   3.3389   2.4472   2.5893
+N0012  8   1.0926   1.7770   0.2739   0.9114   0.0000   0.0000   0.2739  -0.9114
+N0012  9   1.0926  -1.7770   2.4472  -2.5893   4.3227  -3.3389   6.6987  -4.0145
+N0012 10   9.5492  -4.6049  12.8428  -5.0995  16.5435  -5.4901  20.6107  -5.7712
+N0012 11  25.0000  -5.9407  29.6632  -6.0005  34.5492  -5.9557  39.6044  -5.8144
+N0012 12  44.7736  -5.5872  50.0000  -5.2862  55.2264  -4.9241  60.3956  -4.5140
+N0012 13  65.4508  -4.0686  70.3368  -3.6002  75.0000  -3.1204  79.3893  -2.6405
+N0012 14  83.4565  -2.1712  87.1572  -1.7232  90.4508  -1.3071  93.3013  -0.9332
+N0012 15  95.6773  -0.6112  97.5528  -0.3501  98.9074  -0.1577  99.7261  -0.0397
+N0012 16 100.0000   0.0000
+C
+C SCHI: layers (text columns 6-35, from column 41: E_long E_trans G
+C rho sigma_allow tau_allow). ' N' after layer 1: forces in newton, so
+C E, G, sigma, tau in N/cm2 (1 MPa = 100 N/cm2), rho in g/cm3.
+C Material set as in LEGACY.DAT (same stiffnesses and allowable
+C stresses): allowable = design allowable = ultimate / (1.25*1.15)
+C = 0.696 * ultimate strength, WITHOUT factor of safety j; derivation
+C SOURCES.md, section materials. First layer = reference modulus.
+SCHI 01 GFK-Gewebe 0/90                 2500000 2500000 400000 1.9 29600 2780  N
+SCHI 02 GFK-Gewebe +-45                 1270000 1270000 1040000 1.9 5570 14800
+SCHI 03 CFK-UD (Gurt)                   13500000 1000000 500000 1.6 83500 4870
+SCHI 04 PVC-Schaum 80 kg/m3             9500 9500 2700 0.08 97 80
+SCHI 05 nichttragende Huelle            1 1 1 0.001 100000 100000
+C
+C LIVT 1: thickness of the CFRP UD spar cap (mm) over y
+LIVT 0 1.4 0.30 1.4 0.70 0.9 1.00 0.5 1.279 0.3
+C LIVT 2: thickness of the +-45 plies of the spar web (mm)
+LIVT 0 0.5 1.279 0.3
+C
+C SCHA: 1 elevator region behind the rear web, non-structural
+C   2 sandwich shell: 0.25 0/90 + 0.25 +-45 / 5 foam / 0.25 +-45
+C   3 spar cap: 0.25 0/90 + 0.25 +-45 / CFRP UD (LIVT 1) / 0.25 +-45
+C   4 nose: 0.25 0/90 + 0.4 +-45 / 5 foam / 0.4 +-45
+C   5 spar web: +-45 (LIVT 2) / 8 foam / +-45 (LIVT 2)
+C   6 rear web: 0.25 +-45 / 5 foam / 0.25 +-45
+SCHA 1 5 0.5
+SCHA 2 1 0.25 2 0.25 4 5 2 0.25
+SCHA 3 1 0.25 2 0.25 3 -1 2 0.25
+SCHA 4 1 0.25 2 0.4 4 5 2 0.4
+SCHA 5 2 -2 4 8 2 -2
+SCHA 6 2 0.25 4 5 2 0.25
+C STEG: spar web at 30 % (maximum thickness), rear web at 65 % (ahead of
+C the elevator hinge line at 67 %)
+STEG 1 5 30 0 30 0
+STEG -2 6 65 0 65 0
+C EINT: 1 skin to 66 %, 2 box to the cap (30 % + 2 cm), 3 cap
+C (4 cm wide), 4 nose to the leading edge, lower side mirrored
+EINT 1 1 1 66 0  2 2 1 30 2  3 3 1 30 -2  4 4 3 0 0
+EINT 5 4 2 30 -2  6 3 2 30 2  7 2 2 66 0  8 1 2 100 0
+C STRT: cuts at all LADA stations; last value negative ->
+C summaries; *T at the root (torsion/shear force print)
+STRT 0.001  *T
+STRT 0.101  *TN
+STRT 0.201 0.301 0.401 0.501 0.601 0.701 0.801 0.901 1.001 1.101 -1.201
+C BIEG blank: deflection curve/twist of the design load cases
+BIEG
+ENDE

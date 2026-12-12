@@ -1,0 +1,2683 @@
+{
+  "format": "mulabit-project",
+  "schema_version": "1.0.0",
+  "name": "Starship generisch",
+  "description": [
+    "Twin turboprop pusher with a forward wing, an aft-swept cranked wing and tip sails after the Beechcraft Starship (Model 2000A). Geometry and lay-ups are evaluated from publicly accessible documents, the rest are estimates. NOT manufacturer data, NOT a substantiation: program demonstration only. Do not use for certification, construction, repair or operation.",
+    "Sources and assumptions: SOURCES.md (examples/starship). Global axes: x aft from the datum of the type certificate data sheet (x = FS * 0.0254 m), y right, z up (z = 0: fuselage axis)."
+  ],
+  "reference_points": [
+    { "name": "nose_wheel", "label": "Bugrad", "x_m": 1.93, "z_m": -2.2 },
+    { "name": "main_gear", "label": "Hauptfahrwerk", "x_m": 8.788, "z_m": -2.2 },
+    { "name": "engine_cg", "label": "Triebwerk SP (y = ±1.55 m)", "x_m": 11.887, "z_m": 0.15 },
+    { "name": "propeller_disc", "label": "Propellerebene", "x_m": 13.081, "z_m": 0.15 }
+  ],
+  "speeds_kmh": { "VB": 355.6, "VC": 490.8, "VD": 613.5, "VF": 333.4, "VMC": 191.0 },
+  "load_factors": { "flaps_positive": 2.0, "maneuver_negative": -1.23, "maneuver_positive": 3.07 },
+  "cg_limits": {
+    "forward": { "x_m": 7.798 },
+    "aft": { "x_m": 8.128 }
+  },
+  "mass_cases": [
+    {
+      "name": "A",
+      "title": "Abflugmasse 14 900 lb, Tanks voll",
+      "mass_kg": 6758.5,
+      "fuel_kg": 1716.8,
+      "loading_kg": { "crew": 170.0, "row_1": 170.0, "row_2": 111.3 },
+      "speeds_kmh": { "VA": 335.2 }
+    },
+    {
+      "name": "B",
+      "title": "Abflugmasse 14 900 lb, größte Zuladung, SP hinten",
+      "mass_kg": 6758.5,
+      "fuel_kg": 1043.2,
+      "loading_kg": {
+        "baggage_aft": 238.0,
+        "baggage_forward": 16.9,
+        "couch": 190.0,
+        "crew": 170.0,
+        "row_1": 170.0,
+        "row_2": 170.0,
+        "row_3": 170.0
+      },
+      "speeds_kmh": { "VA": 335.2 }
+    },
+    {
+      "name": "C",
+      "title": "Besatzung, vordere Reihe, Teilkraftstoff, SP vorn",
+      "mass_kg": 5762.9,
+      "fuel_kg": 500.0,
+      "loading_kg": { "baggage_forward": 72.5, "crew": 200.0, "row_1": 200.0, "row_2": 200.0 },
+      "speeds_kmh": { "VA": 309.5 }
+    },
+    {
+      "name": "D",
+      "title": "Größte Masse ohne Kraftstoff 12 600 lb",
+      "mass_kg": 5715.3,
+      "fuel_kg": 0.0,
+      "loading_kg": {
+        "baggage_aft": 210.0,
+        "baggage_forward": 64.9,
+        "couch": 170.0,
+        "crew": 170.0,
+        "row_1": 170.0,
+        "row_2": 170.0,
+        "row_3": 170.0
+      },
+      "speeds_kmh": { "VA": 308.3 }
+    },
+    {
+      "name": "E",
+      "title": "Überführung leicht",
+      "mass_kg": 5060.4,
+      "fuel_kg": 300.0,
+      "loading_kg": { "crew": 170.0 },
+      "speeds_kmh": { "VA": 290.1 }
+    }
+  ],
+  "mass_breakdown": {
+    "empty_mass_kg": 4590.4,
+    "source": "Starship specifications, Raytheon Aircraft Company: basic empty weight 10 120 lb with unusable fuel, oil and standard equipment",
+    "note": "Item masses are estimates (SOURCES.md); the fuselage shell is the derived rest.",
+    "items": [
+      {
+        "name": "engine_group",
+        "label": "Triebwerksgruppe",
+        "category": "empty",
+        "mass_kg": 305.0,
+        "attached_to": "wing",
+        "position": { "x_m": 11.887, "y_m": 1.548, "z_m": 0.15 },
+        "mirrored": true,
+        "inertia_box": { "x_m": 1.9, "y_m": 0.6, "z_m": 0.6 },
+        "source": "EASA TCDS IM.E.008 (PT6A-67A dry weight 229.5 kg, length 1888.5 mm); oil 58.5 lb: FAA TCDS A38CE rev. 11, NOTE 1(b)",
+        "note": "estimate per side: engine 229.5 + oil 13.3 + starter-generator and accessories 20 + mount 15 + exhaust 12 + inlet, ice vane, fire extinguisher 15 = 305 kg; CG FS 468 (estimate: oil tank at the accessory end of the engine FS 447.4, propeller plane FS 515); lateral position on the engine axis, turned 1 deg (SOURCES.md)"
+      },
+      {
+        "name": "propeller",
+        "label": "Propeller",
+        "category": "empty",
+        "mass_kg": 80.0,
+        "attached_to": "wing",
+        "position": { "x_m": 13.081, "y_m": 1.527, "z_m": 0.15 },
+        "mirrored": true,
+        "inertia_kg_m2": { "xx": 29.4, "yy": 14.7, "zz": 14.7, "xy": 0.0, "xz": 0.0, "yz": 0.0 },
+        "source": "FAA TCDS A38CE rev. 11 (McCauley, five blades, 104 in)",
+        "note": "estimate: 80 kg per propeller with hub and spinner, plane FS 515; inertia: polar 5 blades of 10 kg as slender rods of R = 1.321 m = 29.1 + hub 0.3 = 29.4 kg m^2, in-plane one half"
+      },
+      {
+        "name": "nacelle",
+        "label": "Triebwerksgondel",
+        "category": "empty",
+        "mass_kg": 60.0,
+        "attached_to": "wing",
+        "position": { "x_m": 11.176, "y_m": 1.56, "z_m": 0.1 },
+        "mirrored": true,
+        "inertia_box": { "x_m": 3.0, "y_m": 0.9, "z_m": 0.9 },
+        "note": "estimate: 60 kg per nacelle (structure, cowling, pylon fairing)"
+      },
+      {
+        "name": "unusable_fuel",
+        "label": "Nicht ausfliegbarer Kraftstoff",
+        "category": "empty",
+        "mass_kg": 8.62,
+        "attached_to": "wing",
+        "position": { "x_m": 8.28, "y_m": 1.5, "z_m": -0.6 },
+        "mirrored": true,
+        "source": "FAA TCDS A38CE rev. 11, NOTE 1(a): 38.0 lb at +326.0 in",
+        "note": ""
+      },
+      {
+        "name": "fuel_system",
+        "label": "Kraftstoffanlage",
+        "category": "empty",
+        "mass_kg": 30.0,
+        "attached_to": "wing",
+        "position": { "x_m": 8.89, "y_m": 1.5, "z_m": -0.6 },
+        "mirrored": true,
+        "note": "estimate: 30 kg per side (pumps, lines, vents, gauging, sealant)"
+      },
+      {
+        "name": "main_gear",
+        "label": "Hauptfahrwerk",
+        "category": "empty",
+        "mass_kg": 105.0,
+        "attached_to": "wing",
+        "position": { "x_m": 8.585, "y_m": 1.15, "z_m": -0.6 },
+        "mirrored": true,
+        "extended_position": { "x_m": 8.788, "y_m": 2.565, "z_m": -1.55 },
+        "note": "estimate: 105 kg per side (dual wheels 19.5 x 6.75-10, carbon brakes, oil-air strut); trunnion behind the landing-gear spar at BL 100, retracts inboard"
+      },
+      {
+        "name": "nose_gear",
+        "label": "Bugfahrwerk",
+        "category": "empty",
+        "mass_kg": 48.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 1.626, "y_m": 0.0, "z_m": -0.35 },
+        "extended_position": { "x_m": 1.93, "y_m": 0.0, "z_m": -1.55 },
+        "note": "estimate: 48 kg; extended just ahead of the front jack point FS 86.2 (FAA TCDS A38CE rev. 11), retracts forward"
+      },
+      {
+        "name": "canard_drive",
+        "label": "Schwenkantrieb Vorflügel",
+        "category": "empty",
+        "mass_kg": 40.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 1.981, "y_m": 0.0, "z_m": -0.1 },
+        "note": "estimate: actuators, pivot fittings, torque shaft"
+      },
+      {
+        "name": "battery_oxygen",
+        "label": "Batterie, Sauerstoff",
+        "category": "empty",
+        "mass_kg": 48.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 1.473, "y_m": 0.0, "z_m": -0.1 },
+        "note": "estimate: NiCad 34 Ah 36 kg, oxygen bottle 12 kg"
+      },
+      {
+        "name": "avionics_nose",
+        "label": "Avionik Bug, Radar",
+        "category": "empty",
+        "mass_kg": 90.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 1.016, "y_m": 0.0, "z_m": -0.2 },
+        "inertia_box": { "x_m": 0.8, "y_m": 0.5, "z_m": 0.5 },
+        "note": "estimate: Collins Pro Line 4 units, radar, racks"
+      },
+      {
+        "name": "cockpit",
+        "label": "Instrumentenbrett, Bedienung",
+        "category": "empty",
+        "mass_kg": 95.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 2.845, "y_m": 0.0, "z_m": 0.1 },
+        "inertia_box": { "x_m": 0.5, "y_m": 1.4, "z_m": 0.6 },
+        "note": "estimate: displays, control columns, pedals, consoles"
+      },
+      {
+        "name": "windshield",
+        "label": "Frontscheiben",
+        "category": "empty",
+        "mass_kg": 80.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 3.251, "y_m": 0.0, "z_m": 0.6 },
+        "inertia_box": { "x_m": 0.8, "y_m": 1.3, "z_m": 0.5 },
+        "note": "estimate: heated glass windshields and side windows"
+      },
+      {
+        "name": "crew_seats",
+        "label": "Pilotensitze",
+        "category": "empty",
+        "mass_kg": 46.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 3.632, "y_m": 0.0, "z_m": -0.3 },
+        "source": "FAA TCDS A38CE rev. 11 (crew at FS 143)",
+        "note": "estimate: 2 x 23 kg"
+      },
+      {
+        "name": "door_windows",
+        "label": "Kabinentür, Fenster, Notausstieg",
+        "category": "empty",
+        "mass_kg": 95.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 5.715, "y_m": 0.0, "z_m": 0.1 },
+        "inertia_box": { "x_m": 3.5, "y_m": 1.8, "z_m": 1.2 },
+        "note": "estimate"
+      },
+      {
+        "name": "cabin_seats",
+        "label": "Kabinensitze, Couch",
+        "category": "empty",
+        "mass_kg": 160.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 7.112, "y_m": 0.0, "z_m": -0.4 },
+        "inertia_box": { "x_m": 3.5, "y_m": 1.2, "z_m": 0.6 },
+        "note": "estimate: 6 x 23 kg + couch 22 kg"
+      },
+      {
+        "name": "cabinets",
+        "label": "Schränke, Toilette, Trennwände",
+        "category": "empty",
+        "mass_kg": 110.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 6.858, "y_m": 0.0, "z_m": -0.2 },
+        "inertia_box": { "x_m": 4.8, "y_m": 1.5, "z_m": 1.2 },
+        "note": "estimate"
+      },
+      {
+        "name": "interior",
+        "label": "Innenausstattung, Isolierung",
+        "category": "empty",
+        "mass_kg": 140.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 6.731, "y_m": 0.0, "z_m": 0.0 },
+        "inertia_box": { "x_m": 6.0, "y_m": 1.8, "z_m": 1.8 },
+        "note": "estimate"
+      },
+      {
+        "name": "floor_bulkheads",
+        "label": "Kabinenboden, Druckspante (als Masse), Sitzschienen",
+        "category": "empty",
+        "mass_kg": 150.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 6.731, "y_m": 0.0, "z_m": -0.6 },
+        "inertia_box": { "x_m": 6.2, "y_m": 1.6, "z_m": 0.2 },
+        "note": "estimate; the mass of the pressure bulkheads is kept, the pressure itself is not modelled"
+      },
+      {
+        "name": "flight_controls",
+        "label": "Steuerung, Autopilot, Klappenantrieb",
+        "category": "empty",
+        "mass_kg": 115.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 7.366, "y_m": 0.0, "z_m": -0.6 },
+        "inertia_box": { "x_m": 7.0, "y_m": 0.4, "z_m": 0.2 },
+        "note": "estimate"
+      },
+      {
+        "name": "hydraulics",
+        "label": "Hydraulik",
+        "category": "empty",
+        "mass_kg": 22.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 7.62, "y_m": 0.0, "z_m": -0.7 },
+        "note": "estimate"
+      },
+      {
+        "name": "wiring",
+        "label": "Elektrik, Kabelbaum",
+        "category": "empty",
+        "mass_kg": 200.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 7.366, "y_m": 0.0, "z_m": -0.6 },
+        "inertia_box": { "x_m": 9.0, "y_m": 1.0, "z_m": 0.2 },
+        "note": "estimate"
+      },
+      {
+        "name": "air_conditioning",
+        "label": "Klima, Zapfluft, Druckregelung",
+        "category": "empty",
+        "mass_kg": 100.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 10.973, "y_m": 0.0, "z_m": 0.0 },
+        "inertia_box": { "x_m": 0.6, "y_m": 1.0, "z_m": 0.8 },
+        "note": "estimate"
+      },
+      {
+        "name": "deicing",
+        "label": "Enteisung",
+        "category": "empty",
+        "mass_kg": 35.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 7.62, "y_m": 0.0, "z_m": -0.6 },
+        "note": "estimate"
+      },
+      {
+        "name": "crew",
+        "label": "Besatzung (2)",
+        "category": "payload",
+        "mass_kg": 200.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 3.632, "y_m": 0.0, "z_m": -0.1 },
+        "source": "FAA TCDS A38CE rev. 11 (crew at FS 143)",
+        "note": "largest 2 x 100 kg"
+      },
+      {
+        "name": "row_1",
+        "label": "Sitzreihe 1 (2)",
+        "category": "payload",
+        "mass_kg": 200.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 5.461, "y_m": 0.0, "z_m": -0.1 },
+        "note": "position estimate"
+      },
+      {
+        "name": "row_2",
+        "label": "Sitzreihe 2 (2)",
+        "category": "payload",
+        "mass_kg": 200.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 6.553, "y_m": 0.0, "z_m": -0.1 },
+        "note": "position estimate"
+      },
+      {
+        "name": "row_3",
+        "label": "Sitzreihe 3 (2)",
+        "category": "payload",
+        "mass_kg": 200.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 7.62, "y_m": 0.0, "z_m": -0.1 },
+        "note": "position estimate"
+      },
+      {
+        "name": "couch",
+        "label": "Couch hinten (2) oder Gepäck",
+        "category": "payload",
+        "mass_kg": 200.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 8.636, "y_m": 0.0, "z_m": -0.1 },
+        "source": "FAA TCDS A38CE rev. 11 (aft couch at FS 340)",
+        "note": "largest 2 x 100 kg"
+      },
+      {
+        "name": "baggage_forward",
+        "label": "Gepäck vorn",
+        "category": "payload",
+        "mass_kg": 72.5,
+        "attached_to": "fuselage",
+        "position": { "x_m": 4.623, "y_m": 0.0, "z_m": -0.2 },
+        "source": "FAA TCDS A38CE rev. 11 (160 lb at FS 182)",
+        "note": ""
+      },
+      {
+        "name": "baggage_aft",
+        "label": "Gepäck hinten",
+        "category": "payload",
+        "mass_kg": 238.0,
+        "attached_to": "fuselage",
+        "position": { "x_m": 9.804, "y_m": 0.0, "z_m": -0.2 },
+        "source": "FAA TCDS A38CE rev. 11 (525 lb at FS 386)",
+        "note": ""
+      }
+    ],
+    "finish": {
+      "label": "Lackierung, Blitzschutzgewebe",
+      "areal_mass_kg_per_m2": 0.4,
+      "note": "estimate: paint 0.3 + aluminium lightning mesh 0.1 kg/m2"
+    }
+  },
+  "aerodynamics": {
+    "downwash_parameter": 1.9,
+    "cl_max_clean": 1.07,
+    "cl_max_flaps": 1.51,
+    "cl_min": -0.8,
+    "canard_upwash_factor": 1.08,
+    "canard_upwash_note": "calculated: d eps_u/d alpha = 0.080 weighted with the lift of the forward wing, separate vortex lattice of the wing plan form (4 x 60 horseshoe vortices); see SOURCES.md",
+    "drag_penalty": {
+      "fraction": 0.25,
+      "landing_gear_area_m2": 0.0,
+      "other_area_m2": 0.0,
+      "note": "assumption: 25 % of the computed section and fuselage drag for interference, cooling, gaps, leakage and protuberances; landing gear: retractable gear"
+    }
+  },
+  "performance": {
+    "propeller_efficiency": 0.8,
+    "fuel_consumption_kg_per_kwh": 0.34,
+    "power_lapse": { "density_power": 0.75 },
+    "cruise_altitude_m": 7600.0,
+    "reserve_min": 45.0,
+    "runway": {
+      "altitude_m": 0.0,
+      "rolling_friction": 0.04,
+      "braking_friction": 0.3,
+      "extended_drag_area_m2": 0.4,
+      "note": "assumption: dry paved runway, moderate braking; 0.4 m² for the extended landing gear, flaps without drag"
+    },
+    "propeller": {
+      "pitch": { "constant_speed": { "least_deg": 14.0, "largest_deg": 55.0 } },
+      "installation_factor": 0.96,
+      "note": "assumption: five-blade constant-speed propeller, standard blade of NACA Report 640, blade angles and installation factor"
+    },
+    "note": "assumption: propeller efficiency, specific fuel consumption and power lapse typical of a flat-rated turboprop (sigma^0.75); cruise altitude assumed"
+  },
+  "materials": {
+    "force_unit": "newton",
+    "items": [
+      {
+        "name": "05 nichttragende Huelle",
+        "e_spanwise_per_cm2": 1.0,
+        "e_chordwise_per_cm2": 1.0,
+        "shear_modulus_per_cm2": 1.0,
+        "density_g_per_cm3": 0.001,
+        "sigma_allowable_per_cm2": 100000.0,
+        "tau_allowable_per_cm2": 100000.0
+      }
+    ]
+  },
+  "laminates": {
+    "ply_materials": [
+      {
+        "name": "cf_fabric_as4_195_4hs",
+        "label": "Carbon fabric 195 g/m2 (values of the plain weave 8552S/AS4 3K)",
+        "source": "library:composites.json#cf_pw_as4_8552s (values and sets), ply thickness 0.178 mm",
+        "form": "fabric",
+        "e1_mpa": 62090.0,
+        "e2_mpa": 62670.0,
+        "g12_mpa": 4960.0,
+        "nu12": 0.046,
+        "density_g_per_cm3": 1.58,
+        "ply_thickness_mm": 0.178,
+        "strength": {
+          "tension_1_mpa": 663.8,
+          "compression_1_mpa": 711.0,
+          "tension_2_mpa": 654.2,
+          "compression_2_mpa": 646.4,
+          "shear_12_mpa": 79.2
+        },
+        "no_growth_strain": { "tension_microstrain": 3000.0, "compression_microstrain": 3000.0 },
+        "conditions": [
+          {
+            "condition": "hot_wet",
+            "temperature_c": 80.0,
+            "moisture": "wet",
+            "source": "NCAMP NCP-RP-2010-011 Rev B (2012), tables 3-1 and 3-3; from RTD, ETD and ETW (250 F) by the interpolation of AGATE-WP3.3-033051-134, 1.5.6 (moisture at full effect, linear in the temperature, ETD value not above RTD); without ETD test (shear, transverse tension, moduli) the moisture part is that of the short-beam strength, 0.37; B-values Xt, Xc and S at 250 F are estimates of the report",
+            "e1_mpa": 62020.0,
+            "e2_mpa": 62160.0,
+            "g12_mpa": 2920.0,
+            "nu12": 0.052,
+            "strength": {
+              "tension_1_mpa": 745.0,
+              "compression_1_mpa": 433.8,
+              "tension_2_mpa": 726.2,
+              "compression_2_mpa": 404.0,
+              "shear_12_mpa": 41.9
+            }
+          },
+          {
+            "condition": "hot_wet_121",
+            "temperature_c": 121.0,
+            "moisture": "wet",
+            "source": "NCAMP NCP-RP-2010-011 Rev B (2012), tables 3-1 and 3-3; ETW 250 F as tested; B-values Xt, Xc and S at 250 F are estimates of the report",
+            "e1_mpa": 61710.0,
+            "e2_mpa": 61740.0,
+            "g12_mpa": 2210.0,
+            "nu12": 0.054,
+            "strength": {
+              "tension_1_mpa": 773.3,
+              "compression_1_mpa": 391.4,
+              "tension_2_mpa": 751.3,
+              "compression_2_mpa": 341.4,
+              "shear_12_mpa": 29.0
+            }
+          }
+        ]
+      },
+      {
+        "name": "pw195",
+        "label": "PW style 195, half thickness: listing = both face sheets",
+        "source": "values and sets of library:cf_pw_as4_8552s; SOURCES.md [SRM]",
+        "form": "fabric",
+        "e1_mpa": 62090.0,
+        "e2_mpa": 62670.0,
+        "g12_mpa": 4960.0,
+        "nu12": 0.046,
+        "density_g_per_cm3": 1.58,
+        "ply_thickness_mm": 0.089,
+        "strength": {
+          "tension_1_mpa": 663.8,
+          "compression_1_mpa": 711.0,
+          "tension_2_mpa": 654.2,
+          "compression_2_mpa": 646.4,
+          "shear_12_mpa": 79.2
+        },
+        "no_growth_strain": { "tension_microstrain": 3000.0, "compression_microstrain": 3000.0 },
+        "conditions": [
+          {
+            "condition": "hot_wet",
+            "temperature_c": 80.0,
+            "moisture": "wet",
+            "source": "NCAMP NCP-RP-2010-011 Rev B (2012), tables 3-1 and 3-3; from RTD, ETD and ETW (250 F) by the interpolation of AGATE-WP3.3-033051-134, 1.5.6 (moisture at full effect, linear in the temperature, ETD value not above RTD); without ETD test (shear, transverse tension, moduli) the moisture part is that of the short-beam strength, 0.37; B-values Xt, Xc and S at 250 F are estimates of the report",
+            "e1_mpa": 62020.0,
+            "e2_mpa": 62160.0,
+            "g12_mpa": 2920.0,
+            "nu12": 0.052,
+            "strength": {
+              "tension_1_mpa": 745.0,
+              "compression_1_mpa": 433.8,
+              "tension_2_mpa": 726.2,
+              "compression_2_mpa": 404.0,
+              "shear_12_mpa": 41.9
+            }
+          },
+          {
+            "condition": "hot_wet_121",
+            "temperature_c": 121.0,
+            "moisture": "wet",
+            "source": "NCAMP NCP-RP-2010-011 Rev B (2012), tables 3-1 and 3-3; ETW 250 F as tested; B-values Xt, Xc and S at 250 F are estimates of the report",
+            "e1_mpa": 61710.0,
+            "e2_mpa": 61740.0,
+            "g12_mpa": 2210.0,
+            "nu12": 0.054,
+            "strength": {
+              "tension_1_mpa": 773.3,
+              "compression_1_mpa": 391.4,
+              "tension_2_mpa": 751.3,
+              "compression_2_mpa": 341.4,
+              "shear_12_mpa": 29.0
+            }
+          }
+        ]
+      },
+      {
+        "name": "hs360",
+        "label": "8HS style 360, half thickness: listing = both face sheets",
+        "source": "values and sets of library:cf_pw_as4_8552s; SOURCES.md [SRM]",
+        "form": "fabric",
+        "e1_mpa": 62090.0,
+        "e2_mpa": 62670.0,
+        "g12_mpa": 4960.0,
+        "nu12": 0.046,
+        "density_g_per_cm3": 1.58,
+        "ply_thickness_mm": 0.1643,
+        "strength": {
+          "tension_1_mpa": 663.8,
+          "compression_1_mpa": 711.0,
+          "tension_2_mpa": 654.2,
+          "compression_2_mpa": 646.4,
+          "shear_12_mpa": 79.2
+        },
+        "no_growth_strain": { "tension_microstrain": 3000.0, "compression_microstrain": 3000.0 },
+        "conditions": [
+          {
+            "condition": "hot_wet",
+            "temperature_c": 80.0,
+            "moisture": "wet",
+            "source": "NCAMP NCP-RP-2010-011 Rev B (2012), tables 3-1 and 3-3; from RTD, ETD and ETW (250 F) by the interpolation of AGATE-WP3.3-033051-134, 1.5.6 (moisture at full effect, linear in the temperature, ETD value not above RTD); without ETD test (shear, transverse tension, moduli) the moisture part is that of the short-beam strength, 0.37; B-values Xt, Xc and S at 250 F are estimates of the report",
+            "e1_mpa": 62020.0,
+            "e2_mpa": 62160.0,
+            "g12_mpa": 2920.0,
+            "nu12": 0.052,
+            "strength": {
+              "tension_1_mpa": 745.0,
+              "compression_1_mpa": 433.8,
+              "tension_2_mpa": 726.2,
+              "compression_2_mpa": 404.0,
+              "shear_12_mpa": 41.9
+            }
+          },
+          {
+            "condition": "hot_wet_121",
+            "temperature_c": 121.0,
+            "moisture": "wet",
+            "source": "NCAMP NCP-RP-2010-011 Rev B (2012), tables 3-1 and 3-3; ETW 250 F as tested; B-values Xt, Xc and S at 250 F are estimates of the report",
+            "e1_mpa": 61710.0,
+            "e2_mpa": 61740.0,
+            "g12_mpa": 2210.0,
+            "nu12": 0.054,
+            "strength": {
+              "tension_1_mpa": 773.3,
+              "compression_1_mpa": 391.4,
+              "tension_2_mpa": 751.3,
+              "compression_2_mpa": 341.4,
+              "shear_12_mpa": 29.0
+            }
+          }
+        ]
+      },
+      {
+        "name": "tape280",
+        "label": "UD tape 280, half thickness: listing = both face sheets",
+        "source": "values and sets of library:cf_ud_as4_8552; SOURCES.md [SRM], [JAMS]",
+        "form": "unidirectional",
+        "e1_mpa": 120620.0,
+        "e2_mpa": 9550.0,
+        "g12_mpa": 4830.0,
+        "nu12": 0.302,
+        "density_g_per_cm3": 1.58,
+        "ply_thickness_mm": 0.1358,
+        "strength": {
+          "tension_1_mpa": 1679.8,
+          "compression_1_mpa": 1236.3,
+          "tension_2_mpa": 51.8,
+          "compression_2_mpa": 236.6,
+          "shear_12_mpa": 80.4
+        },
+        "no_growth_strain": { "tension_microstrain": 3000.0, "compression_microstrain": 3000.0 },
+        "conditions": [
+          {
+            "condition": "hot_wet",
+            "temperature_c": 80.0,
+            "moisture": "wet",
+            "source": "NCAMP NCP-RP-2010-008 Rev D (2011), Hexcel 8552/AS4 tape, tables 3-1 and 3-3; from RTD, ETD and ETW (250 F) by the interpolation of AGATE-WP3.3-033051-134, 1.5.6 (moisture at full effect, linear in the temperature, ETD value not above RTD); without ETD test (shear, transverse tension, moduli) the moisture part is that of the short-beam strength, 0.32; B-value S is an estimate of the report",
+            "e1_mpa": 121820.0,
+            "e2_mpa": 7510.0,
+            "g12_mpa": 3040.0,
+            "nu12": 0.348,
+            "strength": {
+              "tension_1_mpa": 1718.8,
+              "compression_1_mpa": 875.2,
+              "tension_2_mpa": 29.4,
+              "compression_2_mpa": 150.6,
+              "shear_12_mpa": 45.9
+            }
+          },
+          {
+            "condition": "hot_wet_121",
+            "temperature_c": 121.0,
+            "moisture": "wet",
+            "source": "NCAMP NCP-RP-2010-008 Rev D (2011), Hexcel 8552/AS4 tape, tables 3-1 and 3-3; ETW 250 F as tested; B-value S is an estimate of the report",
+            "e1_mpa": 122110.0,
+            "e2_mpa": 6720.0,
+            "g12_mpa": 2340.0,
+            "nu12": 0.366,
+            "strength": {
+              "tension_1_mpa": 1733.9,
+              "compression_1_mpa": 875.2,
+              "tension_2_mpa": 20.8,
+              "compression_2_mpa": 117.4,
+              "shear_12_mpa": 32.6
+            }
+          }
+        ]
+      }
+    ],
+    "core_materials": [
+      {
+        "name": "nomex_hrh10_1_8_3_0",
+        "label": "Aramid paper honeycomb HexWeb HRH-10-1/8-3.0, 48 kg/m3, ribbon (L) along the laminate x axis",
+        "source": "library:composites.json#nomex_hrh10_1_8_3_0",
+        "kind": "honeycomb",
+        "density_kg_per_m3": 48.0,
+        "shear_modulus_xz_mpa": 41.4,
+        "shear_modulus_yz_mpa": 24.1,
+        "e_in_plane_mpa": 0.0,
+        "g_in_plane_mpa": 0.0,
+        "shear_strength_xz_mpa": 1.07,
+        "shear_strength_yz_mpa": 0.59,
+        "shear_strength_thickness_factors": [
+          { "thickness_mm": 12.7, "factor": 1.0 },
+          { "thickness_mm": 25.4, "factor": 0.88 },
+          { "thickness_mm": 38.1, "factor": 0.79 },
+          { "thickness_mm": 50.8, "factor": 0.74 },
+          { "thickness_mm": 63.5, "factor": 0.715 },
+          { "thickness_mm": 76.2, "factor": 0.7 }
+        ],
+        "compressive_strength_mpa": 1.86,
+        "e_through_thickness_mpa": 138.0,
+        "cell_size_mm": 3.2,
+        "conditions": [
+          {
+            "condition": "hot_dry",
+            "temperature_c": 82.2,
+            "moisture": "dry",
+            "source": "values of the material times the ratios 180 F / 70 F dry read from the charts of the NIAR core qualification (JAMS 2025, slides 20, 22-28): G L 0.87, G W 0.91, shear strength L 0.88, W 0.90, compressive strength 0.90, compressive modulus 0.86",
+            "shear_modulus_xz_mpa": 36.0,
+            "shear_modulus_yz_mpa": 21.9,
+            "e_in_plane_mpa": 0.0,
+            "g_in_plane_mpa": 0.0,
+            "shear_strength_xz_mpa": 0.94,
+            "shear_strength_yz_mpa": 0.53,
+            "compressive_strength_mpa": 1.68,
+            "e_through_thickness_mpa": 119.0
+          },
+          {
+            "condition": "hot_wet",
+            "temperature_c": 82.2,
+            "moisture": "wet",
+            "source": "ASSUMPTION for shear: hot_dry times the measured wet/dry ratio of the stabilized compression at 180 F (NIAR core qualification, JAMS 2025, slide 20: modulus 0.82, strength 0.77); compression and its modulus as measured there. No wet shear test is published",
+            "shear_modulus_xz_mpa": 29.5,
+            "shear_modulus_yz_mpa": 18.0,
+            "e_in_plane_mpa": 0.0,
+            "g_in_plane_mpa": 0.0,
+            "shear_strength_xz_mpa": 0.72,
+            "shear_strength_yz_mpa": 0.41,
+            "compressive_strength_mpa": 1.29,
+            "e_through_thickness_mpa": 98.0
+          }
+        ]
+      },
+      {
+        "name": "nomex_hrh10_1_8_6_0",
+        "label": "HRH-10-1/8-6.0",
+        "source": "thickness factors: Hexcel, HexWeb Honeycomb Attributes and Properties, p. 15, nonmetallic, read from the chart, not above 1; values: Hexcel HexWeb HRH-10 data sheet (2017), minimum plate shear strengths L 330 psi, W 170 psi; sets: ratios of the 3.0 core",
+        "kind": "honeycomb",
+        "density_kg_per_m3": 96.0,
+        "shear_modulus_xz_mpa": 89.6,
+        "shear_modulus_yz_mpa": 44.8,
+        "e_in_plane_mpa": 0.0,
+        "g_in_plane_mpa": 0.0,
+        "shear_strength_xz_mpa": 2.28,
+        "shear_strength_yz_mpa": 1.17,
+        "shear_strength_thickness_factors": [
+          { "thickness_mm": 12.7, "factor": 1.0 },
+          { "thickness_mm": 25.4, "factor": 0.88 },
+          { "thickness_mm": 38.1, "factor": 0.79 },
+          { "thickness_mm": 50.8, "factor": 0.74 },
+          { "thickness_mm": 63.5, "factor": 0.715 },
+          { "thickness_mm": 76.2, "factor": 0.7 }
+        ],
+        "compressive_strength_mpa": 6.38,
+        "e_through_thickness_mpa": 414.0,
+        "cell_size_mm": 3.2,
+        "conditions": [
+          {
+            "condition": "hot_dry",
+            "temperature_c": 82.2,
+            "moisture": "dry",
+            "source": "values of the material times the ratios 180 F / 70 F dry read from the charts of the NIAR core qualification (JAMS 2025, slides 20, 22-28): G L 0.87, G W 0.91, shear strength L 0.88, W 0.90, compressive strength 0.90, compressive modulus 0.86",
+            "shear_modulus_xz_mpa": 77.91,
+            "shear_modulus_yz_mpa": 40.71,
+            "e_in_plane_mpa": 0.0,
+            "g_in_plane_mpa": 0.0,
+            "shear_strength_xz_mpa": 2.01,
+            "shear_strength_yz_mpa": 1.05,
+            "compressive_strength_mpa": 5.76,
+            "e_through_thickness_mpa": 357.0
+          },
+          {
+            "condition": "hot_wet",
+            "temperature_c": 82.2,
+            "moisture": "wet",
+            "source": "ASSUMPTION for shear: hot_dry times the measured wet/dry ratio of the stabilized compression at 180 F (NIAR core qualification, JAMS 2025, slide 20: modulus 0.82, strength 0.77); compression and its modulus as measured there. No wet shear test is published",
+            "shear_modulus_xz_mpa": 63.85,
+            "shear_modulus_yz_mpa": 33.46,
+            "e_in_plane_mpa": 0.0,
+            "g_in_plane_mpa": 0.0,
+            "shear_strength_xz_mpa": 1.54,
+            "shear_strength_yz_mpa": 0.81,
+            "compressive_strength_mpa": 4.42,
+            "e_through_thickness_mpa": 294.0
+          }
+        ]
+      }
+    ],
+    "stacks": [
+      {
+        "name": "canard_web",
+        "label": "Vorflügelsteg (±45 über LIVT 2)",
+        "layers": [
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 45.0, "thickness_distribution": 2 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 9.5 },
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 45.0, "thickness_distribution": 2 }
+        ]
+      },
+      {
+        "name": "control_skin",
+        "label": "Ruderhaut",
+        "layers": [
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 45.0, "count": 1 },
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 0.0, "count": 2 },
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 45.0, "count": 1 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 6.4 },
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 45.0, "count": 1 },
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 0.0, "count": 2 },
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 45.0, "count": 1 }
+        ]
+      },
+      {
+        "name": "control_web",
+        "label": "Ruderholm",
+        "layers": [
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 45.0, "count": 2 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 6.4 },
+          { "ply": "cf_fabric_as4_195_4hs", "angle_deg": 45.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "w_us_center_fwd",
+        "label": "OS Mittelteil vorn",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 3 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 3 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 2 },
+          { "core": "nomex_hrh10_1_8_6_0", "thickness_mm": 25.4 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 2 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 3 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 3 }
+        ]
+      },
+      {
+        "name": "w_us_inner",
+        "label": "OS innen",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 3 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 2 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 25.4 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 2 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 3 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "w_us_fwd_72",
+        "label": "OS vordere Zelle BL 72-139",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 4 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 4 },
+          { "core": "nomex_hrh10_1_8_6_0", "thickness_mm": 25.4 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 4 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 4 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "w_us_fwd_139",
+        "label": "OS vordere Zelle BL 139-206",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 4 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 4 },
+          { "core": "nomex_hrh10_1_8_6_0", "thickness_mm": 19.05 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 4 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 4 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "w_us_206",
+        "label": "OS BL 206-258",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 2 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 3 },
+          { "core": "nomex_hrh10_1_8_6_0", "thickness_mm": 12.7 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 3 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 2 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "w_us_258",
+        "label": "OS BL 258-316",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 3 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 2 },
+          { "core": "nomex_hrh10_1_8_6_0", "thickness_mm": 12.7 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 2 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 3 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "w_us_aft_72",
+        "label": "OS hintere Zelle BL 72-139, Nase innen",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 2 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 3 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 25.4 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 3 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 2 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "w_us_aft_139",
+        "label": "OS hintere Zelle BL 139-206, Nase aussen",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 2 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 3 },
+          { "core": "nomex_hrh10_1_8_6_0", "thickness_mm": 19.05 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 3 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 2 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "w_ls_center",
+        "label": "US BL 0-72",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 3 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 4 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 19.05 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 4 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 3 }
+        ]
+      },
+      {
+        "name": "w_ls_72",
+        "label": "US BL 72-139",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 4 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 1 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 19.05 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 1 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 4 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "w_ls_139",
+        "label": "US BL 139-316",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 4 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 1 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 12.7 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 1 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 4 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "w_ls_strip_72",
+        "label": "US Streifen vor Hinterholm BL 72-139",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 4 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 1 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 19.05 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 1 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 4 }
+        ]
+      },
+      {
+        "name": "w_ls_strip_139",
+        "label": "US Streifen vor Hinterholm BL 139-206",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 4 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 1 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 12.7 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 1 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 4 }
+        ]
+      },
+      {
+        "name": "w_ls_nose",
+        "label": "US Nase BL 104-178",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 4 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 1 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 19.05 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 1 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 4 }
+        ]
+      },
+      {
+        "name": "w_web_fwd",
+        "label": "Vorder- und Mittelholm (Mittelholm: Annahme)",
+        "layers": [
+          { "ply": "pw195", "angle_deg": 45.0, "count": 3 },
+          { "ply": "pw195", "angle_deg": 0.0, "count": 4 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 11.68 },
+          { "ply": "pw195", "angle_deg": 0.0, "count": 4 },
+          { "ply": "pw195", "angle_deg": 45.0, "count": 3 }
+        ]
+      },
+      {
+        "name": "w_web_aft_in",
+        "label": "Hinterholm innen (BL 72-206: Annahme)",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 3 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 2 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 11.94 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 2 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 3 }
+        ]
+      },
+      {
+        "name": "w_web_aft_out",
+        "label": "Hinterholm aussen",
+        "layers": [
+          { "ply": "pw195", "angle_deg": 45.0, "count": 2 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 },
+          { "ply": "pw195", "angle_deg": 0.0, "count": 1 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 11.68 },
+          { "ply": "pw195", "angle_deg": 0.0, "count": 1 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 },
+          { "ply": "pw195", "angle_deg": 45.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "w_le",
+        "label": "Nase, Annahme: wie US Nase",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 4 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 1 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 19.05 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 1 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 4 }
+        ]
+      },
+      {
+        "name": "canard_skin",
+        "label": "Vorflügel",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 4 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 2 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 8.38 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 2 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 4 }
+        ]
+      },
+      {
+        "name": "fus_cabin",
+        "label": "Rumpfschale FS 96-322",
+        "layers": [
+          { "ply": "pw195", "angle_deg": 0.0, "count": 4 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 19.05 },
+          { "ply": "pw195", "angle_deg": 0.0, "count": 4 }
+        ]
+      },
+      {
+        "name": "fus_mid",
+        "label": "Rumpfschale oben FS 326-424",
+        "layers": [
+          { "ply": "tape280", "angle_deg": 0.0, "count": 2 },
+          { "ply": "tape280", "angle_deg": 90.0, "count": 2 },
+          { "ply": "pw195", "angle_deg": 0.0, "count": 1 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 19.05 },
+          { "ply": "pw195", "angle_deg": 0.0, "count": 1 },
+          { "ply": "tape280", "angle_deg": 90.0, "count": 2 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "fus_low",
+        "label": "Rumpfschale unten FS 326-424",
+        "layers": [
+          { "ply": "pw195", "angle_deg": 45.0, "count": 13 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 3 },
+          { "ply": "tape280", "angle_deg": 90.0, "count": 5 },
+          { "ply": "pw195", "angle_deg": 0.0, "count": 6 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 14.22 },
+          { "ply": "pw195", "angle_deg": 0.0, "count": 6 },
+          { "ply": "tape280", "angle_deg": 90.0, "count": 5 },
+          { "ply": "tape280", "angle_deg": 0.0, "count": 3 },
+          { "ply": "pw195", "angle_deg": 45.0, "count": 13 }
+        ]
+      },
+      {
+        "name": "fus_aft",
+        "label": "Heck FS 426-507",
+        "layers": [
+          { "ply": "pw195", "angle_deg": 45.0, "count": 3 },
+          { "ply": "pw195", "angle_deg": 0.0, "count": 2 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 6.35 },
+          { "ply": "pw195", "angle_deg": 0.0, "count": 2 },
+          { "ply": "pw195", "angle_deg": 45.0, "count": 3 }
+        ]
+      },
+      {
+        "name": "sail_root",
+        "label": "Segel innen",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 3 },
+          { "core": "nomex_hrh10_1_8_6_0", "thickness_mm": 9.52 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 3 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "sail_mid",
+        "label": "Segel Mitte",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 2 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 9.52 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 2 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "sail_outer",
+        "label": "Segel außen",
+        "layers": [
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 1 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 9.52 },
+          { "ply": "hs360", "angle_deg": 0.0, "count": 1 },
+          { "ply": "hs360", "angle_deg": 45.0, "count": 2 }
+        ]
+      },
+      {
+        "name": "w_web_gear",
+        "label": "Fahrwerksholm und gekrümmter Holm",
+        "layers": [
+          { "ply": "pw195", "angle_deg": 45.0, "count": 5 },
+          { "ply": "pw195", "angle_deg": 0.0, "count": 2 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 12.7 },
+          { "ply": "pw195", "angle_deg": 0.0, "count": 2 },
+          { "ply": "pw195", "angle_deg": 45.0, "count": 5 }
+        ]
+      }
+    ]
+  },
+  "environments": [
+    { "name": "RT dry", "condition": "rt_dry" },
+    { "name": "80 C wet", "condition": "hot_wet" }
+  ],
+  "strength": { "safety_factor": 1.5, "margin": "rf" },
+  "airfoils": [
+    {
+      "name": "Starship tip section",
+      "source": "Read from the drawing of the wing tip section, smoothed (SOURCES.md \"Section shape\").",
+      "points": [
+        { "x": 1.0, "y": 0.0 },
+        { "x": 0.99846, "y": -0.00004 },
+        { "x": 0.99384, "y": -0.00013 },
+        { "x": 0.98618, "y": -0.00022 },
+        { "x": 0.97553, "y": -0.00019 },
+        { "x": 0.96194, "y": 0.00007 },
+        { "x": 0.9455, "y": 0.00068 },
+        { "x": 0.92632, "y": 0.00179 },
+        { "x": 0.90451, "y": 0.00349 },
+        { "x": 0.8802, "y": 0.00585 },
+        { "x": 0.85355, "y": 0.00893 },
+        { "x": 0.82472, "y": 0.01272 },
+        { "x": 0.79389, "y": 0.01718 },
+        { "x": 0.76125, "y": 0.02225 },
+        { "x": 0.727, "y": 0.02782 },
+        { "x": 0.69134, "y": 0.03377 },
+        { "x": 0.65451, "y": 0.03995 },
+        { "x": 0.61672, "y": 0.04622 },
+        { "x": 0.57822, "y": 0.05241 },
+        { "x": 0.53923, "y": 0.05836 },
+        { "x": 0.5, "y": 0.06389 },
+        { "x": 0.46077, "y": 0.06882 },
+        { "x": 0.42178, "y": 0.073 },
+        { "x": 0.38328, "y": 0.07626 },
+        { "x": 0.34549, "y": 0.07847 },
+        { "x": 0.30866, "y": 0.07951 },
+        { "x": 0.273, "y": 0.07931 },
+        { "x": 0.23875, "y": 0.07786 },
+        { "x": 0.20611, "y": 0.07517 },
+        { "x": 0.17528, "y": 0.07134 },
+        { "x": 0.14645, "y": 0.06649 },
+        { "x": 0.1198, "y": 0.0608 },
+        { "x": 0.09549, "y": 0.05446 },
+        { "x": 0.07368, "y": 0.04769 },
+        { "x": 0.0545, "y": 0.04068 },
+        { "x": 0.03806, "y": 0.03361 },
+        { "x": 0.02447, "y": 0.02661 },
+        { "x": 0.01382, "y": 0.01974 },
+        { "x": 0.00616, "y": 0.01304 },
+        { "x": 0.00154, "y": 0.00648 },
+        { "x": 0.0, "y": 0.0 },
+        { "x": 0.00154, "y": -0.00644 },
+        { "x": 0.00616, "y": -0.01276 },
+        { "x": 0.01382, "y": -0.01883 },
+        { "x": 0.02447, "y": -0.02457 },
+        { "x": 0.03806, "y": -0.02992 },
+        { "x": 0.0545, "y": -0.03487 },
+        { "x": 0.07368, "y": -0.03945 },
+        { "x": 0.09549, "y": -0.04371 },
+        { "x": 0.1198, "y": -0.0477 },
+        { "x": 0.14645, "y": -0.05151 },
+        { "x": 0.17528, "y": -0.05518 },
+        { "x": 0.20611, "y": -0.05875 },
+        { "x": 0.23875, "y": -0.06222 },
+        { "x": 0.273, "y": -0.06556 },
+        { "x": 0.30866, "y": -0.0687 },
+        { "x": 0.34549, "y": -0.07154 },
+        { "x": 0.38328, "y": -0.07396 },
+        { "x": 0.42178, "y": -0.07585 },
+        { "x": 0.46077, "y": -0.07709 },
+        { "x": 0.5, "y": -0.07759 },
+        { "x": 0.53923, "y": -0.07727 },
+        { "x": 0.57822, "y": -0.07609 },
+        { "x": 0.61672, "y": -0.07405 },
+        { "x": 0.65451, "y": -0.07117 },
+        { "x": 0.69134, "y": -0.06752 },
+        { "x": 0.727, "y": -0.06316 },
+        { "x": 0.76125, "y": -0.05821 },
+        { "x": 0.79389, "y": -0.05277 },
+        { "x": 0.82472, "y": -0.04697 },
+        { "x": 0.85355, "y": -0.04094 },
+        { "x": 0.8802, "y": -0.03483 },
+        { "x": 0.90451, "y": -0.02877 },
+        { "x": 0.92632, "y": -0.02293 },
+        { "x": 0.9455, "y": -0.01746 },
+        { "x": 0.96194, "y": -0.0125 },
+        { "x": 0.97553, "y": -0.0082 },
+        { "x": 0.98618, "y": -0.00471 },
+        { "x": 0.99384, "y": -0.00212 },
+        { "x": 0.99846, "y": -0.00054 },
+        { "x": 1.0, "y": 0.0 }
+      ]
+    },
+    {
+      "name": "NACA 23015",
+      "source": "NACA 23015 from the equations of NACA Report 824, closed trailing edge.",
+      "points": [
+        { "x": 1.0, "y": 0.0 },
+        { "x": 0.99574, "y": 0.000869 },
+        { "x": 0.983031, "y": 0.003437 },
+        { "x": 0.962089, "y": 0.007587 },
+        { "x": 0.93327, "y": 0.013141 },
+        { "x": 0.897065, "y": 0.019872 },
+        { "x": 0.85409, "y": 0.027526 },
+        { "x": 0.805077, "y": 0.035834 },
+        { "x": 0.750861, "y": 0.044517 },
+        { "x": 0.692368, "y": 0.05329 },
+        { "x": 0.630595, "y": 0.061858 },
+        { "x": 0.566595, "y": 0.069905 },
+        { "x": 0.501459, "y": 0.077103 },
+        { "x": 0.436297, "y": 0.083109 },
+        { "x": 0.372218, "y": 0.087588 },
+        { "x": 0.310314, "y": 0.090235 },
+        { "x": 0.25164, "y": 0.090804 },
+        { "x": 0.197169, "y": 0.089138 },
+        { "x": 0.146249, "y": 0.084734 },
+        { "x": 0.099989, "y": 0.076337 },
+        { "x": 0.060791, "y": 0.063784 },
+        { "x": 0.030555, "y": 0.048172 },
+        { "x": 0.010338, "y": 0.031289 },
+        { "x": 0.000318, "y": 0.014865 },
+        { "x": 0.0, "y": 0.0 },
+        { "x": 0.008238, "y": -0.012314 },
+        { "x": 0.023736, "y": -0.021805 },
+        { "x": 0.045565, "y": -0.029337 },
+        { "x": 0.073184, "y": -0.035811 },
+        { "x": 0.106658, "y": -0.041922 },
+        { "x": 0.146645, "y": -0.047972 },
+        { "x": 0.19407, "y": -0.053612 },
+        { "x": 0.24836, "y": -0.057678 },
+        { "x": 0.307003, "y": -0.0597 },
+        { "x": 0.368963, "y": -0.059788 },
+        { "x": 0.433177, "y": -0.058142 },
+        { "x": 0.498541, "y": -0.055019 },
+        { "x": 0.563931, "y": -0.050704 },
+        { "x": 0.628224, "y": -0.045489 },
+        { "x": 0.690315, "y": -0.039658 },
+        { "x": 0.749139, "y": -0.033475 },
+        { "x": 0.803685, "y": -0.027194 },
+        { "x": 0.853017, "y": -0.021058 },
+        { "x": 0.896288, "y": -0.015308 },
+        { "x": 0.932755, "y": -0.010182 },
+        { "x": 0.961791, "y": -0.005906 },
+        { "x": 0.982895, "y": -0.002685 },
+        { "x": 0.995705, "y": -0.00068 },
+        { "x": 1.0, "y": 0.0 }
+      ]
+    },
+    {
+      "name": "NACA 0012",
+      "source": "NACA 0012, analytical, closed trailing edge, cosine spacing. Assumption: symmetrical 12 % airfoil (original not published).",
+      "points": [
+        { "x": 1.0, "y": 0.0 },
+        { "x": 0.997261, "y": 0.000397 },
+        { "x": 0.989074, "y": 0.001577 },
+        { "x": 0.975528, "y": 0.003502 },
+        { "x": 0.956773, "y": 0.006112 },
+        { "x": 0.933013, "y": 0.009331 },
+        { "x": 0.904508, "y": 0.01307 },
+        { "x": 0.871572, "y": 0.017232 },
+        { "x": 0.834565, "y": 0.021712 },
+        { "x": 0.793893, "y": 0.026405 },
+        { "x": 0.75, "y": 0.031205 },
+        { "x": 0.703368, "y": 0.036002 },
+        { "x": 0.654508, "y": 0.040686 },
+        { "x": 0.603956, "y": 0.045139 },
+        { "x": 0.552264, "y": 0.049241 },
+        { "x": 0.5, "y": 0.052861 },
+        { "x": 0.447736, "y": 0.055872 },
+        { "x": 0.396044, "y": 0.058144 },
+        { "x": 0.345492, "y": 0.059557 },
+        { "x": 0.296632, "y": 0.060005 },
+        { "x": 0.25, "y": 0.059407 },
+        { "x": 0.206107, "y": 0.057712 },
+        { "x": 0.165435, "y": 0.054901 },
+        { "x": 0.128428, "y": 0.050995 },
+        { "x": 0.095492, "y": 0.046049 },
+        { "x": 0.066987, "y": 0.040145 },
+        { "x": 0.043227, "y": 0.033389 },
+        { "x": 0.024472, "y": 0.025894 },
+        { "x": 0.010926, "y": 0.01777 },
+        { "x": 0.002739, "y": 0.009114 },
+        { "x": 0.0, "y": 0.0 },
+        { "x": 0.002739, "y": -0.009114 },
+        { "x": 0.010926, "y": -0.01777 },
+        { "x": 0.024472, "y": -0.025894 },
+        { "x": 0.043227, "y": -0.033389 },
+        { "x": 0.066987, "y": -0.040145 },
+        { "x": 0.095492, "y": -0.046049 },
+        { "x": 0.128428, "y": -0.050995 },
+        { "x": 0.165435, "y": -0.054901 },
+        { "x": 0.206107, "y": -0.057712 },
+        { "x": 0.25, "y": -0.059407 },
+        { "x": 0.296632, "y": -0.060005 },
+        { "x": 0.345492, "y": -0.059557 },
+        { "x": 0.396044, "y": -0.058144 },
+        { "x": 0.447736, "y": -0.055872 },
+        { "x": 0.5, "y": -0.052861 },
+        { "x": 0.552264, "y": -0.049241 },
+        { "x": 0.603956, "y": -0.045139 },
+        { "x": 0.654508, "y": -0.040686 },
+        { "x": 0.703368, "y": -0.036002 },
+        { "x": 0.75, "y": -0.031205 },
+        { "x": 0.793893, "y": -0.026405 },
+        { "x": 0.834565, "y": -0.021712 },
+        { "x": 0.871572, "y": -0.017232 },
+        { "x": 0.904508, "y": -0.01307 },
+        { "x": 0.933013, "y": -0.009331 },
+        { "x": 0.956773, "y": -0.006112 },
+        { "x": 0.975528, "y": -0.003502 },
+        { "x": 0.989074, "y": -0.001577 },
+        { "x": 0.997261, "y": -0.000397 },
+        { "x": 1.0, "y": 0.0 }
+      ]
+    },
+    {
+      "name": "control_surface",
+      "source": "Elliptic nose over 10 % of the chord, straight taper behind it (estimate)",
+      "points": [
+        { "x": 1.0, "y": 0.0 },
+        { "x": 0.9, "y": 0.013333 },
+        { "x": 0.8, "y": 0.026667 },
+        { "x": 0.7, "y": 0.04 },
+        { "x": 0.6, "y": 0.053333 },
+        { "x": 0.5, "y": 0.066667 },
+        { "x": 0.4, "y": 0.08 },
+        { "x": 0.3, "y": 0.093333 },
+        { "x": 0.2, "y": 0.106667 },
+        { "x": 0.15, "y": 0.113333 },
+        { "x": 0.1, "y": 0.12 },
+        { "x": 0.061732, "y": 0.110866 },
+        { "x": 0.029289, "y": 0.084852 },
+        { "x": 0.007612, "y": 0.045922 },
+        { "x": 0.0, "y": 0.0 },
+        { "x": 0.007612, "y": -0.045922 },
+        { "x": 0.029289, "y": -0.084852 },
+        { "x": 0.061732, "y": -0.110866 },
+        { "x": 0.1, "y": -0.12 },
+        { "x": 0.15, "y": -0.113333 },
+        { "x": 0.2, "y": -0.106667 },
+        { "x": 0.3, "y": -0.093333 },
+        { "x": 0.4, "y": -0.08 },
+        { "x": 0.5, "y": -0.066667 },
+        { "x": 0.6, "y": -0.053333 },
+        { "x": 0.7, "y": -0.04 },
+        { "x": 0.8, "y": -0.026667 },
+        { "x": 0.9, "y": -0.013333 },
+        { "x": 1.0, "y": 0.0 }
+      ]
+    }
+  ],
+  "components": {
+    "wing": {
+      "deck_name": "STARSHIP",
+      "title": "Starship Fl.",
+      "placement": {
+        "root_leading_edge_x_m": 5.773,
+        "root_leading_edge_z_m": -0.4,
+        "incidence_deg": 1.1,
+        "dihedral_deg": 1.0
+      },
+      "planform": {
+        "chord": [
+          { "y_m": 0.0, "chord_m": 5.631 },
+          { "y_m": 0.338, "chord_m": 5.631 },
+          { "y_m": 0.859, "chord_m": 5.549 },
+          { "y_m": 0.965, "chord_m": 5.362 },
+          { "y_m": 1.143, "chord_m": 5.055 },
+          { "y_m": 1.227, "chord_m": 4.904 },
+          { "y_m": 1.397, "chord_m": 4.538 },
+          { "y_m": 1.651, "chord_m": 3.989 },
+          { "y_m": 1.803, "chord_m": 3.675 },
+          { "y_m": 1.877, "chord_m": 3.525 },
+          { "y_m": 1.981, "chord_m": 3.402 },
+          { "y_m": 2.159, "chord_m": 3.204 },
+          { "y_m": 2.413, "chord_m": 2.929 },
+          { "y_m": 2.718, "chord_m": 2.653 },
+          { "y_m": 2.845, "chord_m": 2.545 },
+          { "y_m": 3.048, "chord_m": 2.38 },
+          { "y_m": 3.302, "chord_m": 2.184 },
+          { "y_m": 3.48, "chord_m": 2.061 },
+          { "y_m": 3.531, "chord_m": 2.029 },
+          { "y_m": 3.683, "chord_m": 1.936 },
+          { "y_m": 3.937, "chord_m": 1.784 },
+          { "y_m": 4.191, "chord_m": 1.646 },
+          { "y_m": 4.369, "chord_m": 1.575 },
+          { "y_m": 4.623, "chord_m": 1.507 },
+          { "y_m": 4.826, "chord_m": 1.471 },
+          { "y_m": 5.309, "chord_m": 1.41 },
+          { "y_m": 5.969, "chord_m": 1.316 },
+          { "y_m": 6.655, "chord_m": 1.204 },
+          { "y_m": 7.62, "chord_m": 1.057 },
+          { "y_m": 8.289, "chord_m": 0.942 }
+        ],
+        "tip_ellipse_length_m": 0.0,
+        "leading_edge": [
+          { "y_m": 0.0, "x_m": 0.0 },
+          { "y_m": 0.338, "x_m": 0.0 },
+          { "y_m": 0.859, "x_m": 0.0 },
+          { "y_m": 0.965, "x_m": 0.17 },
+          { "y_m": 1.143, "x_m": 0.45 },
+          { "y_m": 1.227, "x_m": 0.587 },
+          { "y_m": 1.397, "x_m": 0.866 },
+          { "y_m": 1.651, "x_m": 1.285 },
+          { "y_m": 1.803, "x_m": 1.521 },
+          { "y_m": 1.877, "x_m": 1.634 },
+          { "y_m": 1.981, "x_m": 1.793 },
+          { "y_m": 2.159, "x_m": 2.052 },
+          { "y_m": 2.413, "x_m": 2.416 },
+          { "y_m": 2.718, "x_m": 2.794 },
+          { "y_m": 2.845, "x_m": 2.944 },
+          { "y_m": 3.048, "x_m": 3.178 },
+          { "y_m": 3.302, "x_m": 3.459 },
+          { "y_m": 3.48, "x_m": 3.642 },
+          { "y_m": 3.531, "x_m": 3.691 },
+          { "y_m": 3.683, "x_m": 3.835 },
+          { "y_m": 3.937, "x_m": 4.072 },
+          { "y_m": 4.191, "x_m": 4.295 },
+          { "y_m": 4.369, "x_m": 4.425 },
+          { "y_m": 4.623, "x_m": 4.577 },
+          { "y_m": 4.826, "x_m": 4.681 },
+          { "y_m": 5.309, "x_m": 4.912 },
+          { "y_m": 5.969, "x_m": 5.235 },
+          { "y_m": 6.655, "x_m": 5.575 },
+          { "y_m": 7.62, "x_m": 6.045 },
+          { "y_m": 8.289, "x_m": 6.373 }
+        ],
+        "tip_ellipse_leading_edge_offset_m": 0.0,
+        "profile_cm_half": -0.01
+      },
+      "lift_slope_fraction_of_2pi": 0.994,
+      "section_values": {
+        "solver": "RustFoil (0c7203d)",
+        "reynolds_number": 25900000.0,
+        "reliable": true
+      },
+      "neutral_point_chord_fraction": 0.25,
+      "sweep_deg": 24.5,
+      "mass_kg": 900.0,
+      "mass_cg_chord_fraction": 0.656,
+      "output_station_step_m": 0.25,
+      "fuel_tanks": [
+        {
+          "label": "Vorderer Tank",
+          "y_start_m": 0.902,
+          "y_end_m": 2.654,
+          "front_line": "tank_front_spar",
+          "rear_line": "gear_spar",
+          "capacity_kg": 623.0
+        },
+        {
+          "label": "Hinterer Tank",
+          "y_start_m": 0.902,
+          "y_end_m": 1.837,
+          "front_line": "front_spar",
+          "rear_line": "mid_spar",
+          "capacity_kg": 235.5
+        }
+      ],
+      "fuel_density_kg_per_m3": 802.8,
+      "control_surfaces": [
+        {
+          "name": "flap_inner",
+          "label": "Klappe innen",
+          "y_start_m": 1.878,
+          "y_end_m": 3.531,
+          "chord_m": { "inner": 0.72, "outer": 0.71 },
+          "nested": true,
+          "motion": "symmetric",
+          "cm_slope_per_deg": 0.02,
+          "hinges": [
+            { "y_m": 1.878, "support": "track" },
+            { "y_m": 3.531, "support": "track" }
+          ],
+          "actuator": { "y_m": 1.878 },
+          "deflection_limits_deg": { "trailing_edge_down_deg": 14.0, "trailing_edge_up_deg": 0.0 },
+          "mass": { "mass_kg": 7.0, "cg_chord_fraction": 0.35 },
+          "section": { "airfoil": "control_surface", "hinge_spar_pct": 10.0 },
+          "layup_zones": [
+            { "name": "skin", "label": "Ruderhaut", "shell": 1, "stack": "control_skin" },
+            { "name": "hinge_spar", "label": "Scharnierholm", "shell": 2, "stack": "control_web" }
+          ]
+        },
+        {
+          "name": "flap_outer",
+          "label": "Klappe außen",
+          "y_start_m": 3.531,
+          "y_end_m": 5.176,
+          "chord_m": { "inner": 0.71, "outer": 0.7 },
+          "nested": true,
+          "motion": "symmetric",
+          "cm_slope_per_deg": 0.02,
+          "hinges": [
+            { "y_m": 3.531, "support": "track" },
+            { "y_m": 5.176, "support": "track" }
+          ],
+          "actuator": { "y_m": 5.176 },
+          "deflection_limits_deg": { "trailing_edge_down_deg": 14.0, "trailing_edge_up_deg": 0.0 },
+          "mass": { "mass_kg": 7.0, "cg_chord_fraction": 0.35 },
+          "section": { "airfoil": "control_surface", "hinge_spar_pct": 10.0 },
+          "layup_zones": [
+            { "name": "skin", "label": "Ruderhaut", "shell": 1, "stack": "control_skin" },
+            { "name": "hinge_spar", "label": "Scharnierholm", "shell": 2, "stack": "control_web" }
+          ]
+        },
+        {
+          "name": "aileron",
+          "label": "Elevon",
+          "y_start_m": 5.27,
+          "y_end_m": 7.82,
+          "chord_pct": 32.0,
+          "motion": "antisymmetric",
+          "cm_slope_per_deg": 0.0155,
+          "hinges": [
+            { "y_m": 5.49 },
+            { "y_m": 6.566 },
+            { "y_m": 7.64 }
+          ],
+          "actuator": { "y_m": 6.566, "horn_arm_m": 0.08 },
+          "actuator_stiffness_n_m_per_rad": 8000.0,
+          "deflection_limits_deg": { "trailing_edge_down_deg": 19.0, "trailing_edge_up_deg": 37.0 },
+          "mass": { "mass_kg": 9.0, "cg_chord_fraction": 0.35 },
+          "mass_balance": { "mass_kg": 3.0, "y_m": 7.7, "ahead_of_hinge_m": 0.08 },
+          "pilot_control": { "kind": "wheel", "hinge_moment_per_pilot_force_m": 0.3, "dual": true },
+          "section": { "airfoil": "control_surface", "hinge_spar_pct": 10.0 },
+          "layup_zones": [
+            { "name": "skin", "label": "Ruderhaut", "shell": 1, "stack": "control_skin" },
+            { "name": "hinge_spar", "label": "Scharnierholm", "shell": 2, "stack": "control_web" }
+          ]
+        }
+      ],
+      "alpha_distributions": [
+        {
+          "name": "washout",
+          "points": [
+            { "y_m": 0.0, "alpha_deg": 0.0 },
+            { "y_m": 8.289, "alpha_deg": -3.4 }
+          ]
+        },
+        {
+          "name": "flap_14",
+          "control_surface": ["flap_inner", "flap_outer"],
+          "effective_angle_deg": 4.3
+        },
+        { "name": "aileron_full", "control_surface": "aileron", "effective_angle_deg": 8.0 },
+        { "name": "aileron_third", "control_surface": "aileron", "effective_angle_deg": 3.6 }
+      ],
+      "airfoil_stations": [
+        { "y_m": 0.0, "airfoil": "Starship tip section", "thickness_ratio": 0.1263 },
+        { "y_m": 0.25, "airfoil": "Starship tip section", "thickness_ratio": 0.1253 },
+        { "y_m": 0.5, "airfoil": "Starship tip section", "thickness_ratio": 0.1249 },
+        { "y_m": 0.75, "airfoil": "Starship tip section", "thickness_ratio": 0.1248 },
+        { "y_m": 1.0, "airfoil": "Starship tip section", "thickness_ratio": 0.13 },
+        { "y_m": 1.25, "airfoil": "Starship tip section", "thickness_ratio": 0.1317 },
+        { "y_m": 1.5, "airfoil": "Starship tip section", "thickness_ratio": 0.1365 },
+        { "y_m": 1.75, "airfoil": "Starship tip section", "thickness_ratio": 0.1419 },
+        { "y_m": 2.0, "airfoil": "Starship tip section", "thickness_ratio": 0.1464 },
+        { "y_m": 2.25, "airfoil": "Starship tip section", "thickness_ratio": 0.1474 },
+        { "y_m": 2.5, "airfoil": "Starship tip section", "thickness_ratio": 0.1474 },
+        { "y_m": 2.75, "airfoil": "Starship tip section", "thickness_ratio": 0.1442 },
+        { "y_m": 3.0, "airfoil": "Starship tip section", "thickness_ratio": 0.1371 },
+        { "y_m": 3.25, "airfoil": "Starship tip section", "thickness_ratio": 0.1379 },
+        { "y_m": 3.5, "airfoil": "Starship tip section", "thickness_ratio": 0.1401 },
+        { "y_m": 3.75, "airfoil": "Starship tip section", "thickness_ratio": 0.1407 },
+        { "y_m": 4.0, "airfoil": "Starship tip section", "thickness_ratio": 0.1409 },
+        { "y_m": 4.25, "airfoil": "Starship tip section", "thickness_ratio": 0.1436 },
+        { "y_m": 4.5, "airfoil": "Starship tip section", "thickness_ratio": 0.1441 },
+        { "y_m": 4.75, "airfoil": "Starship tip section", "thickness_ratio": 0.145 },
+        { "y_m": 5.0, "airfoil": "Starship tip section", "thickness_ratio": 0.1443 },
+        { "y_m": 5.25, "airfoil": "Starship tip section", "thickness_ratio": 0.1432 },
+        { "y_m": 5.5, "airfoil": "Starship tip section", "thickness_ratio": 0.1438 },
+        { "y_m": 5.75, "airfoil": "Starship tip section", "thickness_ratio": 0.1445 },
+        { "y_m": 6.0, "airfoil": "Starship tip section", "thickness_ratio": 0.143 },
+        { "y_m": 6.25, "airfoil": "Starship tip section", "thickness_ratio": 0.1406 },
+        { "y_m": 6.5, "airfoil": "Starship tip section", "thickness_ratio": 0.1379 },
+        { "y_m": 6.75, "airfoil": "Starship tip section", "thickness_ratio": 0.1372 },
+        { "y_m": 7.0, "airfoil": "Starship tip section", "thickness_ratio": 0.1368 },
+        { "y_m": 7.25, "airfoil": "Starship tip section", "thickness_ratio": 0.1374 },
+        { "y_m": 7.5, "airfoil": "Starship tip section", "thickness_ratio": 0.1388 },
+        { "y_m": 7.75, "airfoil": "Starship tip section", "thickness_ratio": 0.1415 },
+        { "y_m": 8.0, "airfoil": "Starship tip section", "thickness_ratio": 0.1457 },
+        { "y_m": 8.25, "airfoil": "Starship tip section", "thickness_ratio": 0.1502 }
+      ],
+      "box_layout": {
+        "lines": [
+          {
+            "name": "front_spar",
+            "points": [
+              { "y_m": 0.0, "chord_pct": 59.2 },
+              { "y_m": 1.75, "chord_pct": 50.0 },
+              { "y_m": 2.0, "chord_pct": 47.0 },
+              { "y_m": 5.75, "chord_pct": 7.9 },
+              { "y_m": 8.289, "chord_pct": 10.15 }
+            ]
+          },
+          {
+            "name": "mid_spar",
+            "points": [
+              { "y_m": 0.0, "chord_pct": 72.0 },
+              { "y_m": 1.75, "chord_pct": 69.0 },
+              { "y_m": 2.0, "chord_pct": 68.0 },
+              { "y_m": 8.289, "chord_pct": 41.51 }
+            ]
+          },
+          {
+            "name": "rear_spar",
+            "points": [
+              { "y_m": 0.0, "chord_pct": 84.9 },
+              { "y_m": 1.75, "chord_pct": 88.3 },
+              { "y_m": 2.0, "chord_pct": 89.0 },
+              { "y_m": 5.0, "chord_pct": 67.9 },
+              { "y_m": 5.25, "chord_pct": 66.5 },
+              { "y_m": 8.289, "chord_pct": 61.03 }
+            ]
+          },
+          {
+            "name": "gear_spar",
+            "points": [
+              { "y_m": 0.838, "chord_pct": 44.47 },
+              { "y_m": 2.5, "chord_pct": 12.3 },
+              { "y_m": 2.75, "chord_pct": 6.2 },
+              { "y_m": 3.0, "chord_pct": 5.0 },
+              { "y_m": 3.5, "chord_pct": 5.8 },
+              { "y_m": 4.25, "chord_pct": 6.3 }
+            ]
+          },
+          {
+            "name": "rear_cap",
+            "points": [
+              { "y_m": 2.0, "chord_pct": 85.1 },
+              { "y_m": 4.75, "chord_pct": 61.2 },
+              { "y_m": 5.0, "chord_pct": 59.7 }
+            ]
+          },
+          {
+            "name": "tank_front_spar",
+            "points": [
+              { "y_m": 0.902, "chord_pct": 5.0 }
+            ]
+          }
+        ],
+        "ranges": [
+          {
+            "y_start_m": 0.0,
+            "webs": [
+              { "line": "front_spar", "shell": 15 },
+              { "line": "mid_spar", "shell": 15 },
+              { "line": "rear_spar", "shell": 16 }
+            ],
+            "upper": [
+              { "shell": 1, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 3, "to_line": "mid_spar" },
+              { "shell": 2, "to_line": "front_spar", "offset_pct": -1.0 },
+              { "shell": 1 }
+            ],
+            "lower": [
+              { "shell": 1, "to_line": "front_spar", "offset_pct": -1.0 },
+              { "shell": 10, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 1 }
+            ]
+          },
+          {
+            "y_start_m": 0.75,
+            "webs": [
+              { "line": "front_spar", "shell": 15 },
+              { "line": "mid_spar", "shell": 15 },
+              { "line": "rear_spar", "shell": 16 }
+            ],
+            "upper": [
+              { "shell": 1, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 3, "to_line": "front_spar", "offset_pct": -1.0 },
+              { "shell": 1 }
+            ],
+            "lower": [
+              { "shell": 1, "to_line": "front_spar", "offset_pct": -1.0 },
+              { "shell": 10, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 1 }
+            ]
+          },
+          {
+            "y_start_m": 0.838,
+            "webs": [
+              { "line": "front_spar", "shell": 15 },
+              { "line": "mid_spar", "shell": 15 },
+              { "line": "rear_spar", "shell": 16 },
+              { "line": "gear_spar", "shell": 20 }
+            ],
+            "upper": [
+              { "shell": 1, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 3, "to_line": "front_spar" },
+              { "shell": 3, "to_line": "gear_spar", "offset_pct": -1.0 },
+              { "shell": 1 }
+            ],
+            "lower": [
+              { "shell": 1, "to_line": "front_spar", "offset_pct": -1.0 },
+              { "shell": 10, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 1 }
+            ]
+          },
+          {
+            "y_start_m": 2.0,
+            "webs": [
+              { "line": "front_spar", "shell": 15 },
+              { "line": "mid_spar", "shell": 15 },
+              { "line": "rear_spar", "shell": 16 },
+              { "line": "gear_spar", "shell": 20 }
+            ],
+            "upper": [
+              { "shell": 1, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 8, "to_line": "mid_spar" },
+              { "shell": 4, "to_line": "front_spar" },
+              { "shell": 8, "to_line": "gear_spar", "offset_pct": -1.0 },
+              { "shell": 1 }
+            ],
+            "lower": [
+              { "shell": 1, "to_line": "front_spar", "offset_pct": -1.0 },
+              { "shell": 11, "to_line": "rear_cap" },
+              { "shell": 18, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 1 }
+            ]
+          },
+          {
+            "y_start_m": 2.654,
+            "webs": [
+              { "line": "front_spar", "shell": 15 },
+              { "line": "mid_spar", "shell": 15 },
+              { "line": "rear_spar", "shell": 16 },
+              { "line": "gear_spar", "shell": 20 }
+            ],
+            "upper": [
+              { "shell": 1, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 8, "to_line": "mid_spar" },
+              { "shell": 4, "to_line": "front_spar" },
+              { "shell": 8, "to_line": "gear_spar" },
+              { "shell": 14 }
+            ],
+            "lower": [
+              { "shell": 14, "to_line": "gear_spar" },
+              { "shell": 13, "to_line": "front_spar" },
+              { "shell": 11, "to_line": "rear_cap" },
+              { "shell": 18, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 1 }
+            ]
+          },
+          {
+            "y_start_m": 3.75,
+            "webs": [
+              { "line": "front_spar", "shell": 15 },
+              { "line": "mid_spar", "shell": 15 },
+              { "line": "rear_spar", "shell": 16 },
+              { "line": "gear_spar", "shell": 20 }
+            ],
+            "upper": [
+              { "shell": 1, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 9, "to_line": "mid_spar" },
+              { "shell": 5, "to_line": "front_spar" },
+              { "shell": 9, "to_line": "gear_spar" },
+              { "shell": 14 }
+            ],
+            "lower": [
+              { "shell": 14, "to_line": "gear_spar" },
+              { "shell": 13, "to_line": "front_spar" },
+              { "shell": 12, "to_line": "rear_cap" },
+              { "shell": 19, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 1 }
+            ]
+          },
+          {
+            "y_start_m": 4.5,
+            "webs": [
+              { "line": "front_spar", "shell": 15 },
+              { "line": "mid_spar", "shell": 15 },
+              { "line": "rear_spar", "shell": 16 }
+            ],
+            "upper": [
+              { "shell": 1, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 9, "to_line": "mid_spar" },
+              { "shell": 5, "to_line": "front_spar" },
+              { "shell": 14 }
+            ],
+            "lower": [
+              { "shell": 14, "to_line": "front_spar" },
+              { "shell": 12, "to_line": "rear_cap" },
+              { "shell": 19, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 1 }
+            ]
+          },
+          {
+            "y_start_m": 5.25,
+            "webs": [
+              { "line": "front_spar", "shell": 15 },
+              { "line": "mid_spar", "shell": 15 },
+              { "line": "rear_spar", "shell": 17 }
+            ],
+            "upper": [
+              { "shell": 1, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 6, "to_line": "front_spar" },
+              { "shell": 14 }
+            ],
+            "lower": [
+              { "shell": 14, "to_line": "front_spar" },
+              { "shell": 12, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 1 }
+            ]
+          },
+          {
+            "y_start_m": 6.75,
+            "webs": [
+              { "line": "front_spar", "shell": 15 },
+              { "line": "mid_spar", "shell": 15 },
+              { "line": "rear_spar", "shell": 17 }
+            ],
+            "upper": [
+              { "shell": 1, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 7, "to_line": "front_spar" },
+              { "shell": 14 }
+            ],
+            "lower": [
+              { "shell": 14, "to_line": "front_spar" },
+              { "shell": 12, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 1 }
+            ]
+          }
+        ]
+      },
+      "structure": [
+        {
+          "type": "shell",
+          "comment": ["C SCHA 1: non-structural cover aft of the rear spar"],
+          "number": 1,
+          "layers": [
+            { "material": 1, "thickness_mm": 0.5 }
+          ]
+        },
+        {
+          "type": "wing_sections",
+          "stations_m": [0.001],
+          "summary": false,
+          "straight_contour": false,
+          "torsion_detail": true
+        },
+        {
+          "type": "wing_sections",
+          "stations_m": [
+            0.251,
+            0.501,
+            0.751,
+            1.001,
+            1.251,
+            1.501,
+            1.751,
+            2.001,
+            2.251,
+            2.501,
+            2.751,
+            3.001,
+            3.251,
+            3.501,
+            3.751,
+            4.001,
+            4.251,
+            4.501,
+            4.751,
+            5.001,
+            5.251,
+            5.501,
+            5.751,
+            6.001,
+            6.251,
+            6.501,
+            6.751,
+            7.001,
+            7.251,
+            7.501,
+            7.751,
+            8.001,
+            8.251
+          ],
+          "summary": true,
+          "straight_contour": false,
+          "torsion_detail": false
+        },
+        {
+          "type": "deflection",
+          "comment": ["C BIEG blank: deflection curve and twist of all design load cases"],
+          "load_cases": []
+        }
+      ],
+      "layup_zones": [
+        {
+          "name": "us_center_fwd",
+          "label": "OS Mittelteil vorn",
+          "shell": 2,
+          "stack": "w_us_center_fwd",
+          "pse": true
+        },
+        { "name": "us_inner", "label": "OS innen", "shell": 3, "stack": "w_us_inner", "pse": true },
+        {
+          "name": "us_fwd_72",
+          "label": "OS vordere Zelle BL 72-139",
+          "shell": 4,
+          "stack": "w_us_fwd_72",
+          "pse": true
+        },
+        {
+          "name": "us_fwd_139",
+          "label": "OS vordere Zelle BL 139-206",
+          "shell": 5,
+          "stack": "w_us_fwd_139",
+          "pse": true
+        },
+        {
+          "name": "us_206",
+          "label": "OS BL 206-258",
+          "shell": 6,
+          "stack": "w_us_206",
+          "pse": true
+        },
+        {
+          "name": "us_258",
+          "label": "OS BL 258-316",
+          "shell": 7,
+          "stack": "w_us_258",
+          "pse": true
+        },
+        {
+          "name": "us_aft_72",
+          "label": "OS hintere Zelle BL 72-139, Nase innen",
+          "shell": 8,
+          "stack": "w_us_aft_72",
+          "pse": true
+        },
+        {
+          "name": "us_aft_139",
+          "label": "OS hintere Zelle BL 139-206, Nase aussen",
+          "shell": 9,
+          "stack": "w_us_aft_139",
+          "pse": true
+        },
+        {
+          "name": "ls_center",
+          "label": "US BL 0-72",
+          "shell": 10,
+          "stack": "w_ls_center",
+          "pse": true
+        },
+        { "name": "ls_72", "label": "US BL 72-139", "shell": 11, "stack": "w_ls_72", "pse": true },
+        {
+          "name": "ls_139",
+          "label": "US BL 139-316",
+          "shell": 12,
+          "stack": "w_ls_139",
+          "pse": true
+        },
+        {
+          "name": "ls_strip_72",
+          "label": "US Streifen vor Hinterholm BL 72-139",
+          "shell": 18,
+          "stack": "w_ls_strip_72",
+          "pse": true
+        },
+        {
+          "name": "ls_strip_139",
+          "label": "US Streifen vor Hinterholm BL 139-206",
+          "shell": 19,
+          "stack": "w_ls_strip_139",
+          "pse": true
+        },
+        { "name": "ls_nose", "label": "US Nase BL 104-178", "shell": 13, "stack": "w_ls_nose" },
+        {
+          "name": "web_fwd",
+          "label": "Vorder- und Mittelholm (Mittelholm: Annahme)",
+          "shell": 15,
+          "stack": "w_web_fwd",
+          "pse": true
+        },
+        {
+          "name": "web_aft_in",
+          "label": "Hinterholm innen (BL 72-206: Annahme)",
+          "shell": 16,
+          "stack": "w_web_aft_in",
+          "pse": true
+        },
+        {
+          "name": "web_aft_out",
+          "label": "Hinterholm aussen",
+          "shell": 17,
+          "stack": "w_web_aft_out",
+          "pse": true
+        },
+        {
+          "name": "web_gear",
+          "label": "Fahrwerksholm und gekrümmter Holm",
+          "shell": 20,
+          "stack": "w_web_gear",
+          "pse": true
+        },
+        {
+          "name": "le_cover",
+          "label": "Nase außen, Annahme wie US Nase",
+          "shell": 14,
+          "stack": "w_le"
+        }
+      ],
+      "ribs": [
+        { "y_m": 0.831, "label": "Wurzelrippe" },
+        { "y_m": 1.837, "label": "Klappenrippe innen" },
+        { "y_m": 2.654, "label": "Fahrwerksrippe" },
+        { "y_m": 3.531, "label": "Klappenrippe Mitte" },
+        { "y_m": 5.238, "label": "Klappenrippe außen" },
+        { "y_m": 5.49, "label": "Elevonscharnier innen" },
+        { "y_m": 6.566, "label": "Elevonrippe Mitte" },
+        { "y_m": 7.64, "label": "Elevonscharnier außen" },
+        { "y_m": 8.23, "label": "Endrippe" }
+      ],
+      "carry_through": {
+        "floor_stack": "w_ls_center",
+        "main_fitting_directions": ["x", "y", "z"],
+        "rear_fitting_directions": ["x", "z"],
+        "fitting_note": "Assumption (SOURCES.md): forward spar frame x, y, z, aft spar frame x, z; rigid; the centre spar has no fitting. No manufacturer data."
+      }
+    },
+    "horizontal_tail": {
+      "deck_name": "STARSHIP_CAN",
+      "title": "Starship Canard",
+      "role": "canard",
+      "placement": {
+        "root_leading_edge_x_m": 1.793,
+        "root_leading_edge_z_m": -0.1,
+        "incidence_deg": 3.0,
+        "dihedral_deg": 0.0
+      },
+      "planform": {
+        "chord": [
+          { "y_m": 0.0, "chord_m": 1.095 },
+          { "y_m": 3.346, "chord_m": 0.613 }
+        ],
+        "tip_ellipse_length_m": 0.0,
+        "leading_edge": [
+          { "y_m": 0.0, "x_m": 0.0 },
+          { "y_m": 3.346, "x_m": 2.052 }
+        ],
+        "tip_ellipse_leading_edge_offset_m": 0.0,
+        "profile_cm_half": -0.0078
+      },
+      "lift_slope_fraction_of_2pi": 0.997,
+      "section_values": {
+        "solver": "RustFoil (0c7203d)",
+        "reynolds_number": 8000000.0,
+        "reliable": true
+      },
+      "neutral_point_chord_fraction": 0.25,
+      "sweep_deg": 30.0,
+      "mass_kg": 100.0,
+      "mass_cg_chord_fraction": 0.4,
+      "output_station_step_m": 0.1,
+      "control_surfaces": [
+        {
+          "name": "elevator",
+          "label": "Höhenruder",
+          "y_start_m": 1.0,
+          "y_end_m": 3.25,
+          "chord_pct": 30.0,
+          "motion": "symmetric",
+          "cm_slope_per_deg": 0.0157,
+          "hinges": [
+            { "y_m": 1.19 },
+            { "y_m": 2.12 },
+            { "y_m": 3.05 }
+          ],
+          "actuator": { "horn_arm_m": 0.07 },
+          "actuator_stiffness_n_m_per_rad": 8000.0,
+          "deflection_limits_deg": { "trailing_edge_down_deg": 28.0, "trailing_edge_up_deg": 13.0 },
+          "mass": { "mass_kg": 5.0, "cg_chord_fraction": 0.35 },
+          "mass_balance": { "mass_kg": 2.0, "y_m": 3.2, "ahead_of_hinge_m": 0.07 },
+          "pilot_control": {
+            "kind": "wheel",
+            "hinge_moment_per_pilot_force_m": 0.33,
+            "dual": true
+          },
+          "section": { "airfoil": "control_surface", "hinge_spar_pct": 10.0 },
+          "layup_zones": [
+            { "name": "skin", "label": "Ruderhaut", "shell": 1, "stack": "control_skin" },
+            { "name": "hinge_spar", "label": "Scharnierholm", "shell": 2, "stack": "control_web" }
+          ]
+        }
+      ],
+      "airfoil_stations": [
+        { "y_m": 0.0, "airfoil": "NACA 23015" }
+      ],
+      "box_layout": {
+        "lines": [
+          {
+            "name": "main_spar",
+            "points": [
+              { "y_m": 0.0, "chord_pct": 18.0 }
+            ]
+          },
+          {
+            "name": "rear_spar",
+            "points": [
+              { "y_m": 0.0, "chord_pct": 64.0 }
+            ]
+          }
+        ],
+        "ranges": [
+          {
+            "y_start_m": 0.0,
+            "webs": [
+              { "line": "main_spar", "shell": 5 },
+              { "line": "rear_spar", "shell": 5 }
+            ],
+            "upper": [
+              { "shell": 1, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 2, "to_line": "main_spar" },
+              { "shell": 4 }
+            ],
+            "lower": [
+              { "shell": 4, "to_line": "main_spar" },
+              { "shell": 2, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 1 }
+            ]
+          }
+        ]
+      },
+      "structure": [
+        {
+          "type": "linear_distributions",
+          "comment": [
+            "C LIVT 1: thickness of the 0 deg tape per face sheet of the box skin [mm] over y"
+          ],
+          "distributions": [
+            [
+              { "y_m": 0.0, "value": 2.08 },
+              { "y_m": 1.0, "value": 2.08 },
+              { "y_m": 2.0, "value": 1.04 },
+              { "y_m": 3.0, "value": 0.26 },
+              { "y_m": 3.346, "value": 0.13 }
+            ]
+          ]
+        },
+        {
+          "type": "linear_distributions",
+          "comment": [
+            "C LIVT 2: thickness of the +-45 fabric per face sheet of the spar webs [mm] over y"
+          ],
+          "distributions": [
+            [
+              { "y_m": 0.0, "value": 0.712 },
+              { "y_m": 1.0, "value": 0.712 },
+              { "y_m": 2.0, "value": 0.356 },
+              { "y_m": 3.346, "value": 0.356 }
+            ]
+          ]
+        },
+        {
+          "type": "shell",
+          "comment": ["C SCHA 1: non-structural cover aft of the rear spar"],
+          "number": 1,
+          "layers": [
+            { "material": 1, "thickness_mm": 0.5 }
+          ]
+        },
+        {
+          "type": "wing_sections",
+          "stations_m": [
+            0.001,
+            0.101,
+            0.201,
+            0.301,
+            0.401,
+            0.501,
+            0.601,
+            0.701,
+            0.801,
+            0.901,
+            1.001,
+            1.101,
+            1.201,
+            1.301,
+            1.401,
+            1.501,
+            1.601,
+            1.701,
+            1.801,
+            1.901,
+            2.001,
+            2.101,
+            2.201,
+            2.301,
+            2.401,
+            2.501,
+            2.601,
+            2.701,
+            2.801,
+            2.901,
+            3.001,
+            3.101,
+            3.201,
+            3.301
+          ],
+          "summary": true,
+          "straight_contour": false,
+          "torsion_detail": true
+        },
+        {
+          "type": "deflection",
+          "comment": ["C BIEG blank: deflection curve and twist of all design load cases"],
+          "load_cases": []
+        }
+      ],
+      "layup_zones": [
+        {
+          "name": "box_skin",
+          "label": "Kastenhaut",
+          "shell": 2,
+          "stack": "canard_skin",
+          "pse": true
+        },
+        { "name": "nose_skin", "label": "Nasenschale", "shell": 4, "stack": "canard_skin" },
+        {
+          "name": "spar_webs",
+          "label": "Vorder- und Hinterholmsteg",
+          "shell": 5,
+          "stack": "canard_web",
+          "pse": true
+        }
+      ],
+      "ribs": [
+        { "y_m": 0.55, "label": "Wurzelrippe (Drehlager)" },
+        { "y_m": 1.0, "label": "Höhenruder innen" },
+        { "y_m": 1.19, "label": "Höhenruderscharnier innen" },
+        { "y_m": 2.12, "label": "Mittelrippe" },
+        { "y_m": 3.05, "label": "Höhenruderscharnier außen" },
+        { "y_m": 3.3, "label": "Endrippe" }
+      ]
+    },
+    "vertical_tail": {
+      "attachment": {
+        "wing_tips": {
+          "leading_edge_offset_m": 0.033,
+          "cant_deg": -6.16,
+          "toe_in_deg": 0.0,
+          "rudder_motion": "together"
+        }
+      },
+      "root_chord_m": 1.311,
+      "tip_chord_m": 0.66,
+      "height_m": 2.367,
+      "tip_leading_edge_offset_m": 1.207,
+      "control_surfaces": [
+        {
+          "name": "rudder",
+          "label": "Seitenruder",
+          "y_start_m": 0.02,
+          "y_end_m": 2.035,
+          "chord_m": { "inner": 0.333, "outer": 0.19 },
+          "motion": "symmetric",
+          "hinges": [
+            { "y_m": 0.05 },
+            { "y_m": 1.089 },
+            { "y_m": 1.857 }
+          ],
+          "actuator": { "horn_arm_m": 0.08 },
+          "actuator_stiffness_n_m_per_rad": 8000.0,
+          "deflection_limits_deg": { "trailing_edge_down_deg": 34.0, "trailing_edge_up_deg": 34.0 },
+          "mass": { "mass_kg": 8.0, "cg_chord_fraction": 0.35 },
+          "pilot_control": {
+            "kind": "pedals",
+            "hinge_moment_per_pilot_force_m": 0.18,
+            "dual": true
+          },
+          "section": {
+            "airfoil": "control_surface",
+            "thickness_ratio": 0.19,
+            "hinge_spar_pct": 10.0
+          },
+          "layup_zones": [
+            { "name": "skin", "label": "Ruderhaut", "shell": 1, "stack": "control_skin" },
+            { "name": "hinge_spar", "label": "Scharnierholm", "shell": 2, "stack": "control_web" }
+          ]
+        }
+      ],
+      "ribs": [
+        { "y_m": 0.05, "label": "Seitenruderscharnier 1" },
+        { "y_m": 1.089, "label": "Seitenruderscharnier 2" },
+        { "y_m": 1.857, "label": "Seitenruderscharnier 3" }
+      ],
+      "deck_name": "STARSHIP_SLW",
+      "title": "Starship Segel",
+      "lift_slope_fraction_of_2pi": 0.995,
+      "section_values": {
+        "solver": "RustFoil (0c7203d)",
+        "reynolds_number": 9200000.0,
+        "reliable": true
+      },
+      "neutral_point_chord_fraction": 0.25,
+      "mass_kg": 45.0,
+      "output_station_step_m": 0.15,
+      "airfoil_stations": [
+        { "y_m": 0.0, "airfoil": "NACA 0012" }
+      ],
+      "box_layout": {
+        "lines": [
+          {
+            "name": "main_spar",
+            "points": [
+              { "y_m": 0.0, "chord_pct": 7.0 }
+            ]
+          },
+          {
+            "name": "rear_spar",
+            "points": [
+              { "y_m": 0.0, "chord_pct": 68.0 }
+            ]
+          },
+          {
+            "name": "mid_skin",
+            "points": [
+              { "y_m": 0.0, "chord_pct": 43.0 }
+            ]
+          }
+        ],
+        "ranges": [
+          {
+            "y_start_m": 0.0,
+            "webs": [
+              { "line": "main_spar", "shell": 5 },
+              { "line": "rear_spar", "shell": 5 }
+            ],
+            "upper": [
+              { "shell": 1, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 3, "to_line": "mid_skin" },
+              { "shell": 2, "to_line": "main_spar" },
+              { "shell": 6 }
+            ],
+            "lower": [
+              { "shell": 6, "to_line": "main_spar" },
+              { "shell": 2, "to_line": "mid_skin" },
+              { "shell": 3, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 1 }
+            ]
+          },
+          {
+            "y_start_m": 0.45,
+            "webs": [
+              { "line": "main_spar", "shell": 5 },
+              { "line": "rear_spar", "shell": 5 }
+            ],
+            "upper": [
+              { "shell": 1, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 3, "to_line": "main_spar" },
+              { "shell": 6 }
+            ],
+            "lower": [
+              { "shell": 6, "to_line": "main_spar" },
+              { "shell": 3, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 1 }
+            ]
+          },
+          {
+            "y_start_m": 1.05,
+            "webs": [
+              { "line": "main_spar", "shell": 5 },
+              { "line": "rear_spar", "shell": 5 }
+            ],
+            "upper": [
+              { "shell": 1, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 4, "to_line": "main_spar" },
+              { "shell": 6 }
+            ],
+            "lower": [
+              { "shell": 6, "to_line": "main_spar" },
+              { "shell": 4, "to_line": "rear_spar", "offset_pct": 1.0 },
+              { "shell": 1 }
+            ]
+          }
+        ]
+      },
+      "structure": [
+        {
+          "type": "shell",
+          "comment": [
+            "C",
+            "C SCHA 1: rudder region behind the rear web: non-structural",
+            "C (library material 1); the other shells come from the lay-up zones"
+          ],
+          "number": 1,
+          "layers": [
+            { "material": 1, "thickness_mm": 0.5 }
+          ]
+        },
+        {
+          "type": "wing_sections",
+          "stations_m": [0.001, 0.151, 0.301],
+          "summary": false,
+          "straight_contour": false,
+          "torsion_detail": true
+        },
+        {
+          "type": "wing_sections",
+          "stations_m": [
+            0.451,
+            0.601,
+            0.751,
+            0.901,
+            1.051,
+            1.201,
+            1.351,
+            1.501,
+            1.651,
+            1.801,
+            1.951,
+            2.101,
+            2.251
+          ],
+          "summary": true,
+          "straight_contour": false,
+          "torsion_detail": false
+        },
+        { "type": "deflection", "load_cases": [] }
+      ],
+      "layup_zones": [
+        {
+          "name": "skin_root",
+          "label": "Haut innen",
+          "shell": 2,
+          "stack": "sail_root",
+          "pse": true
+        },
+        { "name": "skin_mid", "label": "Haut Mitte", "shell": 3, "stack": "sail_mid", "pse": true },
+        {
+          "name": "skin_outer",
+          "label": "Haut außen",
+          "shell": 4,
+          "stack": "sail_outer",
+          "pse": true
+        },
+        { "name": "nose_skin", "label": "Nase (Annahme)", "shell": 6, "stack": "sail_outer" },
+        {
+          "name": "spar_webs",
+          "label": "Stege (Annahme)",
+          "shell": 5,
+          "stack": "w_web_fwd",
+          "pse": true
+        }
+      ]
+    },
+    "fuselage": {
+      "half_width": [
+        { "x_m": 0.0, "half_width_m": 0.0 },
+        { "x_m": 0.457, "half_width_m": 0.254 },
+        { "x_m": 1.168, "half_width_m": 0.508 },
+        { "x_m": 2.413, "half_width_m": 0.737 },
+        { "x_m": 3.073, "half_width_m": 0.838 },
+        { "x_m": 3.988, "half_width_m": 0.889 },
+        { "x_m": 8.23, "half_width_m": 0.889 },
+        { "x_m": 9.106, "half_width_m": 0.826 },
+        { "x_m": 10.554, "half_width_m": 0.711 },
+        { "x_m": 11.938, "half_width_m": 0.381 },
+        { "x_m": 12.548, "half_width_m": 0.267 },
+        { "x_m": 13.868, "half_width_m": 0.102 }
+      ],
+      "height": [
+        { "x_m": 0.0, "axis_z_m": -0.559, "upper_m": 0.0, "lower_m": 0.0 },
+        { "x_m": 0.457, "axis_z_m": -0.483, "upper_m": 0.254, "lower_m": 0.254 },
+        { "x_m": 1.168, "axis_z_m": -0.406, "upper_m": 0.457, "lower_m": 0.457 },
+        { "x_m": 2.413, "axis_z_m": -0.292, "upper_m": 0.622, "lower_m": 0.622 },
+        { "x_m": 3.073, "axis_z_m": -0.127, "upper_m": 0.8, "lower_m": 0.8 },
+        { "x_m": 3.988, "axis_z_m": 0.0, "upper_m": 0.889, "lower_m": 0.889 },
+        { "x_m": 8.23, "axis_z_m": 0.0, "upper_m": 0.889, "lower_m": 0.889 },
+        { "x_m": 9.106, "axis_z_m": 0.0, "upper_m": 0.838, "lower_m": 0.838 },
+        { "x_m": 10.554, "axis_z_m": 0.0, "upper_m": 0.711, "lower_m": 0.711 },
+        { "x_m": 11.938, "axis_z_m": -0.025, "upper_m": 0.381, "lower_m": 0.381 },
+        { "x_m": 12.548, "axis_z_m": -0.051, "upper_m": 0.279, "lower_m": 0.279 },
+        { "x_m": 13.868, "axis_z_m": -0.102, "upper_m": 0.102, "lower_m": 0.102 }
+      ],
+      "structure": {
+        "section_spacing_m": 0.5,
+        "sections": [
+          { "x_m": 9.106, "torsion_detail": true },
+          { "x_m": 10.554, "torsion_detail": true }
+        ],
+        "ranges": [
+          {
+            "x_start_m": 0.0,
+            "x_end_m": 9.106,
+            "upper_shape_factor": 1.0,
+            "lower_shape_factor": 1.0,
+            "longerons": { "upper_cm": 10.0, "lower_cm": 10.0 },
+            "layup_zones": [
+              {
+                "name": "skin",
+                "label": "Rumpfschale",
+                "shell": 1,
+                "stack": "fus_cabin",
+                "pse": true
+              },
+              {
+                "name": "longeron",
+                "label": "Rumpfgurt",
+                "shell": 2,
+                "stack": "fus_cabin",
+                "pse": true
+              }
+            ]
+          },
+          {
+            "x_start_m": 9.106,
+            "x_end_m": 10.554,
+            "upper_shape_factor": 1.0,
+            "lower_shape_factor": 1.0,
+            "longerons": { "upper_cm": 0.0, "lower_cm": 120.0 },
+            "layup_zones": [
+              {
+                "name": "skin",
+                "label": "Rumpfschale",
+                "shell": 1,
+                "stack": "fus_mid",
+                "pse": true
+              },
+              {
+                "name": "longeron",
+                "label": "Rumpfgurt",
+                "shell": 2,
+                "stack": "fus_low",
+                "pse": true
+              }
+            ]
+          },
+          {
+            "x_start_m": 10.554,
+            "x_end_m": 13.868,
+            "upper_shape_factor": 1.0,
+            "lower_shape_factor": 1.0,
+            "longerons": { "upper_cm": 10.0, "lower_cm": 10.0 },
+            "layup_zones": [
+              {
+                "name": "skin",
+                "label": "Rumpfschale",
+                "shell": 1,
+                "stack": "fus_aft",
+                "pse": true
+              },
+              {
+                "name": "longeron",
+                "label": "Rumpfgurt",
+                "shell": 2,
+                "stack": "fus_aft",
+                "pse": true
+              }
+            ]
+          }
+        ]
+      },
+      "frames": [
+        {
+          "name": "nose_gear",
+          "x_m": 1.93,
+          "purpose": "gear",
+          "carries": ["nose_wheel"],
+          "label": "Bugfahrwerk"
+        },
+        {
+          "name": "canard_front",
+          "x_m": 1.99,
+          "purpose": "tail_attachment",
+          "label": "Vorflügel Vorderholm"
+        },
+        {
+          "name": "pressure_bulkhead",
+          "x_m": 2.413,
+          "purpose": "other",
+          "label": "Vorderer Druckspant"
+        },
+        {
+          "name": "canard_rear",
+          "x_m": 2.494,
+          "purpose": "tail_attachment",
+          "label": "Vorflügel Hinterholm"
+        },
+        {
+          "name": "bulkhead_forward",
+          "x_m": 2.845,
+          "purpose": "other",
+          "label": "Vorderer Kabinenspant"
+        },
+        { "name": "cabin_1", "x_m": 4.064, "purpose": "other", "label": "Kabinenspant 1" },
+        { "name": "cabin_2", "x_m": 4.826, "purpose": "other", "label": "Kabinenspant 2" },
+        { "name": "cabin_3", "x_m": 5.588, "purpose": "other", "label": "Kabinenspant 3" },
+        { "name": "cabin_4", "x_m": 6.35, "purpose": "other", "label": "Kabinenspant 4" },
+        { "name": "cabin_5", "x_m": 7.112, "purpose": "other", "label": "Kabinenspant 5" },
+        { "name": "cabin_6", "x_m": 7.874, "purpose": "other", "label": "Kabinenspant 6" },
+        { "name": "cabin_7", "x_m": 8.509, "purpose": "other", "label": "Kabinenspant 7" },
+        { "name": "main_spar", "x_m": 9.106, "purpose": "spar_attachment", "label": "Vorderholm" },
+        {
+          "name": "center_spar",
+          "x_m": 9.84,
+          "purpose": "other",
+          "label": "Mittelholm (ohne Beschlag)"
+        },
+        { "name": "rear_spar", "x_m": 10.554, "purpose": "spar_attachment", "label": "Hinterholm" },
+        { "name": "aft_1", "x_m": 11.176, "purpose": "other", "label": "Heckspant 1" },
+        { "name": "aft_2", "x_m": 11.811, "purpose": "other", "label": "Heckspant 2" },
+        { "name": "aft_3", "x_m": 12.446, "purpose": "other", "label": "Heckspant 3" }
+      ],
+      "pressurization": {
+        "max_differential_kpa": 57.9,
+        "forward_bulkhead": { "frame": "pressure_bulkhead" },
+        "aft_bulkhead": { "frame": "rear_spar", "dome_radius_m": 0.39 },
+        "source": "8.4 psi, setting of the outflow valves: Specification and Description, Maintenance Manual 21-30-00; bulkheads FS 95 and FS 416: Structural Repair Manual 51-10-00"
+      }
+    }
+  },
+  "load_cases": {
+    "source": "regulation",
+    "wing": [],
+    "horizontal_tail": [],
+    "fuselage": [],
+    "regulation": {
+      "code": "cs23",
+      "category": "normal",
+      "wing": {
+        "base_distributions": ["washout"],
+        "flap_distribution": "flap_14",
+        "aileron_va_distribution": "aileron_full",
+        "aileron_vd_distribution": "aileron_third"
+      },
+      "elevator_full_effective_deg": 11.1,
+      "max_operating_altitude_m": 12497.0,
+      "pitch_gyration_ratio": 0.38,
+      "yaw_gyration_ratio": 0.39,
+      "engine": {
+        "mass": "engine_group",
+        "power_kw": 894.84,
+        "propeller_rpm": 1700.0,
+        "cylinders": 0,
+        "axis_toe_deg": 1.0,
+        "propeller": {
+          "diameter_m": 2.642,
+          "mass": "propeller",
+          "windmilling_drag_thrust_ratio": 0.25,
+          "blades": 5,
+          "disc_x_m": 13.081,
+          "axis_z_m": 0.15
+        }
+      },
+      "nose_gear": { "wheel": "nose_wheel", "main_gear": "main_gear" }
+    }
+  }
+}
