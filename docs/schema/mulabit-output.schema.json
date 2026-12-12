@@ -1,0 +1,3465 @@
+{
+  "$defs": {
+    "Axis": {
+      "description": "Coordinate axis of a station position.",
+      "oneOf": [
+        {
+          "const": "span",
+          "description": "Spanwise coordinate y of a wing/tail station [m]",
+          "type": "string"
+        },
+        {
+          "const": "fuselage",
+          "description": "Fuselage station x of a RULA/RUMP station [m]",
+          "type": "string"
+        }
+      ]
+    },
+    "CellOut": {
+      "description": "Bredt cell.",
+      "properties": {
+        "area_cm2": {
+          "description": "Enclosed area [cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "cell": {
+          "description": "Cell number (1-based).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "closing_flow_n_per_cm": {
+          "description": "Closing shear flow of the shear force [N/cm].",
+          "format": "double",
+          "type": "number"
+        },
+        "torsion_flow_n_per_cm": {
+          "description": "Torsion shear flow under the torsion envelope [N/cm].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "area_cm2",
+        "cell",
+        "closing_flow_n_per_cm",
+        "torsion_flow_n_per_cm"
+      ],
+      "type": "object"
+    },
+    "ContourPoint": {
+      "description": "Contour point of a fuselage section.",
+      "properties": {
+        "normal_angle_deg": {
+          "description": "Normal angle [deg].",
+          "format": "double",
+          "type": "number"
+        },
+        "x_pct": {
+          "description": "x [% of 2a].",
+          "format": "double",
+          "type": "number"
+        },
+        "y_pct": {
+          "description": "y [% of 2a].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "normal_angle_deg",
+        "x_pct",
+        "y_pct"
+      ],
+      "type": "object"
+    },
+    "CutLoadsOut": {
+      "description": "Cut loads at one station (LIMIT loads).",
+      "properties": {
+        "bending_moment_n_m": {
+          "description": "Bending moment MB [N m].",
+          "format": "double",
+          "type": "number"
+        },
+        "position_m": {
+          "description": "Station coordinate [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "shear_force_n": {
+          "description": "Shear force Q [N].",
+          "format": "double",
+          "type": "number"
+        },
+        "torsion_moment_n_m": {
+          "description": "Torsion moment MD [N m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bending_moment_n_m",
+        "position_m",
+        "shear_force_n",
+        "torsion_moment_n_m"
+      ],
+      "type": "object"
+    },
+    "CutoutWallsOut": {
+      "description": "Side walls of an open section in a cutout bay.",
+      "properties": {
+        "arm_m": {
+          "description": "Lever arm of the section from the bay middle and bay length [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "bending_stiffness_n_m2": {
+          "description": "Per wall [left, right]: bending stiffness in the wall plane EI [N m^2], shear stiffness G A [N], centroid height [cm].",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "centroid_y_cm": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "length_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "shear_stiffness_n": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "torsional_stiffness_n_m2": {
+          "description": "Equivalent torsional stiffness of the bay [N m^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "width_m": {
+          "description": "Section width b (wall to wall) [m]; couple force F = T/b.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "arm_m",
+        "bending_stiffness_n_m2",
+        "centroid_y_cm",
+        "length_m",
+        "shear_stiffness_n",
+        "torsional_stiffness_n_m2",
+        "width_m"
+      ],
+      "type": "object"
+    },
+    "DeflectionCaseOut": {
+      "description": "Deflection of one load case.",
+      "properties": {
+        "load_case": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stations": {
+          "items": {
+            "$ref": "#/$defs/DeflectionStation"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "load_case",
+        "stations"
+      ],
+      "type": "object"
+    },
+    "DeflectionDesignEntry": {
+      "description": "Design load case of a BIEG card.",
+      "properties": {
+        "load_case": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "utilization": {
+          "description": "Utilization J.",
+          "format": "double",
+          "type": "number"
+        },
+        "y_m": {
+          "description": "Span station of the largest J [m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "load_case",
+        "utilization",
+        "y_m"
+      ],
+      "type": "object"
+    },
+    "DeflectionOut": {
+      "description": "Result of a BIEG card (LIMIT loads).",
+      "properties": {
+        "card_line": {
+          "description": "1-based deck line of the BIEG card.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "design_load_cases": {
+          "description": "Design load cases (largest J over the stations, with its station).",
+          "items": {
+            "$ref": "#/$defs/DeflectionDesignEntry"
+          },
+          "type": "array"
+        },
+        "load_cases": {
+          "description": "Deflection per load case.",
+          "items": {
+            "$ref": "#/$defs/DeflectionCaseOut"
+          },
+          "type": "array"
+        },
+        "missing_station": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MissingStation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Station without a computed cross-section that prevents the calculation; null if none."
+        }
+      },
+      "required": [
+        "card_line",
+        "design_load_cases",
+        "load_cases",
+        "missing_station"
+      ],
+      "type": "object"
+    },
+    "DeflectionStation": {
+      "description": "Deflection at one station.",
+      "properties": {
+        "bending_moment_n_m": {
+          "description": "Bending moment MB [N m].",
+          "format": "double",
+          "type": "number"
+        },
+        "deflection_cm": {
+          "description": "Deflection w [cm].",
+          "format": "double",
+          "type": "number"
+        },
+        "slope": {
+          "description": "Slope w'.",
+          "format": "double",
+          "type": "number"
+        },
+        "torsion_moment_n_m": {
+          "description": "Torsion moment MD [N m].",
+          "format": "double",
+          "type": "number"
+        },
+        "twist_deg": {
+          "description": "Twist [deg].",
+          "format": "double",
+          "type": "number"
+        },
+        "y_m": {
+          "description": "Span station y [m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bending_moment_n_m",
+        "deflection_cm",
+        "slope",
+        "torsion_moment_n_m",
+        "twist_deg",
+        "y_m"
+      ],
+      "type": "object"
+    },
+    "DesignLoadCaseOut": {
+      "description": "Utilization of one design load case at a section (LIMIT load).",
+      "properties": {
+        "load_case": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "utilization": {
+          "description": "Utilization J = sqrt(JN^2 + JT^2).",
+          "format": "double",
+          "type": "number"
+        },
+        "utilization_normal": {
+          "description": "Normal part JN = sigma / sigma_allow.",
+          "format": "double",
+          "type": "number"
+        },
+        "utilization_shear": {
+          "description": "Shear part JT = tau / tau_allow.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "load_case",
+        "utilization",
+        "utilization_normal",
+        "utilization_shear"
+      ],
+      "type": "object"
+    },
+    "DiagnosticKind": {
+      "description": "Kind of a diagnostic.",
+      "oneOf": [
+        {
+          "const": "comment_as_continuation",
+          "description": "a `C` line was read as a continuation line",
+          "type": "string"
+        },
+        {
+          "const": "invalid_character",
+          "description": "character outside the number alphabet (`DLFF ERROR IN LINE`)",
+          "type": "string"
+        },
+        {
+          "const": "wrong_line",
+          "description": "unknown card name (`WRONG LINE`)",
+          "type": "string"
+        },
+        {
+          "const": "card_rejected",
+          "description": "card rejected by its handler",
+          "type": "string"
+        },
+        {
+          "const": "not_implemented",
+          "description": "card read but not implemented",
+          "type": "string"
+        },
+        {
+          "const": "message",
+          "description": "other message of a card handler",
+          "type": "string"
+        },
+        {
+          "const": "ignored_numbers",
+          "description": "numbers behind a double blank that ended a data set were ignored",
+          "type": "string"
+        }
+      ]
+    },
+    "DiagnosticOut": {
+      "description": "Message of the card reader or a card handler.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/DiagnosticKind"
+        },
+        "line": {
+          "description": "1-based line of the deck; null without a line reference.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "message": {
+          "description": "Message text (German, as shown to the user).",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/SeverityOut"
+        }
+      },
+      "required": [
+        "kind",
+        "line",
+        "message",
+        "severity"
+      ],
+      "type": "object"
+    },
+    "DistributionOut": {
+      "description": "Lift distribution of one angle-of-attack distribution at the 31 Multhopp stations theta_n = n pi/32 (n = 1..15 right wing, 16 root, 17..31 left wing).",
+      "properties": {
+        "lift_coefficient": {
+          "description": "Lift coefficient CA of the distribution.",
+          "format": "double",
+          "type": "number"
+        },
+        "number": {
+          "description": "Distribution number as in the listing (`VERTEILUNG k`).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stations": {
+          "items": {
+            "$ref": "#/$defs/DistributionStation"
+          },
+          "type": "array"
+        },
+        "symmetry": {
+          "$ref": "#/$defs/Symmetry"
+        }
+      },
+      "required": [
+        "lift_coefficient",
+        "number",
+        "stations",
+        "symmetry"
+      ],
+      "type": "object"
+    },
+    "DistributionStation": {
+      "description": "Values of a distribution at one Multhopp station.",
+      "properties": {
+        "alpha_deg": {
+          "description": "Geometric angle of attack (listing ALFAN) [deg].",
+          "format": "double",
+          "type": "number"
+        },
+        "chord_m": {
+          "description": "Chord c(y) [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "gamma": {
+          "description": "Dimensionless circulation gamma = Gamma / (b V).",
+          "format": "double",
+          "type": "number"
+        },
+        "induced_alpha_deg": {
+          "description": "Induced angle of attack (listing ALFAIN) [deg].",
+          "format": "double",
+          "type": "number"
+        },
+        "local_lift_coefficient": {
+          "description": "Local lift coefficient 2 b gamma / c.",
+          "format": "double",
+          "type": "number"
+        },
+        "multhopp_index": {
+          "description": "Multhopp station index n (1..31).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "y_m": {
+          "description": "Span station y = b/2 cos(n pi/32) [m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "alpha_deg",
+        "chord_m",
+        "gamma",
+        "induced_alpha_deg",
+        "local_lift_coefficient",
+        "multhopp_index",
+        "y_m"
+      ],
+      "type": "object"
+    },
+    "EnvelopeRules": {
+      "description": "Rules of the envelope.",
+      "oneOf": [
+        {
+          "const": "lfs",
+          "description": "LFS 1966",
+          "type": "string"
+        },
+        {
+          "const": "lfsm",
+          "description": "LFSM 1973",
+          "type": "string"
+        }
+      ]
+    },
+    "EnvelopeSpeed": {
+      "description": "A speed of the envelope.",
+      "properties": {
+        "name": {
+          "description": "Name of the speed under the regulation (e.g. \"V_D\"); null if the index is unused by the regulation.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "speed_kmh": {
+          "description": "Speed [km/h].",
+          "format": "double",
+          "type": "number"
+        },
+        "v_index": {
+          "description": "LAKO V index j (1..8).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "speed_kmh",
+        "v_index"
+      ],
+      "type": "object"
+    },
+    "EnvelopeStation": {
+      "description": "Envelope of the cut loads at one station (LIMIT loads).",
+      "properties": {
+        "bending_moment_load_case": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "bending_moment_n_m": {
+          "description": "Bending moment MB [N m] and its load case.",
+          "format": "double",
+          "type": "number"
+        },
+        "position_m": {
+          "description": "Station coordinate along `axis` [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "shear_force_load_case": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "shear_force_n": {
+          "description": "Shear force Q [N] and its load case.",
+          "format": "double",
+          "type": "number"
+        },
+        "station": {
+          "description": "Station index k (1-based).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "torsion_moment_load_case": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "torsion_moment_n_m": {
+          "description": "Torsion moment MD [N m] and its load case.",
+          "format": "double",
+          "type": "number"
+        },
+        "x_factor": {
+          "description": "x factor F = cos(sweep of the reference axis).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bending_moment_load_case",
+        "bending_moment_n_m",
+        "position_m",
+        "shear_force_load_case",
+        "shear_force_n",
+        "station",
+        "torsion_moment_load_case",
+        "torsion_moment_n_m",
+        "x_factor"
+      ],
+      "type": "object"
+    },
+    "FuselageOut": {
+      "description": "Fuselage part (RULA/RUMP).",
+      "properties": {
+        "load_cases": {
+          "description": "RULA cards: each line gives a vertical and a horizontal load case (LIMIT loads).",
+          "items": {
+            "$ref": "#/$defs/RulaOut"
+          },
+          "type": "array"
+        },
+        "section_loads": {
+          "$ref": "#/$defs/SectionLoadsOut",
+          "description": "Fuselage cut loads at the end of the run (axis = fuselage x)."
+        },
+        "stations": {
+          "description": "RUMP cards.",
+          "items": {
+            "$ref": "#/$defs/RumpOut"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "load_cases",
+        "section_loads",
+        "stations"
+      ],
+      "type": "object"
+    },
+    "FuselagePointLoadOut": {
+      "description": "A RUPL point load of a RULA card (LIMIT, N).",
+      "properties": {
+        "card_line": {
+          "description": "1-based deck line of the RUPL card.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "clamp_x_m": {
+          "description": "Clamp side [m]: the load acts on the cuts between x_m and clamp_x_m.",
+          "format": "double",
+          "type": "number"
+        },
+        "horizontal_force_n": {
+          "description": "Horizontal force [N] and torsion moment [N m] (horizontal load case).",
+          "format": "double",
+          "type": "number"
+        },
+        "torsion_moment_n_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "vertical_force_n": {
+          "description": "Vertical force [N] (vertical load case).",
+          "format": "double",
+          "type": "number"
+        },
+        "x_m": {
+          "description": "Fuselage station of the load [m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "card_line",
+        "clamp_x_m",
+        "horizontal_force_n",
+        "torsion_moment_n_m",
+        "vertical_force_n",
+        "x_m"
+      ],
+      "type": "object"
+    },
+    "GeometryOut": {
+      "description": "Wing geometry (last UMR/UMRA card, LADA, BALL).",
+      "properties": {
+        "area_m2": {
+          "description": "Wing area S [m^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "aspect_ratio": {
+          "description": "Aspect ratio b^2/S.",
+          "format": "double",
+          "type": "number"
+        },
+        "ballast_cg_x_m": {
+          "description": "Ballast centre of gravity x [m]; null if undetermined.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ballast_mass_kg": {
+          "description": "Total ballast mass (both wing halves) [kg].",
+          "format": "double",
+          "type": "number"
+        },
+        "ballast_mass_per_length": {
+          "description": "Ballast mass per length m'(y) (BALL set 1): value in [kg/m].",
+          "items": {
+            "$ref": "#/$defs/PolylinePoint"
+          },
+          "type": "array"
+        },
+        "ballast_x": {
+          "description": "Ballast position x(y) (BALL set 2): value = x [m].",
+          "items": {
+            "$ref": "#/$defs/PolylinePoint"
+          },
+          "type": "array"
+        },
+        "half_span_m": {
+          "description": "Half span b/2 [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "neutral_point_x_m": {
+          "description": "Neutral point x_NP [m] from the neutral-point case; null if none was computed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "planform": {
+          "$ref": "#/$defs/PlanformOut"
+        },
+        "shear_centre_line": {
+          "description": "Shear-centre line x_sc(y) (LADA set 2): value = x [m].",
+          "items": {
+            "$ref": "#/$defs/PolylinePoint"
+          },
+          "type": "array"
+        },
+        "stations_y_m": {
+          "description": "Output stations y [m] of the load cases (LADA).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "title": {
+          "description": "Wing title (UMR columns 5-20).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "area_m2",
+        "aspect_ratio",
+        "ballast_cg_x_m",
+        "ballast_mass_kg",
+        "ballast_mass_per_length",
+        "ballast_x",
+        "half_span_m",
+        "neutral_point_x_m",
+        "planform",
+        "shear_centre_line",
+        "stations_y_m",
+        "title"
+      ],
+      "type": "object"
+    },
+    "GustLoadFactor": {
+      "description": "Load factor of a gust case.",
+      "properties": {
+        "case_code": {
+          "description": "LAKO case code c (13..20).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "gust_speed_m_per_s": {
+          "description": "Gust speed U (sign = direction) [m/s]; null if unused.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "load_factor": {
+          "description": "Load factor n.",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "description": "Name of the gust case under the regulation; null if unused.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "case_code",
+        "gust_speed_m_per_s",
+        "load_factor",
+        "name"
+      ],
+      "type": "object"
+    },
+    "Input": {
+      "description": "Input deck and the parameters of the run.",
+      "properties": {
+        "encoding": {
+          "$ref": "#/$defs/TextEncoding",
+          "description": "Detected character set of the deck."
+        },
+        "file": {
+          "description": "Deck file name as given on the command line.",
+          "type": "string"
+        },
+        "line_count": {
+          "description": "Number of lines of the deck.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "line_ending": {
+          "$ref": "#/$defs/LineEnding",
+          "description": "Detected line ending of the deck."
+        },
+        "parameters": {
+          "$ref": "#/$defs/ParametersOut",
+          "description": "Model, regulation, strength and numerics parameters used."
+        }
+      },
+      "required": [
+        "encoding",
+        "file",
+        "line_count",
+        "line_ending",
+        "parameters"
+      ],
+      "type": "object"
+    },
+    "LayerOut": {
+      "description": "Layer of a shell (SCHI material).",
+      "properties": {
+        "e_span_n_per_cm2": {
+          "description": "Young's modulus along the span [N/cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "material": {
+          "description": "SCHI material number.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "shear_modulus_n_per_cm2": {
+          "description": "Shear modulus [N/cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "sigma_allow_n_per_cm2": {
+          "description": "Allowable normal stress [N/cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "tau_allow_n_per_cm2": {
+          "description": "Allowable shear stress [N/cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "thickness_mm": {
+          "description": "Thickness [mm].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "e_span_n_per_cm2",
+        "material",
+        "shear_modulus_n_per_cm2",
+        "sigma_allow_n_per_cm2",
+        "tau_allow_n_per_cm2",
+        "thickness_mm"
+      ],
+      "type": "object"
+    },
+    "LineEnding": {
+      "description": "Line ending of the deck.",
+      "enum": [
+        "crlf",
+        "lf"
+      ],
+      "type": "string"
+    },
+    "LoadBasis": {
+      "description": "Load basis marker.",
+      "oneOf": [
+        {
+          "const": "limit",
+          "description": "Limit loads (maximum loads expected in service, no safety factor).",
+          "type": "string"
+        }
+      ]
+    },
+    "LoadCaseCuts": {
+      "description": "Cut loads of one load case at all stations (LIMIT loads).",
+      "properties": {
+        "load_case": {
+          "description": "Load-case number.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stations": {
+          "items": {
+            "$ref": "#/$defs/CutLoadsOut"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "load_case",
+        "stations"
+      ],
+      "type": "object"
+    },
+    "LoadCaseKind": {
+      "description": "Card that triggered a load case.",
+      "oneOf": [
+        {
+          "const": "last",
+          "description": "LAST card",
+          "type": "string"
+        },
+        {
+          "const": "neutral_point",
+          "description": "neutral-point case of a LADA card (n = 1, CA = 1)",
+          "type": "string"
+        },
+        {
+          "const": "lfs",
+          "description": "case of the LFS envelope",
+          "type": "string"
+        },
+        {
+          "const": "lako",
+          "description": "case of a LAKO list",
+          "type": "string"
+        },
+        {
+          "const": "unknown",
+          "description": "card not identified",
+          "type": "string"
+        }
+      ]
+    },
+    "LoadCaseOut": {
+      "description": "One computed load case. All loads are LIMIT loads.",
+      "properties": {
+        "ballast_kg": {
+          "description": "Ballast switched on [kg] (0 = none).",
+          "format": "double",
+          "type": "number"
+        },
+        "card_line": {
+          "description": "1-based deck line of the card that triggered the case.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "card_load_factor": {
+          "description": "Load factor n of the card (before the tail correction).",
+          "format": "double",
+          "type": "number"
+        },
+        "cg_pct_ref_chord": {
+          "description": "Centre of gravity in % of the reference chord T(ERS).",
+          "format": "double",
+          "type": "number"
+        },
+        "distribution_numbers": {
+          "description": "Alpha distributions of the card (signed, as given; empty for the neutral-point case).",
+          "items": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "dynamic_pressure_pa": {
+          "description": "Dynamic pressure q = rho V^2 / 2 [Pa].",
+          "format": "double",
+          "type": "number"
+        },
+        "flap_alpha_deg": {
+          "description": "Flap contribution SUM CA_k / (dCA/dalpha) [deg].",
+          "format": "double",
+          "type": "number"
+        },
+        "kind": {
+          "$ref": "#/$defs/LoadCaseKind"
+        },
+        "lift_coefficient_total": {
+          "description": "Aircraft lift coefficient CA from the card load factor.",
+          "format": "double",
+          "type": "number"
+        },
+        "lift_coefficient_wing": {
+          "description": "Printed wing lift coefficient CA (after the tail correction).",
+          "format": "double",
+          "type": "number"
+        },
+        "load_factor": {
+          "description": "Printed load factor n (after the tail correction).",
+          "format": "double",
+          "type": "number"
+        },
+        "mass_kg": {
+          "description": "Aircraft mass incl. ballast [kg].",
+          "format": "double",
+          "type": "number"
+        },
+        "non_lifting_mass_kg": {
+          "description": "Non-lifting mass (LADA, without ballast) [kg].",
+          "format": "double",
+          "type": "number"
+        },
+        "number": {
+          "description": "Load-case number as in the listing (`LASTFALL k`); the cross-section part refers to load cases by this number. Restarts at 1 after a UMR card.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "point_loads": {
+          "description": "Point loads of PKTL cards (extension of the card format) applied to this case; empty without PKTL cards.",
+          "items": {
+            "$ref": "#/$defs/PointLoadOut"
+          },
+          "type": "array"
+        },
+        "root_torsion_moment_first_pass_n_m": {
+          "description": "Root torsion moment of the first strip pass (enters the tail correction) [N m].",
+          "format": "double",
+          "type": "number"
+        },
+        "speed_kmh": {
+          "description": "Flight speed V (equivalent air speed) [km/h].",
+          "format": "double",
+          "type": "number"
+        },
+        "stations": {
+          "description": "Cut loads per output station (LIMIT loads), root to tip.",
+          "items": {
+            "$ref": "#/$defs/LoadStationOut"
+          },
+          "type": "array"
+        },
+        "title": {
+          "description": "Load-case title (LAST columns 5-30; empty for other kinds).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ballast_kg",
+        "card_line",
+        "card_load_factor",
+        "cg_pct_ref_chord",
+        "distribution_numbers",
+        "dynamic_pressure_pa",
+        "flap_alpha_deg",
+        "kind",
+        "lift_coefficient_total",
+        "lift_coefficient_wing",
+        "load_factor",
+        "mass_kg",
+        "non_lifting_mass_kg",
+        "number",
+        "point_loads",
+        "root_torsion_moment_first_pass_n_m",
+        "speed_kmh",
+        "stations",
+        "title"
+      ],
+      "type": "object"
+    },
+    "LoadStationOut": {
+      "description": "Cut loads of a load case at one output station (LIMIT loads; right wing, positive values as in the listing).",
+      "properties": {
+        "bending_moment_n_m": {
+          "description": "Bending moment MB [N m].",
+          "format": "double",
+          "type": "number"
+        },
+        "cg_chord_fraction": {
+          "description": "Local centre of gravity (x_cg - x_LE)/c [fraction of chord].",
+          "format": "double",
+          "type": "number"
+        },
+        "chord_m": {
+          "description": "Chord c [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "local_lift_coefficient": {
+          "description": "Local lift coefficient (listing `CA LOK.`).",
+          "format": "double",
+          "type": "number"
+        },
+        "pitching_moment_coefficient": {
+          "description": "Profile pitching moment coefficient incl. flap contributions.",
+          "format": "double",
+          "type": "number"
+        },
+        "shear_force_n": {
+          "description": "Shear force Q [N].",
+          "format": "double",
+          "type": "number"
+        },
+        "torsion_moment_n_m": {
+          "description": "Torsion moment MD about the shear-centre line [N m].",
+          "format": "double",
+          "type": "number"
+        },
+        "x_factor": {
+          "description": "x factor F = 1/sqrt(1+s^2) of the reference axis (slope s).",
+          "format": "double",
+          "type": "number"
+        },
+        "y_m": {
+          "description": "Span station y [m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bending_moment_n_m",
+        "cg_chord_fraction",
+        "chord_m",
+        "local_lift_coefficient",
+        "pitching_moment_coefficient",
+        "shear_force_n",
+        "torsion_moment_n_m",
+        "x_factor",
+        "y_m"
+      ],
+      "type": "object"
+    },
+    "LstbOut": {
+      "description": "Result of one LSTB card.",
+      "properties": {
+        "aircraft_lift_slope_per_rad": {
+          "description": "Aircraft lift slope per wing area [1/rad].",
+          "format": "double",
+          "type": "number"
+        },
+        "aircraft_neutral_point_pct_ref_chord": {
+          "description": "Aircraft neutral point [% T(ERS)].",
+          "format": "double",
+          "type": "number"
+        },
+        "aspect_ratio": {
+          "description": "Wing aspect ratio.",
+          "format": "double",
+          "type": "number"
+        },
+        "card_line": {
+          "description": "1-based deck line of the LSTB card.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "downwash_factor": {
+          "description": "Downwash factor 1 - d epsilon / d alpha.",
+          "format": "double",
+          "type": "number"
+        },
+        "downwash_parameter": {
+          "description": "Downwash parameter beta_L.",
+          "format": "double",
+          "type": "number"
+        },
+        "elevator_chord_pct": {
+          "description": "Elevator chord ratio [% of tail chord].",
+          "format": "double",
+          "type": "number"
+        },
+        "elevator_effectiveness": {
+          "description": "Elevator effectiveness d alpha / d eta.",
+          "format": "double",
+          "type": "number"
+        },
+        "fuselage_neutral_point_shift_m": {
+          "description": "Neutral-point shift due to the fuselage [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "half_span_m": {
+          "description": "Half span b/2 [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "profile_neutral_point_pct_ref_chord": {
+          "description": "Profile neutral point [% T(ERS)].",
+          "format": "double",
+          "type": "number"
+        },
+        "ref_chord_m": {
+          "description": "Equivalent wing chord T(ERS) [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "rows": {
+          "description": "Elevator deflections of the stored load cases with n = 1.",
+          "items": {
+            "$ref": "#/$defs/LstbRowOut"
+          },
+          "type": "array"
+        },
+        "tail_area_m2": {
+          "description": "Tail area [m^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "tail_arm_m": {
+          "description": "Tail arm L_H [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "tail_aspect_ratio": {
+          "description": "Tail aspect ratio.",
+          "format": "double",
+          "type": "number"
+        },
+        "tail_height_m": {
+          "description": "Height of the tail above the wing z_L [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "tail_lever_m": {
+          "description": "Distance wing neutral point to tail [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "tail_lift_slope_per_rad": {
+          "description": "Tail lift slope a_H [1/rad].",
+          "format": "double",
+          "type": "number"
+        },
+        "tail_volume_coefficient": {
+          "description": "Tail volume coefficient.",
+          "format": "double",
+          "type": "number"
+        },
+        "wing_area_m2": {
+          "description": "Wing area S [m^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "wing_lift_slope_per_rad": {
+          "description": "Wing lift slope dCA/dalpha [1/rad].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "aircraft_lift_slope_per_rad",
+        "aircraft_neutral_point_pct_ref_chord",
+        "aspect_ratio",
+        "card_line",
+        "downwash_factor",
+        "downwash_parameter",
+        "elevator_chord_pct",
+        "elevator_effectiveness",
+        "fuselage_neutral_point_shift_m",
+        "half_span_m",
+        "profile_neutral_point_pct_ref_chord",
+        "ref_chord_m",
+        "rows",
+        "tail_area_m2",
+        "tail_arm_m",
+        "tail_aspect_ratio",
+        "tail_height_m",
+        "tail_lever_m",
+        "tail_lift_slope_per_rad",
+        "tail_volume_coefficient",
+        "wing_area_m2",
+        "wing_lift_slope_per_rad"
+      ],
+      "type": "object"
+    },
+    "LstbRowOut": {
+      "description": "Elevator deflection of one load case.",
+      "properties": {
+        "card_line": {
+          "description": "1-based deck line of the LAST card.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cg_pct_ref_chord": {
+          "description": "Centre of gravity [% T(ERS)].",
+          "format": "double",
+          "type": "number"
+        },
+        "elevator_deflection_deg": {
+          "description": "Elevator deflection eta [deg].",
+          "format": "double",
+          "type": "number"
+        },
+        "flap_alpha_deg": {
+          "description": "Flap contribution [deg].",
+          "format": "double",
+          "type": "number"
+        },
+        "lift_coefficient_total": {
+          "description": "Aircraft lift coefficient.",
+          "format": "double",
+          "type": "number"
+        },
+        "lift_coefficient_wing": {
+          "description": "Wing lift coefficient (after the tail correction).",
+          "format": "double",
+          "type": "number"
+        },
+        "load_case": {
+          "description": "Load-case number.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tail_incidence_difference_deg": {
+          "description": "Zero-lift angle difference wing - tail Delta alpha_H used [deg].",
+          "format": "double",
+          "type": "number"
+        },
+        "tail_lift_coefficient": {
+          "description": "Tail lift coefficient.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "card_line",
+        "cg_pct_ref_chord",
+        "elevator_deflection_deg",
+        "flap_alpha_deg",
+        "lift_coefficient_total",
+        "lift_coefficient_wing",
+        "load_case",
+        "tail_incidence_difference_deg",
+        "tail_lift_coefficient"
+      ],
+      "type": "object"
+    },
+    "MarginKindOut": {
+      "description": "Kind of strength margin.",
+      "oneOf": [
+        {
+          "const": "rf",
+          "description": "Reserve factor RF = 1 / (j J); sufficient for RF >= 1.",
+          "type": "string"
+        },
+        {
+          "const": "mos",
+          "description": "Margin of safety MoS = 1 / (j J) - 1; sufficient for MoS >= 0.",
+          "type": "string"
+        }
+      ]
+    },
+    "MissingStation": {
+      "description": "Station without a cross-section.",
+      "properties": {
+        "station": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "y_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "station",
+        "y_m"
+      ],
+      "type": "object"
+    },
+    "MlthRun": {
+      "description": "Distributions of one MLTH card.",
+      "properties": {
+        "distributions": {
+          "items": {
+            "$ref": "#/$defs/DistributionOut"
+          },
+          "type": "array"
+        },
+        "mlth_number": {
+          "description": "1-based number of the MLTH card in the deck.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "distributions",
+        "mlth_number"
+      ],
+      "type": "object"
+    },
+    "ParametersOut": {
+      "description": "Parameters of the run (defaults, overridden by `--config <file.toml>`; docs/PARAMETERS.md).",
+      "properties": {
+        "air_density_kg_per_m3": {
+          "description": "Air density used for dynamic pressure and envelope [kg/m^3] (override, or ISA at `altitude_m`).",
+          "format": "double",
+          "type": "number"
+        },
+        "air_density_override_kg_per_m3": {
+          "description": "Explicit air density (TOML `rho_override`) [kg/m^3]; null = ISA.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "altitude_m": {
+          "description": "ISA altitude for the air density [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "connector": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Rigid connector laminate (TOML `[model.connector]`, keys as there).",
+          "type": "object"
+        },
+        "gravity_m_per_s2": {
+          "description": "Gravitational acceleration [m/s^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "margin_kind": {
+          "$ref": "#/$defs/MarginKindOut",
+          "description": "Reported strength margin: reserve factor or margin of safety."
+        },
+        "neutral_point_case_cm": {
+          "description": "Pitching moment coefficient cm of the neutral-point case.",
+          "format": "double",
+          "type": "number"
+        },
+        "neutral_point_chord_fraction": {
+          "description": "Profile neutral point xi_NP [fraction of chord].",
+          "format": "double",
+          "type": "number"
+        },
+        "numerics": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Numerical tolerances and step sizes (TOML `[num]`, keys as there, units in docs/PARAMETERS.md).",
+          "type": "object"
+        },
+        "regulation_profile": {
+          "$ref": "#/$defs/RegulationProfile",
+          "description": "Airworthiness regulation profile of the envelope."
+        },
+        "safety_factor": {
+          "description": "Safety factor j (ultimate = j * limit), applied only in `strength`.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "air_density_kg_per_m3",
+        "air_density_override_kg_per_m3",
+        "altitude_m",
+        "connector",
+        "gravity_m_per_s2",
+        "margin_kind",
+        "neutral_point_case_cm",
+        "neutral_point_chord_fraction",
+        "numerics",
+        "regulation_profile",
+        "safety_factor"
+      ],
+      "type": "object"
+    },
+    "PlanformOut": {
+      "description": "Planform c(y), x_LE(y) of the UMR card (origin: root leading edge, x aft, y along the right half span).",
+      "properties": {
+        "chord": {
+          "description": "Chord polygon (UMR set 1): value = chord c [m].",
+          "items": {
+            "$ref": "#/$defs/PolylinePoint"
+          },
+          "type": "array"
+        },
+        "half_span_m": {
+          "description": "Half span b/2 [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "leading_edge": {
+          "description": "Leading-edge polygon (UMR set 2): value = x_LE [m].",
+          "items": {
+            "$ref": "#/$defs/PolylinePoint"
+          },
+          "type": "array"
+        },
+        "tip_chord_m": {
+          "description": "Tip chord (last chord point) [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "tip_ellipse_leading_edge_offset_m": {
+          "description": "x offset of the leading edge at the end of the elliptic tip [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "tip_ellipse_length_m": {
+          "description": "Length of the elliptic tip [m]; 0 = no elliptic tip.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "chord",
+        "half_span_m",
+        "leading_edge",
+        "tip_chord_m",
+        "tip_ellipse_leading_edge_offset_m",
+        "tip_ellipse_length_m"
+      ],
+      "type": "object"
+    },
+    "PointCm": {
+      "description": "A point of the section plane [cm].",
+      "properties": {
+        "x_cm": {
+          "format": "double",
+          "type": "number"
+        },
+        "y_cm": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x_cm",
+        "y_cm"
+      ],
+      "type": "object"
+    },
+    "PointLoadOut": {
+      "description": "A PKTL point load of a load case (LIMIT, deck axes).",
+      "properties": {
+        "bending_moment_n_m": {
+          "description": "Concentrated moment about the x axis [N m] (sign of MB).",
+          "format": "double",
+          "type": "number"
+        },
+        "card_line": {
+          "description": "1-based deck line of the PKTL card.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "force_n": {
+          "description": "Force normal to the deck plane [N], positive like the lift.",
+          "format": "double",
+          "type": "number"
+        },
+        "torsion_moment_n_m": {
+          "description": "Concentrated moment about the y axis [N m] (sign of MD).",
+          "format": "double",
+          "type": "number"
+        },
+        "x_m": {
+          "description": "Chordwise application point x [m]; null: on the reference axis.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "y_m": {
+          "description": "Span station [m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bending_moment_n_m",
+        "card_line",
+        "force_n",
+        "torsion_moment_n_m",
+        "x_m",
+        "y_m"
+      ],
+      "type": "object"
+    },
+    "PolylinePoint": {
+      "description": "A point (position, value) of an input polygon.",
+      "properties": {
+        "value": {
+          "description": "Function value (unit given by the containing field).",
+          "format": "double",
+          "type": "number"
+        },
+        "y_m": {
+          "description": "Abscissa: span station y [m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "y_m"
+      ],
+      "type": "object"
+    },
+    "Program": {
+      "description": "Program that wrote the document.",
+      "properties": {
+        "description": {
+          "description": "What the program computes.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Always \"mulabit\".",
+          "type": "string"
+        },
+        "version": {
+          "description": "Program version (Cargo package version).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "description",
+        "name",
+        "version"
+      ],
+      "type": "object"
+    },
+    "RegulationEnvelope": {
+      "description": "V-n envelope of one LFS card.",
+      "properties": {
+        "card_line": {
+          "description": "1-based deck line of the LFS card.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "custom_tables": {
+          "description": "Load-factor tables from a LAKO card (end mark 999) instead of the profile tables.",
+          "type": "boolean"
+        },
+        "dive_speed_kmh": {
+          "description": "Dive speed V_D [km/h].",
+          "format": "double",
+          "type": "number"
+        },
+        "flap_speed_kmh": {
+          "description": "Flap speed V_F [km/h].",
+          "format": "double",
+          "type": "number"
+        },
+        "gust_alleviation_factor": {
+          "description": "Pratt gust alleviation factor k_g.",
+          "format": "double",
+          "type": "number"
+        },
+        "gust_load_factors": {
+          "description": "Gust load factors of the gust cases (codes 13..20).",
+          "items": {
+            "$ref": "#/$defs/GustLoadFactor"
+          },
+          "type": "array"
+        },
+        "gust_slope_per_kmh": {
+          "description": "Gust slope dn/dV at U = 10 m/s [1/(km/h)].",
+          "format": "double",
+          "type": "number"
+        },
+        "lift_slope_per_rad": {
+          "description": "Lift slope dCA/dalpha used [1/rad].",
+          "format": "double",
+          "type": "number"
+        },
+        "manoeuvre_speed_kmh": {
+          "description": "Manoeuvre speed V_A [km/h].",
+          "format": "double",
+          "type": "number"
+        },
+        "mass_ratio": {
+          "description": "Mass ratio mu = 2 (W/S) / (rho g l a).",
+          "format": "double",
+          "type": "number"
+        },
+        "regulation": {
+          "description": "Regulation profile identifier (\"lfs\", \"lfsm\", \"far\").",
+          "type": "string"
+        },
+        "regulation_title": {
+          "description": "Title of the regulation profile.",
+          "type": "string"
+        },
+        "rules": {
+          "$ref": "#/$defs/EnvelopeRules",
+          "description": "Calculation rules applied."
+        },
+        "speeds": {
+          "description": "Speeds by LAKO V index 1..8.",
+          "items": {
+            "$ref": "#/$defs/EnvelopeSpeed"
+          },
+          "type": "array"
+        },
+        "stall_speed_flaps_kmh": {
+          "description": "Stall speed with flaps V_S0 [km/h].",
+          "format": "double",
+          "type": "number"
+        },
+        "stall_speed_kmh": {
+          "description": "Stall speed V_S [km/h].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "card_line",
+        "custom_tables",
+        "dive_speed_kmh",
+        "flap_speed_kmh",
+        "gust_alleviation_factor",
+        "gust_load_factors",
+        "gust_slope_per_kmh",
+        "lift_slope_per_rad",
+        "manoeuvre_speed_kmh",
+        "mass_ratio",
+        "regulation",
+        "regulation_title",
+        "rules",
+        "speeds",
+        "stall_speed_flaps_kmh",
+        "stall_speed_kmh"
+      ],
+      "type": "object"
+    },
+    "RegulationProfile": {
+      "description": "Regulation profile choice (TOML `[regulation] profile`).",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "LFS at the start; LAKO end mark 998 selects LFSM, 997 FAR",
+          "type": "string"
+        },
+        {
+          "const": "lfs",
+          "description": "LFS 1966, fixed",
+          "type": "string"
+        },
+        {
+          "const": "lfsm",
+          "description": "LFSM 1973, fixed",
+          "type": "string"
+        }
+      ]
+    },
+    "RulaOut": {
+      "description": "A RULA card.",
+      "properties": {
+        "card_line": {
+          "description": "1-based deck line.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "force_horizontal_n": {
+          "description": "Horizontal force [N] at fuselage x [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "force_horizontal_x_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "force_vertical_n": {
+          "description": "Vertical force [N] at fuselage x [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "force_vertical_x_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "load_case_horizontal": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "load_case_vertical": {
+          "description": "Load-case numbers of the vertical and the horizontal load case.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "point_loads": {
+          "description": "Point loads of RUPL cards (extension of the card format) taken by this card; empty without RUPL cards.",
+          "items": {
+            "$ref": "#/$defs/FuselagePointLoadOut"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        },
+        "torsion_moment_n_m": {
+          "description": "Torsion moment [N m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "card_line",
+        "force_horizontal_n",
+        "force_horizontal_x_m",
+        "force_vertical_n",
+        "force_vertical_x_m",
+        "load_case_horizontal",
+        "load_case_vertical",
+        "point_loads",
+        "title",
+        "torsion_moment_n_m"
+      ],
+      "type": "object"
+    },
+    "RumpOut": {
+      "description": "A RUMP card (fuselage cross-section).",
+      "properties": {
+        "card_line": {
+          "description": "1-based deck line.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "card_x_m": {
+          "description": "Fuselage station x_R of the card [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "contour": {
+          "description": "Contour (x, y in % of the fuselage width 2a, normal angle).",
+          "items": {
+            "$ref": "#/$defs/ContourPoint"
+          },
+          "type": "array"
+        },
+        "half_width_m": {
+          "description": "Half fuselage width a(x_k) [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "height_lower_m": {
+          "description": "Lower half height b' and shape parameter s' [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "height_upper_m": {
+          "description": "Upper half height b and shape parameter s [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "section_index_horizontal": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "section_index_vertical": {
+          "description": "Indices into `sections` of the vertical and horizontal run.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "shape_lower_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "shape_upper_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "station": {
+          "description": "Station used: index k and x_k <= x_R [m].",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "x_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "card_line",
+        "card_x_m",
+        "contour",
+        "half_width_m",
+        "height_lower_m",
+        "height_upper_m",
+        "section_index_horizontal",
+        "section_index_vertical",
+        "shape_lower_m",
+        "shape_upper_m",
+        "station",
+        "x_m"
+      ],
+      "type": "object"
+    },
+    "SectionLoadCase": {
+      "description": "Cut loads of one load case at a section (LIMIT loads).",
+      "properties": {
+        "bending_moment_n_m": {
+          "description": "Bending moment MX [N m].",
+          "format": "double",
+          "type": "number"
+        },
+        "load_case": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shear_force_n": {
+          "description": "Shear force Q [N].",
+          "format": "double",
+          "type": "number"
+        },
+        "torsion_moment_n_m": {
+          "description": "Torsion moment MD [N m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bending_moment_n_m",
+        "load_case",
+        "shear_force_n",
+        "torsion_moment_n_m"
+      ],
+      "type": "object"
+    },
+    "SectionLoadInput": {
+      "description": "Envelope loads at a section (LIMIT loads).",
+      "properties": {
+        "bending_moment_load_case": {
+          "description": "Load cases of the MX, Q and MT envelope values.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "bending_moment_x_n_m": {
+          "description": "Bending moment about the chord axis MX [N m].",
+          "format": "double",
+          "type": "number"
+        },
+        "bending_moment_z_n_m": {
+          "description": "Bending moment about the vertical axis MZ (fuselage) [N m].",
+          "format": "double",
+          "type": "number"
+        },
+        "horizontal_shear_force_n": {
+          "description": "Horizontal shear force QH (fuselage) [N].",
+          "format": "double",
+          "type": "number"
+        },
+        "shear_force_load_case": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "shear_force_n": {
+          "description": "Vertical shear force Q [N].",
+          "format": "double",
+          "type": "number"
+        },
+        "torsion_moment_load_case": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "torsion_moment_n_m": {
+          "description": "Torsion moment MT = -MD [N m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bending_moment_load_case",
+        "bending_moment_x_n_m",
+        "bending_moment_z_n_m",
+        "horizontal_shear_force_n",
+        "shear_force_load_case",
+        "shear_force_n",
+        "torsion_moment_load_case",
+        "torsion_moment_n_m"
+      ],
+      "type": "object"
+    },
+    "SectionLoadsOut": {
+      "description": "Cut loads handed to the cross-section part. LIMIT loads.",
+      "properties": {
+        "axis": {
+          "$ref": "#/$defs/Axis",
+          "description": "Axis of `position_m`."
+        },
+        "load_cases": {
+          "description": "Cut loads per load case and station.",
+          "items": {
+            "$ref": "#/$defs/LoadCaseCuts"
+          },
+          "type": "array"
+        },
+        "stations": {
+          "description": "Envelope per station: the signed value of largest magnitude over all load cases, with its load case.",
+          "items": {
+            "$ref": "#/$defs/EnvelopeStation"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "axis",
+        "load_cases",
+        "stations"
+      ],
+      "type": "object"
+    },
+    "SectionOut": {
+      "description": "One cross-section run (STRT station, or one of the two runs of a RUMP card). Section coordinates: origin at the profile nose, x aft along the chord, y up, in cm.",
+      "properties": {
+        "axis": {
+          "$ref": "#/$defs/Axis",
+          "description": "Axis of `position_m`."
+        },
+        "card_line": {
+          "description": "1-based deck line of the STRT or RUMP card.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "card_value_m": {
+          "description": "Station value as given on the card [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "chord_m": {
+          "description": "Chord (wing) or fuselage width (fuselage) [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "computed": {
+          "description": "The contour walk succeeded and `solution` is present.",
+          "type": "boolean"
+        },
+        "error": {
+          "description": "Why the station could not be computed; null if computed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "index": {
+          "description": "Index of this entry in `sections` (0-based).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "leading_edge_x_m": {
+          "description": "x of the leading edge in the planform [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "load_case_loads": {
+          "description": "Cut loads per load case at this station (LIMIT loads).",
+          "items": {
+            "$ref": "#/$defs/SectionLoadCase"
+          },
+          "type": "array"
+        },
+        "loads": {
+          "$ref": "#/$defs/SectionLoadInput",
+          "description": "Envelope loads the stresses are computed for (LIMIT loads)."
+        },
+        "position_m": {
+          "description": "Station coordinate of the cut [m] (span y or fuselage x).",
+          "format": "double",
+          "type": "number"
+        },
+        "run": {
+          "$ref": "#/$defs/SectionRun"
+        },
+        "shells": {
+          "description": "Shells homogenized for this station (laminate data).",
+          "items": {
+            "$ref": "#/$defs/ShellOut"
+          },
+          "type": "array"
+        },
+        "solution": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SolutionOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Section properties, stresses and utilization; null if not computed."
+        },
+        "station": {
+          "description": "Station index k of the section loads (1-based).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "x_factor": {
+          "description": "x factor F of the reference axis.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "axis",
+        "card_line",
+        "card_value_m",
+        "chord_m",
+        "computed",
+        "error",
+        "index",
+        "leading_edge_x_m",
+        "load_case_loads",
+        "loads",
+        "position_m",
+        "run",
+        "shells",
+        "solution",
+        "station",
+        "x_factor"
+      ],
+      "type": "object"
+    },
+    "SectionRun": {
+      "description": "Kind of section run.",
+      "oneOf": [
+        {
+          "const": "wing",
+          "description": "wing/tail station (STRT)",
+          "type": "string"
+        },
+        {
+          "const": "fuselage_vertical",
+          "description": "fuselage RUMP card, vertical loading",
+          "type": "string"
+        },
+        {
+          "const": "fuselage_horizontal",
+          "description": "fuselage RUMP card, horizontal loading superposed with the vertical",
+          "type": "string"
+        }
+      ]
+    },
+    "SegmentOut": {
+      "description": "Contour segment with stresses under the envelope loads (LIMIT loads) and the largest utilization over the load cases.",
+      "properties": {
+        "arc_length_cm": {
+          "description": "Arc length [cm].",
+          "format": "double",
+          "type": "number"
+        },
+        "cell": {
+          "description": "Cell (1-based) and zone (listing column J).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "connector": {
+          "description": "Rigid connector (not a structural wall; not printed in the listing).",
+          "type": "boolean"
+        },
+        "density_g_per_cm3": {
+          "description": "Density of the laminate [g/cm^3].",
+          "format": "double",
+          "type": "number"
+        },
+        "laminate": {
+          "description": "Laminate (shell) number.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "load_case_end": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "load_case_start": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "shear_flow_end_n_per_cm": {
+          "format": "double",
+          "type": "number"
+        },
+        "shear_flow_start_n_per_cm": {
+          "description": "Shear flow from the shear force at start/end [N/cm].",
+          "format": "double",
+          "type": "number"
+        },
+        "shear_modulus_n_per_cm2": {
+          "description": "Shear modulus of the laminate [N/cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "sigma_end_n_per_cm2": {
+          "format": "double",
+          "type": "number"
+        },
+        "sigma_shear_n_per_cm2": {
+          "default": null,
+          "description": "Normal stress from the shear-force envelope at start/end [N/cm^2]: bending of roof and lower shell between the posts of a window row; null otherwise.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "sigma_start_n_per_cm2": {
+          "description": "Normal stress from the bending envelope at start/end [N/cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "sigma_torsion_n_per_cm2": {
+          "default": null,
+          "description": "Normal stress from the torsion envelope at start/end [N/cm^2]: the side-wall couple of an open section in a cutout bay; null otherwise.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "tau_shear_end_n_per_cm2": {
+          "format": "double",
+          "type": "number"
+        },
+        "tau_shear_start_n_per_cm2": {
+          "description": "Shear stress from the shear-force envelope at start/end [N/cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "tau_torsion_n_per_cm2": {
+          "description": "Shear stress from the torsion envelope [N/cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "thickness_cm": {
+          "description": "Wall thickness [cm].",
+          "format": "double",
+          "type": "number"
+        },
+        "torsion_flow_n_per_cm": {
+          "description": "Shear flow from torsion [N/cm].",
+          "format": "double",
+          "type": "number"
+        },
+        "utilization_end": {
+          "description": "Largest utilization J over the load cases at the end and its load case (as at the start).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "utilization_start": {
+          "description": "Largest utilization J over the load cases at the start (null = not evaluated: no allowables, or connector) and its load case (null if J = 0 or not evaluated).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "x1_cm": {
+          "description": "Start point on the reference line [cm].",
+          "format": "double",
+          "type": "number"
+        },
+        "x2_cm": {
+          "description": "End point on the reference line [cm].",
+          "format": "double",
+          "type": "number"
+        },
+        "y1_cm": {
+          "format": "double",
+          "type": "number"
+        },
+        "y2_cm": {
+          "format": "double",
+          "type": "number"
+        },
+        "zone": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "arc_length_cm",
+        "cell",
+        "connector",
+        "density_g_per_cm3",
+        "laminate",
+        "load_case_end",
+        "load_case_start",
+        "shear_flow_end_n_per_cm",
+        "shear_flow_start_n_per_cm",
+        "shear_modulus_n_per_cm2",
+        "sigma_end_n_per_cm2",
+        "sigma_shear_n_per_cm2",
+        "sigma_start_n_per_cm2",
+        "sigma_torsion_n_per_cm2",
+        "tau_shear_end_n_per_cm2",
+        "tau_shear_start_n_per_cm2",
+        "tau_torsion_n_per_cm2",
+        "thickness_cm",
+        "torsion_flow_n_per_cm",
+        "utilization_end",
+        "utilization_start",
+        "x1_cm",
+        "x2_cm",
+        "y1_cm",
+        "y2_cm",
+        "zone"
+      ],
+      "type": "object"
+    },
+    "SeverityOut": {
+      "description": "Severity of a diagnostic.",
+      "oneOf": [
+        {
+          "const": "info",
+          "description": "harmless",
+          "type": "string"
+        },
+        {
+          "const": "warning",
+          "description": "processed differently from what was probably intended",
+          "type": "string"
+        },
+        {
+          "const": "error",
+          "description": "card or set rejected",
+          "type": "string"
+        }
+      ]
+    },
+    "ShellOut": {
+      "description": "Homogenized shell (SCHA) at a station.",
+      "properties": {
+        "bending_modulus_chord_n_per_cm2": {
+          "description": "Bending modulus from the chordwise moduli [N/cm^2]; null without chordwise stiffness.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bending_modulus_span_n_per_cm2": {
+          "description": "Bending modulus from the spanwise moduli [N/cm^2]; null without spanwise stiffness.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "buckling_modulus_n_per_cm2": {
+          "description": "Buckling modulus [N/cm^2]; null if a bending modulus is null.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "density_g_per_cm3": {
+          "description": "Density [g/cm^3].",
+          "format": "double",
+          "type": "number"
+        },
+        "layers": {
+          "description": "Layers from the outside.",
+          "items": {
+            "$ref": "#/$defs/LayerOut"
+          },
+          "type": "array"
+        },
+        "mass_line_depth_mm": {
+          "description": "Depth of the mass centroid [mm]; null for a massless shell (density 0, not evaluated).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "modulus_ratio": {
+          "description": "E / E_ref.",
+          "format": "double",
+          "type": "number"
+        },
+        "reference_depth_mm": {
+          "description": "Depth of the reference (E-weighted) line [mm]; null if the shell has no spanwise stiffness (E = 0, not evaluated).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shear_centroid_depth_mm": {
+          "description": "Depth of the shear-stiffness centroid [mm]; null if the shell has no shear stiffness (G = 0, not evaluated).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shear_modulus_n_per_cm2": {
+          "description": "Shear modulus G [N/cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "shell": {
+          "description": "Shell (laminate) number.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sigma_allow_n_per_cm2": {
+          "description": "Allowable normal stress (design value, no safety factor) [N/cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "tau_allow_n_per_cm2": {
+          "description": "Allowable shear stress (design value, no safety factor) [N/cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "thickness_mm": {
+          "description": "Thickness [mm].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bending_modulus_chord_n_per_cm2",
+        "bending_modulus_span_n_per_cm2",
+        "buckling_modulus_n_per_cm2",
+        "density_g_per_cm3",
+        "layers",
+        "mass_line_depth_mm",
+        "modulus_ratio",
+        "reference_depth_mm",
+        "shear_centroid_depth_mm",
+        "shear_modulus_n_per_cm2",
+        "shell",
+        "sigma_allow_n_per_cm2",
+        "tau_allow_n_per_cm2",
+        "thickness_mm"
+      ],
+      "type": "object"
+    },
+    "SolutionOut": {
+      "description": "Solved cross-section.",
+      "properties": {
+        "axial_stiffness_n": {
+          "description": "Axial stiffness EA [N].",
+          "format": "double",
+          "type": "number"
+        },
+        "bending_compliance_per_n_cm2": {
+          "description": "Bending compliance 1/EI in the moment plane [1/(N cm^2)].",
+          "format": "double",
+          "type": "number"
+        },
+        "bending_stiffness_chord_axis_n_cm2": {
+          "description": "Bending stiffness about the centroidal chord-parallel axis, SUM EA (y-ys)^2 [N cm^2] (flap-wise bending).",
+          "format": "double",
+          "type": "number"
+        },
+        "bending_stiffness_product_n_cm2": {
+          "description": "Product of inertia SUM EA (x-xs)(y-ys) [N cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "bending_stiffness_vertical_axis_n_cm2": {
+          "description": "Bending stiffness about the centroidal vertical axis, SUM EA (x-xs)^2 [N cm^2] (chord-wise bending).",
+          "format": "double",
+          "type": "number"
+        },
+        "cells": {
+          "items": {
+            "$ref": "#/$defs/CellOut"
+          },
+          "type": "array"
+        },
+        "centroid_x_cm": {
+          "description": "E-weighted centroid [cm].",
+          "format": "double",
+          "type": "number"
+        },
+        "centroid_y_cm": {
+          "format": "double",
+          "type": "number"
+        },
+        "cutout_walls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CutoutWallsOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Open fuselage section in a cutout bay: the side walls carry the torsion as a couple (extension, docs/CARDS.md \"Cutout bay\"); `torsional_stiffness_n_cm2` is then the bay's equivalent GJ. Null otherwise."
+        },
+        "design_load_cases": {
+          "description": "Utilization per design load case (listing DESIGN LOADCASE).",
+          "items": {
+            "$ref": "#/$defs/DesignLoadCaseOut"
+          },
+          "type": "array"
+        },
+        "extreme_fibre_sigma_lower_n_per_cm2": {
+          "description": "Bending stress at the lower extreme fibre (smallest signed distance v), reference modulus [N/cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "extreme_fibre_sigma_upper_n_per_cm2": {
+          "description": "Bending stress at the upper extreme fibre (largest signed distance v from the neutral axis, v positive upwards), reference modulus [N/cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "governing_load_case": {
+          "description": "Load case of `max_utilization`; null if J = 0 or not evaluated.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "horizontal_shear_force_check_n": {
+          "format": "double",
+          "type": "number"
+        },
+        "limit_exceeded": {
+          "description": "The original program would stop here (> 60 rows or > 10 design load cases).",
+          "type": "boolean"
+        },
+        "mass_centre_x_cm": {
+          "description": "Mass centre [cm]; null = not evaluable (massless section).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mass_centre_y_cm": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mass_kg_per_m": {
+          "description": "Mass per length [kg/m].",
+          "format": "double",
+          "type": "number"
+        },
+        "max_utilization": {
+          "description": "Largest utilization J = sqrt(JN^2 + JT^2) at LIMIT load (listing \"MAXIMUM SAFETY FACTOR\"; J > 1: allowable exceeded at limit load). null = not evaluated (no segment with allowables).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "neutral_axis_angle_deg": {
+          "description": "Angle of the neutral axis [deg] and its distance from the origin [cm].",
+          "format": "double",
+          "type": "number"
+        },
+        "neutral_axis_distance_cm": {
+          "format": "double",
+          "type": "number"
+        },
+        "outline": {
+          "description": "Profile contour (outer skin) in PROF point order [cm].",
+          "items": {
+            "$ref": "#/$defs/PointCm"
+          },
+          "type": "array"
+        },
+        "principal_axis_angle_deg": {
+          "description": "Angle of the first (near-chord) principal axis against x [deg].",
+          "format": "double",
+          "type": "number"
+        },
+        "principal_bending_stiffness_1_n_cm2": {
+          "description": "Principal bending stiffness about the first axis [N cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "principal_bending_stiffness_2_n_cm2": {
+          "description": "Principal bending stiffness about the second axis [N cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "radius_of_gyration_cm": {
+          "description": "Radius of gyration [cm]; null = not evaluable (massless section).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "segments": {
+          "description": "Contour segments in walk order (including rigid connectors).",
+          "items": {
+            "$ref": "#/$defs/SegmentOut"
+          },
+          "type": "array"
+        },
+        "segments_without_allowables": {
+          "description": "Segments without allowables (not checked, J null there).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shear_centre_x_cm": {
+          "description": "Shear centre [cm]; null = not evaluable (reference shear force 0).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shear_centre_y_cm": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shear_force_check_n": {
+          "description": "Check: shear forces integrated from the shear flow [N].",
+          "format": "double",
+          "type": "number"
+        },
+        "shear_stiffness_horizontal_n": {
+          "description": "Transverse shear stiffness k G A for a horizontal shear force (along x) through the shear centre [N]; null = not evaluable.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shear_stiffness_vertical_n": {
+          "description": "Transverse shear stiffness k G A for a vertical shear force (along y) through the shear centre: 1 / INT q^2 ds/(G t) of the unit-force flow (open flow + zero-twist cell closure, G t as for GJ) [N]; null = not evaluable.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "torsional_stiffness_n_cm2": {
+          "description": "Torsional stiffness GJ = 4 SUM A_c x_c (Bredt) [N cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "twist_deg_per_m": {
+          "description": "Twist rate under the torsion envelope [deg/m].",
+          "format": "double",
+          "type": "number"
+        },
+        "window_bay": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WindowBayOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Section in a window row; `shear_stiffness_vertical_n` and `bending_compliance_per_n_cm2` then contain the posts. Null otherwise."
+        }
+      },
+      "required": [
+        "axial_stiffness_n",
+        "bending_compliance_per_n_cm2",
+        "bending_stiffness_chord_axis_n_cm2",
+        "bending_stiffness_product_n_cm2",
+        "bending_stiffness_vertical_axis_n_cm2",
+        "cells",
+        "centroid_x_cm",
+        "centroid_y_cm",
+        "cutout_walls",
+        "design_load_cases",
+        "extreme_fibre_sigma_lower_n_per_cm2",
+        "extreme_fibre_sigma_upper_n_per_cm2",
+        "governing_load_case",
+        "horizontal_shear_force_check_n",
+        "limit_exceeded",
+        "mass_centre_x_cm",
+        "mass_centre_y_cm",
+        "mass_kg_per_m",
+        "max_utilization",
+        "neutral_axis_angle_deg",
+        "neutral_axis_distance_cm",
+        "outline",
+        "principal_axis_angle_deg",
+        "principal_bending_stiffness_1_n_cm2",
+        "principal_bending_stiffness_2_n_cm2",
+        "radius_of_gyration_cm",
+        "segments",
+        "segments_without_allowables",
+        "shear_centre_x_cm",
+        "shear_centre_y_cm",
+        "shear_force_check_n",
+        "shear_stiffness_horizontal_n",
+        "shear_stiffness_vertical_n",
+        "torsional_stiffness_n_cm2",
+        "twist_deg_per_m",
+        "window_bay"
+      ],
+      "type": "object"
+    },
+    "StrengthOut": {
+      "description": "Strength margins: the safety factor j is applied to the LIMIT-load utilization J. Exactly one of `rf` / `mos` is present per station, according to `margin_kind`.",
+      "properties": {
+        "formula": {
+          "description": "Defining formula of the margin.",
+          "type": "string"
+        },
+        "governing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StrengthStation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Station with the smallest margin (largest J); null if no station carries a utilization."
+        },
+        "margin_kind": {
+          "$ref": "#/$defs/MarginKindOut",
+          "description": "Reported margin kind (the field name in `stations`: `rf` or `mos`)."
+        },
+        "safety_factor": {
+          "description": "Safety factor j.",
+          "format": "double",
+          "type": "number"
+        },
+        "segments_without_allowables": {
+          "description": "Segments without allowables over all stations (not checked).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stations": {
+          "description": "One entry per computed station (a RUMP card's two runs combined: the larger J).",
+          "items": {
+            "$ref": "#/$defs/StrengthStation"
+          },
+          "type": "array"
+        },
+        "stations_not_computed": {
+          "description": "Stations that could not be computed (no entry in `stations`).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "formula",
+        "governing",
+        "margin_kind",
+        "safety_factor",
+        "segments_without_allowables",
+        "stations",
+        "stations_not_computed"
+      ],
+      "type": "object"
+    },
+    "StrengthStation": {
+      "description": "Margin of one station.",
+      "oneOf": [
+        {
+          "properties": {
+            "rf": {
+              "description": "Reserve factor RF = 1 / (j J); null = infinite (J = 0: unloaded) or not evaluated (`utilization` null: no allowables).",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "rf"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "mos": {
+              "description": "Margin of safety MoS = 1 / (j J) - 1; null = infinite (J = 0) or not evaluated (`utilization` null).",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "mos"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "axis": {
+          "$ref": "#/$defs/Axis",
+          "description": "Axis of `position_m`."
+        },
+        "card_line": {
+          "description": "1-based deck line of the STRT or RUMP card.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "governing_load_case": {
+          "description": "Load case of J; null if J = 0 or not evaluated.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "position_m": {
+          "description": "Station coordinate [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "section_index": {
+          "description": "Index into `sections` (RUMP: the run that carries J).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sufficient": {
+          "description": "Strength sufficient (RF >= 1, i.e. MoS >= 0); null = not evaluated.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "utilization": {
+          "description": "Utilization J at LIMIT load; null = not evaluated (no segment with allowables).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "axis",
+        "card_line",
+        "governing_load_case",
+        "position_m",
+        "section_index",
+        "sufficient",
+        "utilization"
+      ],
+      "type": "object"
+    },
+    "SummaryEnvelopeRow": {
+      "description": "OLD SUMMARY row: envelopes and extreme-fibre stresses (LIMIT loads).",
+      "properties": {
+        "bending_moment_load_case": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "bending_moment_n_m": {
+          "description": "Bending moment envelope MB [N m] and its load case.",
+          "format": "double",
+          "type": "number"
+        },
+        "position_m": {
+          "description": "Station coordinate [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "section": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SummaryStresses"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Stresses of the computed cross-section; null if none."
+        },
+        "shear_force_load_case": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "shear_force_n": {
+          "description": "Shear force envelope Q [N] and its load case.",
+          "format": "double",
+          "type": "number"
+        },
+        "station": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "torsion_moment_load_case": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "torsion_moment_n_m": {
+          "description": "Torsion moment envelope MD [N m] and its load case.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bending_moment_load_case",
+        "bending_moment_n_m",
+        "position_m",
+        "section",
+        "shear_force_load_case",
+        "shear_force_n",
+        "station",
+        "torsion_moment_load_case",
+        "torsion_moment_n_m"
+      ],
+      "type": "object"
+    },
+    "SummaryOut": {
+      "description": "Cross-section summaries after the last station of a STRT/RUMP group.",
+      "properties": {
+        "axis": {
+          "$ref": "#/$defs/Axis",
+          "description": "Axis of the station coordinates."
+        },
+        "card_line": {
+          "description": "1-based deck line of the STRT or RUMP card.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "end_position_m": {
+          "description": "End coordinate of the mass integral (half span, or fuselage load point) [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "envelope_rows": {
+          "description": "OLD SUMMARY rows (fuselage: two rows per station, vertical and horizontal run).",
+          "items": {
+            "$ref": "#/$defs/SummaryEnvelopeRow"
+          },
+          "type": "array"
+        },
+        "stations": {
+          "description": "CROSS SECTION SUMMARY rows.",
+          "items": {
+            "$ref": "#/$defs/SummaryStation"
+          },
+          "type": "array"
+        },
+        "total_mass_kg": {
+          "description": "Total mass of the structure (trapezoid over the mass per length up to `end_position_m`) [kg].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "axis",
+        "card_line",
+        "end_position_m",
+        "envelope_rows",
+        "stations",
+        "total_mass_kg"
+      ],
+      "type": "object"
+    },
+    "SummarySection": {
+      "description": "Stored section values of a summary row.",
+      "properties": {
+        "bending_compliance_per_n_cm2": {
+          "description": "Bending compliance [1/(N cm^2)].",
+          "format": "double",
+          "type": "number"
+        },
+        "bending_stiffness_chord_axis_n_cm2": {
+          "description": "Bending stiffness about the chord-parallel axis E*JX [N cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "bending_stiffness_product_n_cm2": {
+          "description": "Product E*JXY [N cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "bending_stiffness_vertical_axis_n_cm2": {
+          "description": "Bending stiffness about the vertical axis E*JY [N cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "centroid_x_cm": {
+          "description": "Centroid [cm].",
+          "format": "double",
+          "type": "number"
+        },
+        "centroid_y_cm": {
+          "format": "double",
+          "type": "number"
+        },
+        "chord_m": {
+          "description": "Chord [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "mass_centre_x_cm": {
+          "description": "Mass centre [cm]; null = not evaluable (massless section).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mass_centre_y_cm": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mass_kg_per_m": {
+          "description": "Mass per length [kg/m].",
+          "format": "double",
+          "type": "number"
+        },
+        "neutral_axis_angle_deg": {
+          "description": "Neutral-axis angle [deg].",
+          "format": "double",
+          "type": "number"
+        },
+        "radius_of_gyration_cm": {
+          "description": "Radius of gyration [cm]; null = not evaluable (massless section).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shear_centre_x_cm": {
+          "description": "Shear centre [cm]; null = not evaluable (reference shear force 0).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shear_centre_y_cm": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "twist_per_torsion_moment_deg_per_m_per_n_m": {
+          "description": "Twist rate per torsion moment [(deg/m)/(N m)].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bending_compliance_per_n_cm2",
+        "bending_stiffness_chord_axis_n_cm2",
+        "bending_stiffness_product_n_cm2",
+        "bending_stiffness_vertical_axis_n_cm2",
+        "centroid_x_cm",
+        "centroid_y_cm",
+        "chord_m",
+        "mass_centre_x_cm",
+        "mass_centre_y_cm",
+        "mass_kg_per_m",
+        "neutral_axis_angle_deg",
+        "radius_of_gyration_cm",
+        "shear_centre_x_cm",
+        "shear_centre_y_cm",
+        "twist_per_torsion_moment_deg_per_m_per_n_m"
+      ],
+      "type": "object"
+    },
+    "SummaryStation": {
+      "description": "CROSS SECTION SUMMARY row.",
+      "properties": {
+        "position_m": {
+          "description": "Station coordinate [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "section": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SummarySection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Section values; null if the station has no computed cross-section."
+        },
+        "station": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "position_m",
+        "section",
+        "station"
+      ],
+      "type": "object"
+    },
+    "SummaryStresses": {
+      "description": "Extreme-fibre stresses and Bredt values of a summary row.",
+      "properties": {
+        "bredt_mass_kg_per_m": {
+          "description": "Mass per length of the Bredt part [kg/m].",
+          "format": "double",
+          "type": "number"
+        },
+        "extreme_fibre_sigma_lower_n_per_cm2": {
+          "description": "Bending stress at the lower extreme fibre [N/cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "extreme_fibre_sigma_upper_n_per_cm2": {
+          "description": "Bending stress at the upper extreme fibre (largest signed distance from the neutral axis) [N/cm^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "twist_deg_per_m": {
+          "description": "Twist rate [deg/m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bredt_mass_kg_per_m",
+        "extreme_fibre_sigma_lower_n_per_cm2",
+        "extreme_fibre_sigma_upper_n_per_cm2",
+        "twist_deg_per_m"
+      ],
+      "type": "object"
+    },
+    "Symmetry": {
+      "description": "Symmetry of a distribution.",
+      "oneOf": [
+        {
+          "const": "symmetric",
+          "description": "base distribution or ALS",
+          "type": "string"
+        },
+        {
+          "const": "antisymmetric",
+          "description": "ALA (e.g. aileron)",
+          "type": "string"
+        }
+      ]
+    },
+    "TextEncoding": {
+      "description": "Character set of the deck.",
+      "oneOf": [
+        {
+          "const": "cp850",
+          "description": "DOS code page 850 (original format; also plain ASCII)",
+          "type": "string"
+        },
+        {
+          "const": "utf-8",
+          "description": "UTF-8 with non-ASCII characters",
+          "type": "string"
+        }
+      ]
+    },
+    "WindowBayOut": {
+      "description": "Section in a window row: lower shell and roof joined by the posts (docs/PROJECT.md \"Side openings with a carrying roof\").",
+      "properties": {
+        "axial_stiffness_n": {
+          "description": "Axial stiffness [N], centroid height [cm] and own bending stiffness [N m^2] of [lower shell, roof].",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "bending_stiffness_n_m2": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "centroid_y_cm": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "effective_bending_stiffness_n_m2": {
+          "format": "double",
+          "type": "number"
+        },
+        "full_bending_stiffness_n_m2": {
+          "format": "double",
+          "type": "number"
+        },
+        "interaction": {
+          "description": "Degree of composite action [-] (0 side by side, 1 full section).",
+          "format": "double",
+          "type": "number"
+        },
+        "post_arm_m": {
+          "description": "Lever arm of the section from the middle of its post bay and length of the post bay [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "post_bay_length_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "roof_force_per_moment_per_m": {
+          "description": "Axial force of the roof (compression) per moment MX [1/m] and per shear force Q [-].",
+          "format": "double",
+          "type": "number"
+        },
+        "roof_force_per_shear": {
+          "format": "double",
+          "type": "number"
+        },
+        "separate_bending_stiffness_n_m2": {
+          "description": "EI of the two parts side by side, of the full section and the effective one of the bay [N m^2].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "axial_stiffness_n",
+        "bending_stiffness_n_m2",
+        "centroid_y_cm",
+        "effective_bending_stiffness_n_m2",
+        "full_bending_stiffness_n_m2",
+        "interaction",
+        "post_arm_m",
+        "post_bay_length_m",
+        "roof_force_per_moment_per_m",
+        "roof_force_per_shear",
+        "separate_bending_stiffness_n_m2"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "urn:mulabit:output-schema",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "MULABIT result document: wing load cases (shear force, bending and torsion moment along the span), V-n envelope, longitudinal stability, cross-section strength (stresses, stiffnesses, utilization, RF or MoS), deflections and fuselage sections of one card deck.\n\nALL loads in this document (load-case cut loads, envelopes, section loads, stresses and shear flows) are LIMIT loads. The SCHI allowables are design allowables without a safety factor; the safety factor j is applied only in `strength` (RF = 1 / (j J), MoS = RF - 1). Non-finite numbers are written as null.",
+  "properties": {
+    "deflections": {
+      "description": "BIEG cards: bending deflection and twist per design load case.",
+      "items": {
+        "$ref": "#/$defs/DeflectionOut"
+      },
+      "type": "array"
+    },
+    "diagnostics": {
+      "description": "Messages of the card reader and the card handlers (with line reference), in reading order.",
+      "items": {
+        "$ref": "#/$defs/DiagnosticOut"
+      },
+      "type": "array"
+    },
+    "distributions": {
+      "description": "Lift distributions per MLTH card (Multhopp lifting line).",
+      "items": {
+        "$ref": "#/$defs/MlthRun"
+      },
+      "type": "array"
+    },
+    "fuselage": {
+      "$ref": "#/$defs/FuselageOut",
+      "description": "Fuselage: RULA load cases, fuselage cut loads, RUMP stations."
+    },
+    "geometry": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GeometryOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Wing geometry at the end of the run (last UMR/UMRA card); null without a UMR card."
+    },
+    "input": {
+      "$ref": "#/$defs/Input"
+    },
+    "load_basis": {
+      "$ref": "#/$defs/LoadBasis",
+      "description": "Basis of all loads and stresses in this document: always \"limit\"."
+    },
+    "load_cases": {
+      "description": "Computed load cases (LAST cards, neutral-point cases of LADA, LFS/LAKO cases) in listing order. LIMIT loads.",
+      "items": {
+        "$ref": "#/$defs/LoadCaseOut"
+      },
+      "type": "array"
+    },
+    "lstb": {
+      "description": "LSTB cards: aircraft neutral point and elevator deflections.",
+      "items": {
+        "$ref": "#/$defs/LstbOut"
+      },
+      "type": "array"
+    },
+    "program": {
+      "$ref": "#/$defs/Program"
+    },
+    "regulation_envelopes": {
+      "description": "V-n envelope per LFS card (airworthiness regulation).",
+      "items": {
+        "$ref": "#/$defs/RegulationEnvelope"
+      },
+      "type": "array"
+    },
+    "schema_version": {
+      "description": "Version of this output format (semantic versioning).",
+      "type": "string"
+    },
+    "section_loads": {
+      "$ref": "#/$defs/SectionLoadsOut",
+      "description": "Wing cut loads handed to the cross-section part at the end of the run: envelopes (largest magnitude over the load cases) and the loads per load case. LIMIT loads."
+    },
+    "sections": {
+      "description": "Cross-section stations (STRT; a RUMP card gives a vertical and a horizontal run) in listing order.",
+      "items": {
+        "$ref": "#/$defs/SectionOut"
+      },
+      "type": "array"
+    },
+    "strength": {
+      "$ref": "#/$defs/StrengthOut",
+      "description": "Strength margins per computed station (RF or MoS, never both)."
+    },
+    "summaries": {
+      "description": "Cross-section summaries (STRT/RUMP with a negative last value).",
+      "items": {
+        "$ref": "#/$defs/SummaryOut"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "deflections",
+    "diagnostics",
+    "distributions",
+    "fuselage",
+    "geometry",
+    "input",
+    "load_basis",
+    "load_cases",
+    "lstb",
+    "program",
+    "regulation_envelopes",
+    "schema_version",
+    "section_loads",
+    "sections",
+    "strength",
+    "summaries"
+  ],
+  "title": "MULABIT output",
+  "type": "object"
+}

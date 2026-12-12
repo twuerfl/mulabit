@@ -1,0 +1,9 @@
+# Strength evaluation test configuration (cli/tests/e2e.rs): report the
+# margin of safety MoS = 1/(j J) - 1 instead of the reserve factor, with
+# the original's air density so that J matches examples/legacy/LEGACY.L.
+[model]
+rho_override = 1.24544455
+
+[strength]
+j = 1.5
+margin = "mos"

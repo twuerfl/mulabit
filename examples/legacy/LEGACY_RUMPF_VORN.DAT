@@ -1,0 +1,59 @@
+C ========================================================================
+C MULABIT example deck LEGACY_RUMPF_VORN.DAT: forward fuselage
+C Generic low-wing aircraft of composite construction, based on public
+C data of the Lancair Legacy (POH 2008, three-view drawing).
+C NOT manufacturer data, NOT a substantiation: program demonstration only.
+C Do not use for certification, construction or operation.
+C Sources, assumptions and load derivation: SOURCES.md (same directory).
+C ========================================================================
+C Units: lengths m (x = fuselage station FS in inches * 0.0254, FS 0 =
+C POH datum ahead of the spinner), forces N, moments N m.
+C RULA loads are LIMIT loads. Allowable stresses (SCHI) are design
+C allowables WITHOUT factor of safety; j = 1.5 only in the evaluation:
+C RF = 1/(j J), J = utilization (MAXIMUM SAFETY FACTOR).
+C BIEG is not admitted for fuselage decks (docs/DEFECTS.md F20).
+C
+C Forward fuselage between firewall (FS 64.6, POH p. VI-10) and
+C instrument panel/windshield (FS ~75): closed cross section.
+C Behind it the cabin is open on top (canopy) and is not calculated.
+C Loads on the forward cantilever: engine group 255 kg at its CG
+C FS 40 (x = 1.016 m), nose wheel FS 50 (x = 1.270 m). Load derivation
+C SOURCES.md (23.333/23.361 engine torque, 23.363 side load, 23.499).
+C
+C SCHI: layers (text columns 6-35, from column 41: E_long E_trans G
+C rho sigma_allow tau_allow). ' N' after layer 1: forces in newton, so
+C E, G, sigma, tau in N/cm2 (1 MPa = 100 N/cm2), rho in g/cm3.
+C Material set as in LEGACY.DAT (same stiffnesses and allowable
+C stresses): allowable = design allowable = ultimate / (1.25*1.15)
+C = 0.696 * ultimate strength, WITHOUT factor of safety j; derivation
+C SOURCES.md, section materials. First layer = reference modulus.
+SCHI 01 GFK-Gewebe 0/90                 2500000 2500000 400000 1.9 29600 2780  N
+SCHI 02 GFK-Gewebe +-45                 1270000 1270000 1040000 1.9 5570 14800
+SCHI 03 CFK-UD (Gurt)                   13500000 1000000 500000 1.6 83500 4870
+SCHI 04 PVC-Schaum 80 kg/m3             9500 9500 2700 0.08 97 80
+SCHI 05 nichttragende Huelle            1 1 1 0.001 100000 100000
+C
+C SCHA 1: sandwich 0.5 0/90 + 0.5 +-45 / 10 foam / same
+C SCHA 2: as 1 with CFRP UD cap 2.0 mm (8 cm wide, top and bottom)
+SCHA 1 1 0.5 2 0.5 4 10 2 0.5 1 0.5
+SCHA 2 1 0.5 2 0.5 3 2.0 4 10 2 0.5 1 0.5
+STEG 0
+EINT 1 1 1 0 4  2 2 1 0 -4  3 1 2 0 -4  4 2 2 0 4  5 1 2 50 0
+C
+C Nose wheel case: F_V = 2.25 * static nose wheel load (MTOW, forward CG)
+C minus 2.25 times the inertia force of the engine group as resultant
+C (x_FV = point of action of the resultant), F_H = 0.7 * vertical load
+C at the nose wheel, M_D = F_H * 1.07 m (contact point below the axis).
+RULA 333/361 n=+4.4 + Motormoment       -11003 0 1087 1.016  F
+1.50 0.540 1.90 0.555 2.20 0.559  F
+1.66 1.80 1.90  N
+RULA 333/361 n=-2.2 + Motormoment       5502 0 1087 1.016
+RULA 363 Seitenlast 1.33 g + 1 g        -2501 3326 0 1.016 1.016
+RULA 499 Bugrad 2.25-fach + seitl.      1156 4748 5080 2.506 1.270
+C
+C RUMP: b = b' = half height (side view), top s = 1.03 s_e (cowling
+C transition), bottom s' = 1.06 s_e
+RUMP  1.66 0.546 0.350 0.472 0.350 0.486  *T
+RUMP  1.80 0.551 0.370 0.484 0.370 0.498  *TN
+RUMP  1.90 0.555 0.380 0.490 0.380 0.504
+ENDE

@@ -1,0 +1,2135 @@
+{
+  "$defs": {
+    "AlphaPoint": {
+      "additionalProperties": false,
+      "description": "A point of an alpha distribution polygon.",
+      "properties": {
+        "alpha_deg": {
+          "description": "Angle of attack change [deg].",
+          "format": "double",
+          "type": "number"
+        },
+        "y_m": {
+          "description": "Span station y [m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "y_m",
+        "alpha_deg"
+      ],
+      "type": "object"
+    },
+    "ChordPoint": {
+      "additionalProperties": false,
+      "description": "A point of the chord distribution.",
+      "properties": {
+        "chord_m": {
+          "description": "Chord c(y) [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "y_m": {
+          "description": "Span station y [m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "y_m",
+        "chord_m"
+      ],
+      "type": "object"
+    },
+    "CmHalf": {
+      "anyOf": [
+        {
+          "description": "Constant over the span.",
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "description": "Table over y (`value` = c_m), at least 2 points.",
+          "items": {
+            "$ref": "#/$defs/SpanValue"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "Profile pitching moment coefficient: constant or table over y."
+    },
+    "ContourSection": {
+      "additionalProperties": false,
+      "description": "A section of the contour partition.",
+      "properties": {
+        "chord_pct": {
+          "description": "End point: chordwise position [% of chord].",
+          "format": "double",
+          "type": "number"
+        },
+        "number": {
+          "description": "Section number (1..20), counted from the trailing edge, upper side.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "offset_cm": {
+          "description": "End point: additional offset [cm].",
+          "format": "double",
+          "type": "number"
+        },
+        "search_mode": {
+          "description": "Search mode of the end point: 1 upper side, 2 lower side, 3 leading edge.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "shell": {
+          "description": "Shell number of the section.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "number",
+        "shell",
+        "search_mode",
+        "chord_pct",
+        "offset_cm"
+      ],
+      "type": "object"
+    },
+    "Encoding": {
+      "description": "Character set of the `.dat` deck.",
+      "oneOf": [
+        {
+          "const": "cp850",
+          "description": "DOS code page 850 (original format).",
+          "type": "string"
+        },
+        {
+          "const": "utf-8",
+          "description": "UTF-8.",
+          "type": "string"
+        }
+      ]
+    },
+    "FuselageGeometry": {
+      "additionalProperties": false,
+      "description": "Fuselage geometry of the first fuselage load case.",
+      "properties": {
+        "cut_positions_m": {
+          "description": "Cut positions x_i [m]; absent: the stations of `half_width`.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "forces_in_newton": {
+          "default": false,
+          "description": "Forces in newton (\" N\" after the values), else kgf.",
+          "type": "boolean"
+        },
+        "half_width": {
+          "description": "Half fuselage width a(x) (planform of the fuselage cross sections).",
+          "items": {
+            "$ref": "#/$defs/HalfWidthPoint"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "half_width"
+      ],
+      "type": "object"
+    },
+    "HalfWidthPoint": {
+      "additionalProperties": false,
+      "description": "A point of the fuselage width a(x).",
+      "properties": {
+        "half_width_m": {
+          "description": "Half fuselage width a(x) [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "x_m": {
+          "description": "Fuselage station x [m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x_m",
+        "half_width_m"
+      ],
+      "type": "object"
+    },
+    "Layer": {
+      "additionalProperties": false,
+      "description": "A layer of a shell.",
+      "properties": {
+        "material": {
+          "description": "Material number (`material` steps).",
+          "format": "int64",
+          "type": "integer"
+        },
+        "thickness_distribution": {
+          "description": "Number of the linear distribution giving the thickness [mm] over y.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "thickness_mm": {
+          "description": "Constant thickness [mm]; or give `thickness_distribution`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "material"
+      ],
+      "type": "object"
+    },
+    "LeadingEdgePoint": {
+      "additionalProperties": false,
+      "description": "A point of the leading-edge line.",
+      "properties": {
+        "x_m": {
+          "description": "Leading edge x(y) [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "y_m": {
+          "description": "Span station y [m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "y_m",
+        "x_m"
+      ],
+      "type": "object"
+    },
+    "LineEnding": {
+      "description": "Line ending of the `.dat` deck.",
+      "oneOf": [
+        {
+          "const": "crlf",
+          "description": "CR LF (DOS, original format).",
+          "type": "string"
+        },
+        {
+          "const": "lf",
+          "description": "LF.",
+          "type": "string"
+        }
+      ]
+    },
+    "LoadFactorTables": {
+      "additionalProperties": false,
+      "description": "Own load-factor tables of a collective (end mark 999).",
+      "properties": {
+        "acrobatic": {
+          "description": "Table T2 (acrobatic); absent: unchanged.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "utility": {
+          "description": "Table T (utility), load factors in table order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "utility"
+      ],
+      "type": "object"
+    },
+    "NormalAngles": {
+      "description": "How the contour normal angles of a profile are obtained.",
+      "oneOf": [
+        {
+          "const": "computed",
+          "description": "Computed from the points (format 2: x, y per point).",
+          "type": "string"
+        },
+        {
+          "const": "given",
+          "description": "Given per point (format 3: x, y, normal angle; first x = 100).",
+          "type": "string"
+        }
+      ]
+    },
+    "PositionPoint": {
+      "additionalProperties": false,
+      "description": "A point of a spanwise position line (shear centre, ballast centre).",
+      "properties": {
+        "x_m": {
+          "description": "Chordwise position x(y) [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "y_m": {
+          "description": "Span station y [m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "y_m",
+        "x_m"
+      ],
+      "type": "object"
+    },
+    "ProfilePoint": {
+      "additionalProperties": false,
+      "description": "A contour point of a profile.",
+      "properties": {
+        "normal_angle_rad": {
+          "description": "Contour normal angle [rad] (only with `normal_angles` = \"given\").",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "x_pct": {
+          "description": "x [% of chord].",
+          "format": "double",
+          "type": "number"
+        },
+        "y_pct": {
+          "description": "y [% of chord].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x_pct",
+        "y_pct"
+      ],
+      "type": "object"
+    },
+    "SpanValue": {
+      "additionalProperties": false,
+      "description": "A point of a spanwise table; the meaning of `value` is given by the field holding the table.",
+      "properties": {
+        "value": {
+          "description": "Value at y (unit see the containing field).",
+          "format": "double",
+          "type": "number"
+        },
+        "y_m": {
+          "description": "Span station y [m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "y_m",
+        "value"
+      ],
+      "type": "object"
+    },
+    "StationSpacing": {
+      "additionalProperties": false,
+      "description": "Output-station spacing: from `y_m` on in steps of `step_m` up to the next pair (the last pair up to the tip).",
+      "properties": {
+        "step_m": {
+          "description": "Station step [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "y_m": {
+          "description": "First station of the range [m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "y_m",
+        "step_m"
+      ],
+      "type": "object"
+    },
+    "Step": {
+      "description": "One step of the run (one card of the `.dat` deck), tagged by `type`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Wing planform (card UMR): resets load-case numbering, alpha distributions, cross-section tables, fuselage and envelope state.",
+          "properties": {
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "geometry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WingGeometry"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Planform geometry. Absent: the card has no data (column 21 blank) and only sets the title and restarts the neutral-point case."
+            },
+            "title": {
+              "description": "Wing title (card columns 5-20, at most 16 characters).",
+              "type": "string"
+            },
+            "type": {
+              "const": "planform",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "title"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Planform change (card UMRA): like `planform`, but load-case and layer numbering continue (no reset of the cross-section tables).",
+          "properties": {
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "geometry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WingGeometry"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Planform geometry. Absent: the card has no data (column 21 blank) and only sets the title and restarts the neutral-point case."
+            },
+            "title": {
+              "description": "Wing title (card columns 5-20, at most 16 characters).",
+              "type": "string"
+            },
+            "type": {
+              "const": "planform_change",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "title"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Alpha distribution (cards ALS / ALA): twist, flap or aileron.",
+          "properties": {
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "flap_cm_slope_per_deg": {
+              "description": "Flap moment term -(dc_m/dalpha) per degree [1/deg] (extra word).",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "points": {
+              "description": "Corner points of the alpha polygon (constant beyond the ends; a jump is given by two points with the same y), at most 15.",
+              "items": {
+                "$ref": "#/$defs/AlphaPoint"
+              },
+              "type": "array"
+            },
+            "symmetry": {
+              "$ref": "#/$defs/Symmetry",
+              "description": "Symmetric (ALS) or antisymmetric (ALA). Symmetric distributions must precede the antisymmetric ones."
+            },
+            "type": {
+              "const": "alpha_distribution",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "symmetry",
+            "points"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Multhopp lifting-line solution (card MLTH) for all distributions defined so far.",
+          "properties": {
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "half_lift_slope_per_rad": {
+              "description": "Half the profile lift slope c = dc_a/dalpha / 2 [1/rad]; absent or 0: pi.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "neutral_point_chord_fraction": {
+              "description": "Profile neutral point xi_NP [fraction of chord]; absent: the configured default (`neutral_point_chord_fraction`).",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "sweep_deg": {
+              "description": "Sweep angle [deg] (card column 21); absent: 0.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "multhopp",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Alpha deviations (card ABW), used by the next `multhopp` step.",
+          "properties": {
+            "base_distribution_factor": {
+              "description": "Relative deviation of the base distribution over y (alpha := alpha (1 - value)); empty: no deviations.",
+              "items": {
+                "$ref": "#/$defs/SpanValue"
+              },
+              "type": "array"
+            },
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "distribution_2_deg": {
+              "default": [],
+              "description": "Deviation of distribution 2 over y (value in degrees, subtracted).",
+              "items": {
+                "$ref": "#/$defs/SpanValue"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "alpha_deviation",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "base_distribution_factor"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Mass case (card LADA): masses, output stations, shear-centre line, tail data; the first one after a planform computes the neutral-point case.",
+          "properties": {
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "non_lifting_mass_kg": {
+              "description": "Non-lifting mass G_ntr [kg] (fuselage, payload, ...).",
+              "format": "double",
+              "type": "number"
+            },
+            "shear_center": {
+              "default": [],
+              "description": "Shear-centre line x(y) (elastic axis), at least 2 points for the first mass case.",
+              "items": {
+                "$ref": "#/$defs/PositionPoint"
+              },
+              "type": "array"
+            },
+            "stations": {
+              "default": [],
+              "description": "Output stations as (y, step) ranges.",
+              "items": {
+                "$ref": "#/$defs/StationSpacing"
+              },
+              "type": "array"
+            },
+            "summary": {
+              "description": "Load-case summary rows instead of the full load-case printout (option *S / *SN); absent: unchanged.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "tail": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TailData"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Tail data; absent: unchanged (first mass case: zero)."
+            },
+            "total_mass_kg": {
+              "description": "Total mass G_ges [kg].",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "mass_case",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "total_mass_kg",
+            "non_lifting_mass_kg"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Ballast distribution (card BALL).",
+          "properties": {
+            "center_of_gravity": {
+              "default": [],
+              "description": "Ballast centre of gravity x(y); empty: none.",
+              "items": {
+                "$ref": "#/$defs/PositionPoint"
+              },
+              "type": "array"
+            },
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "mass_per_length_kg_per_m": {
+              "description": "Ballast mass per length over y [kg/m] (`value`).",
+              "items": {
+                "$ref": "#/$defs/SpanValue"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "ballast",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "mass_per_length_kg_per_m"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Load case (card LAST), computed immediately.",
+          "properties": {
+            "ballast_marker": {
+              "default": 0,
+              "description": "Ballast marker (0: without ballast, 1: with ballast).",
+              "format": "int64",
+              "type": "integer"
+            },
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "distributions": {
+              "default": [],
+              "description": "Numbers of the alpha distributions superposed (2, 3, ...).",
+              "items": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "load_factor": {
+              "description": "Limit load factor n (total).",
+              "format": "double",
+              "type": "number"
+            },
+            "speed_kmh": {
+              "description": "Equivalent air speed [km/h].",
+              "format": "double",
+              "type": "number"
+            },
+            "tail_correction": {
+              "default": false,
+              "description": "Tail correction (n = total load factor, wing load corrected by the tail load).",
+              "type": "boolean"
+            },
+            "title": {
+              "description": "Load-case title (card columns 5-30, at most 26 characters).",
+              "type": "string"
+            },
+            "type": {
+              "const": "load_case",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "load_factor",
+            "speed_kmh"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Point load (card PKTL, extension of the original card format) of the next `load_case`.",
+          "properties": {
+            "bending_moment_n_m": {
+              "description": "Concentrated moment about the x axis [N m], sign of MB (as the moment of an upward force outboard of the cut); needs `x_m` and `torsion_moment_n_m`.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "force_n": {
+              "description": "Force normal to the deck plane [N], positive like the lift.",
+              "format": "double",
+              "type": "number"
+            },
+            "torsion_moment_n_m": {
+              "description": "Concentrated moment about the y axis [N m], sign of MD (nose up positive); needs `x_m` (values are positional).",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "point_load",
+              "type": "string"
+            },
+            "x_m": {
+              "description": "Chordwise application point x [m] (axes of the shear-centre line of the mass case); absent: on the reference axis.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "y_m": {
+              "description": "Span station [m] (0 .. half span).",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "y_m",
+            "force_n"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Load-case collective (card LAKO) for the next `regulation_envelope`.",
+          "properties": {
+            "codes": {
+              "description": "Load-case codes (see the manual / docs/CARDS.md); the last code must be < 997.",
+              "items": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "end_mark": {
+              "description": "End mark: 998 = LFSM presets, 997 = FAR presets, 999 = own load-factor tables follow.",
+              "format": "int64",
+              "type": "integer"
+            },
+            "tables": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LoadFactorTables"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Own load-factor tables (only with end mark 999)."
+            },
+            "text": {
+              "default": "",
+              "description": "Title text line following the card (columns 1-80).",
+              "type": "string"
+            },
+            "type": {
+              "const": "load_case_collective",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "codes",
+            "end_mark"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Regulation envelope V-n (card LFS): computes all load cases of the collective.",
+          "properties": {
+            "acrobatic": {
+              "description": "Acrobatic category (table T2) instead of utility (table T).",
+              "type": "boolean"
+            },
+            "ballast_marker": {
+              "description": "Ballast marker (> 0: with ballast).",
+              "format": "int64",
+              "type": "integer"
+            },
+            "ca_max": {
+              "description": "Maximum lift coefficient c_a,max.",
+              "format": "double",
+              "type": "number"
+            },
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "cw_min": {
+              "description": "Minimum drag coefficient c_w,min (for V_D).",
+              "format": "double",
+              "type": "number"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "flap_ca_max": {
+              "description": "Maximum lift coefficient with flaps; absent: 0.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "regulation_envelope",
+              "type": "string"
+            },
+            "v1_kmh": {
+              "description": "Speed V1 [km/h] (meaning per regulation).",
+              "format": "double",
+              "type": "number"
+            },
+            "v2_kmh": {
+              "description": "Speed V2 [km/h] (meaning per regulation).",
+              "format": "double",
+              "type": "number"
+            },
+            "v3_kmh": {
+              "description": "Speed V3 [km/h] (meaning per regulation).",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "ca_max",
+            "cw_min",
+            "v1_kmh",
+            "v2_kmh",
+            "v3_kmh",
+            "acrobatic",
+            "ballast_marker"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Longitudinal stability (card LSTB): neutral point and elevator deflections of the load cases with n = 1.",
+          "properties": {
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "delta_alpha_h_deg": {
+              "description": "Zero-lift angle wing minus tail Delta alpha_H [deg].",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "downwash_factor": {
+              "description": "Downwash factor beta_L.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "elevator_chord_pct": {
+              "description": "Elevator chord ratio [% of tail chord].",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "tail_area_m2": {
+              "description": "Horizontal tail area F_H [m^2]; absent: from the mass case.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "tail_aspect_ratio": {
+              "description": "Tail aspect ratio Lambda_H.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "tail_height_m": {
+              "description": "Height of the tail above the wing z_L [m]; absent on a card with values: 0.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "longitudinal_stability",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Airfoil contour (card PROF) for the cross sections.",
+          "properties": {
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "line_label": {
+              "description": "Label in columns 1-6 of every point line.",
+              "type": "string"
+            },
+            "name": {
+              "description": "Profile name (text of the card line after \"PROF \").",
+              "type": "string"
+            },
+            "normal_angles": {
+              "$ref": "#/$defs/NormalAngles",
+              "description": "Normal angles computed from the points or given per point."
+            },
+            "number": {
+              "description": "Profile number (columns 7-8 of the first point line, -9..99); -1 is customary with computed normal angles.",
+              "format": "int64",
+              "type": "integer"
+            },
+            "points": {
+              "description": "Contour points from the trailing edge over the upper side to the nose and back; the last point equals the first (closes the contour, ends the card).",
+              "items": {
+                "$ref": "#/$defs/ProfilePoint"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "profile",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "line_label",
+            "number",
+            "normal_angles",
+            "points"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Material / laminate properties (card SCHI).",
+          "properties": {
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "density_g_per_cm3": {
+              "description": "Density [g/cm^3].",
+              "format": "double",
+              "type": "number"
+            },
+            "e_chordwise_per_cm2": {
+              "description": "Chordwise Young's modulus [force unit/cm^2].",
+              "format": "double",
+              "type": "number"
+            },
+            "e_spanwise_per_cm2": {
+              "description": "Spanwise Young's modulus [force unit/cm^2]; the first material's value is the reference modulus of the printed bending stresses.",
+              "format": "double",
+              "type": "number"
+            },
+            "forces_in_newton": {
+              "default": false,
+              "description": "Forces in newton (\"N\" after the values); effective on the first material only.",
+              "type": "boolean"
+            },
+            "name": {
+              "description": "Name (card columns 6-40, at most 35 characters; not used).",
+              "type": "string"
+            },
+            "restart_numbering": {
+              "default": false,
+              "description": "Restart the material numbering at 1 (\"1\" in column 5).",
+              "type": "boolean"
+            },
+            "shear_modulus_per_cm2": {
+              "description": "Shear modulus [force unit/cm^2].",
+              "format": "double",
+              "type": "number"
+            },
+            "sigma_allowable_per_cm2": {
+              "description": "Allowable normal stress (design value without safety factor) [force unit/cm^2].",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "tau_allowable_per_cm2": {
+              "description": "Allowable shear stress [force unit/cm^2]; given together with `sigma_allowable_per_cm2`.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "material",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "e_spanwise_per_cm2",
+            "e_chordwise_per_cm2",
+            "shear_modulus_per_cm2",
+            "density_g_per_cm3"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Spanwise linear distributions (card LIVT), e.g. layer thicknesses referenced by shells.",
+          "properties": {
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "distributions": {
+              "description": "One table per distribution (value e.g. a thickness [mm]).",
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/SpanValue"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "linear_distributions",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "distributions"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Shell layup (card SCHA).",
+          "properties": {
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "layers": {
+              "description": "Layers from outside to inside.",
+              "items": {
+                "$ref": "#/$defs/Layer"
+              },
+              "type": "array"
+            },
+            "number": {
+              "description": "Shell number (>= 1; 0 clears all shell layups).",
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": {
+              "const": "shell",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "number",
+            "layers"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Webs (card STEG).",
+          "properties": {
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "webs",
+              "type": "string"
+            },
+            "webs": {
+              "default": [],
+              "description": "Webs of this card.",
+              "items": {
+                "$ref": "#/$defs/Web"
+              },
+              "type": "array"
+            },
+            "zero_web_count": {
+              "description": "A final web number 0: sets the number of webs to 0 (a contour without webs) and ends the card.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Partition of the contour into shell sections (card EINT).",
+          "properties": {
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "sections": {
+              "description": "Sections of this card.",
+              "items": {
+                "$ref": "#/$defs/ContourSection"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "partition",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "sections"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Wing cross sections to compute (card STRT).",
+          "properties": {
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "stations_m": {
+              "description": "Span positions [m].",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "straight_contour": {
+              "default": false,
+              "description": "Straight contour pieces (option *Q).",
+              "type": "boolean"
+            },
+            "summary": {
+              "default": false,
+              "description": "Print the summaries (OLD SUMMARY, CROSS SECTION SUMMARY, TOTAL MASS) after the sections (last value written negative).",
+              "type": "boolean"
+            },
+            "torsion_detail": {
+              "description": "Additional torsion / shear-force printout (option *T / *TN); absent: unchanged.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "wing_sections",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "stations_m"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Bending and torsion deflection (card BIEG).",
+          "properties": {
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "load_cases": {
+              "default": [],
+              "description": "Load cases; empty: all design load cases.",
+              "items": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "deflection",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Fuselage load case (card RULA).",
+          "properties": {
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "geometry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FuselageGeometry"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Fuselage geometry: required on the first fuselage load case after a planform or a `wing_sections` step, not allowed on the others."
+            },
+            "horizontal_force": {
+              "description": "Horizontal force F_H [force unit].",
+              "format": "double",
+              "type": "number"
+            },
+            "horizontal_force_x_m": {
+              "description": "Load point of F_H [m]; absent: that of F_V.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "title": {
+              "description": "Title (card columns 6-40, at most 35 characters).",
+              "type": "string"
+            },
+            "torsion_moment": {
+              "description": "Torsion moment M_D [force unit m].",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "fuselage_load_case",
+              "type": "string"
+            },
+            "vertical_force": {
+              "description": "Vertical force F_V [force unit].",
+              "format": "double",
+              "type": "number"
+            },
+            "vertical_force_x_m": {
+              "description": "Load point of F_V [m].",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "vertical_force",
+            "horizontal_force",
+            "torsion_moment",
+            "vertical_force_x_m"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Fuselage point load (card RUPL, extension of the original card format) of the next `fuselage_load_case`.",
+          "properties": {
+            "clamp_x_m": {
+              "description": "Clamp side of the cantilever [m]: any station on the clamp side of the cuts, e.g. the clamp section.",
+              "format": "double",
+              "type": "number"
+            },
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "horizontal_force_n": {
+              "description": "Horizontal force [N] (as F_H; horizontal load case).",
+              "format": "double",
+              "type": "number"
+            },
+            "torsion_moment_n_m": {
+              "description": "Torsion moment [N m] (as M_D; horizontal load case).",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "fuselage_point_load",
+              "type": "string"
+            },
+            "vertical_force_n": {
+              "description": "Vertical force [N], up positive (as F_V; vertical load case).",
+              "format": "double",
+              "type": "number"
+            },
+            "x_m": {
+              "description": "Fuselage station of the load [m].",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "x_m",
+            "vertical_force_n",
+            "horizontal_force_n",
+            "torsion_moment_n_m",
+            "clamp_x_m"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Fuselage cross section (card RUMP).",
+          "properties": {
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "contour_points": {
+              "description": "Number of contour points (option *P, 3rd word); absent: 37.",
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "cutout_bay_arm_m": {
+              "description": "Cutout bay: x of the section minus x of the bay middle [m] (8th word, extension; with `cutout_bay_length_m`): the torsion of the open section is carried by the side-wall couple between the frames bounding the bay.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "cutout_bay_length_m": {
+              "description": "Cutout bay length between the bounding frames [m] (9th word).",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "floor_depth_m": {
+              "description": "Floor depth below the axis [m] (7th word, extension of the card format): the contour below it becomes a straight floor (wing-box upper surface); absent: the full contour.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "half_width_m": {
+              "description": "Half width a [m] (not used: a(x) comes from the fuselage geometry).",
+              "format": "double",
+              "type": "number"
+            },
+            "lower_height_m": {
+              "description": "Lower half height b' [m].",
+              "format": "double",
+              "type": "number"
+            },
+            "lower_shape_m": {
+              "description": "Lower shape parameter s' [m] (>= 0).",
+              "format": "double",
+              "type": "number"
+            },
+            "straight_contour": {
+              "default": false,
+              "description": "Straight contour pieces (option *Q).",
+              "type": "boolean"
+            },
+            "summary": {
+              "default": false,
+              "description": "Print the fuselage summaries after this section (s' written negative).",
+              "type": "boolean"
+            },
+            "torsion_detail": {
+              "description": "Additional torsion / shear-force printout (option *T / *TN); absent: unchanged.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "fuselage_section",
+              "type": "string"
+            },
+            "upper_height_m": {
+              "description": "Upper half height b [m].",
+              "format": "double",
+              "type": "number"
+            },
+            "upper_shape_m": {
+              "description": "Upper shape parameter s [m].",
+              "format": "double",
+              "type": "number"
+            },
+            "window_bay": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WindowBayInput"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Window row (10th to 15th word, extension; with `cutout_bay_length_m`): the side openings leave a lower shell and a roof, joined by posts (docs/PROJECT.md \"Side openings with a carrying roof\")."
+            },
+            "x_m": {
+              "description": "Fuselage station x_R [m].",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "x_m",
+            "half_width_m",
+            "upper_height_m",
+            "upper_shape_m",
+            "lower_height_m",
+            "lower_shape_m"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "End of the run (card ENDE).",
+          "properties": {
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "echo_input": {
+              "description": "Echo of the input at the end of the listing (option *P / *PN); absent: on.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "end",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Lines passed verbatim (unknown cards, cards the converter cannot represent, cards rejected by the program).",
+          "properties": {
+            "comment": {
+              "description": "Comment lines written before the card. A line starting with \"C\" is written as is, an empty string is a blank line, any other text gets the prefix \"C \".",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dat_lines": {
+              "description": "Verbatim `.dat` lines of this card (formatting hint from a conversion). Used by the `.dat` writer only if they encode exactly the values of this step; otherwise the card is written canonically. Remove or ignore when editing.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "lines": {
+              "description": "The lines, written as they are.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "reason": {
+              "description": "Why the converter kept these lines verbatim (informative).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "raw",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "lines"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Symmetry": {
+      "description": "Symmetry of an alpha distribution.",
+      "oneOf": [
+        {
+          "const": "symmetric",
+          "description": "Symmetric (card ALS): twist, flaps.",
+          "type": "string"
+        },
+        {
+          "const": "antisymmetric",
+          "description": "Antisymmetric (card ALA): ailerons. The first antisymmetric distribution is preceded by the stationary roll distribution, which the program creates itself (it takes the next distribution number).",
+          "type": "string"
+        }
+      ]
+    },
+    "TailData": {
+      "additionalProperties": false,
+      "description": "Tail data of a mass case (LADA set 3).",
+      "properties": {
+        "cg_offset_m": {
+          "description": "x offset of the aircraft centre of gravity behind the shear centre at the root [m] (DXSP).",
+          "format": "double",
+          "type": "number"
+        },
+        "delta_alpha_h_deg": {
+          "description": "Zero-lift angle wing minus tail Delta alpha_H [deg] (used by the longitudinal stability); absent: not given.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fuselage_neutral_point_shift_m": {
+          "description": "Neutral-point shift due to the fuselage [m] (DXNR).",
+          "format": "double",
+          "type": "number"
+        },
+        "tail_area_m2": {
+          "description": "Tail area [m^2] (FLTW).",
+          "format": "double",
+          "type": "number"
+        },
+        "tail_arm_m": {
+          "description": "Tail lever arm L_H [m] (DLH).",
+          "format": "double",
+          "type": "number"
+        },
+        "tail_chord_m": {
+          "description": "Mean tail chord [m] (TLTW).",
+          "format": "double",
+          "type": "number"
+        },
+        "tail_cm0": {
+          "description": "Zero-lift pitching moment coefficient of the tail-off aircraft (CMNL).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cg_offset_m",
+        "tail_arm_m",
+        "tail_cm0",
+        "tail_chord_m",
+        "tail_area_m2",
+        "fuselage_neutral_point_shift_m"
+      ],
+      "type": "object"
+    },
+    "Web": {
+      "additionalProperties": false,
+      "description": "A web.",
+      "properties": {
+        "last": {
+          "default": false,
+          "description": "Last web: sets the number of webs to `number` (written negative).",
+          "type": "boolean"
+        },
+        "lower_chord_pct": {
+          "description": "Lower end: chordwise position [% of chord].",
+          "format": "double",
+          "type": "number"
+        },
+        "lower_offset_cm": {
+          "description": "Lower end: additional offset [cm].",
+          "format": "double",
+          "type": "number"
+        },
+        "number": {
+          "description": "Web number (>= 1).",
+          "format": "int64",
+          "type": "integer"
+        },
+        "shell": {
+          "description": "Shell number of the web layup.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "upper_chord_pct": {
+          "description": "Upper end: chordwise position [% of chord].",
+          "format": "double",
+          "type": "number"
+        },
+        "upper_offset_cm": {
+          "description": "Upper end: additional offset [cm].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "number",
+        "shell",
+        "upper_chord_pct",
+        "upper_offset_cm",
+        "lower_chord_pct",
+        "lower_offset_cm"
+      ],
+      "type": "object"
+    },
+    "WindowBayInput": {
+      "additionalProperties": false,
+      "description": "Position of a fuselage section in a window row (RUMP words 10 to 15).",
+      "properties": {
+        "closed_aft": {
+          "description": "The roof joins the closed shell at the aft end of the row.",
+          "type": "boolean"
+        },
+        "closed_forward": {
+          "description": "The roof joins the closed shell at the forward end of the row.",
+          "type": "boolean"
+        },
+        "post_arm_m": {
+          "description": "x of the section minus x of the middle of its post bay [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "post_bay_length_m": {
+          "description": "Length of the post bay (post centre to post centre) [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "post_stiffness_mn_per_m2": {
+          "description": "Shear stiffness of the posts of both sides per length of the row [MN/m^2]; 0: no posts.",
+          "format": "double",
+          "type": "number"
+        },
+        "row_length_m": {
+          "description": "Length of the window row [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "row_position_m": {
+          "description": "Post-bay middle from the forward end of the row [m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "post_arm_m",
+        "post_bay_length_m",
+        "row_position_m",
+        "row_length_m",
+        "closed_forward",
+        "closed_aft",
+        "post_stiffness_mn_per_m2"
+      ],
+      "type": "object"
+    },
+    "WingGeometry": {
+      "additionalProperties": false,
+      "description": "Planform geometry of a `planform` step.",
+      "properties": {
+        "chord": {
+          "description": "Chord distribution c(y) from the root to the tip (b/2 = last y).",
+          "items": {
+            "$ref": "#/$defs/ChordPoint"
+          },
+          "type": "array"
+        },
+        "leading_edge": {
+          "default": [],
+          "description": "Leading edge x_LE(y).",
+          "items": {
+            "$ref": "#/$defs/LeadingEdgePoint"
+          },
+          "type": "array"
+        },
+        "profile_cm_half": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CmHalf"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Zero-lift pitching moment coefficient c_m of the profile about its neutral point, nose-up positive, referred to the chord squared (the full coefficient, despite the name of the field); a number (constant) or a table over y. Absent: 0."
+        },
+        "tip_ellipse_leading_edge_offset_m": {
+          "description": "Leading-edge offset at the end of the elliptic tip [m] (extra word of the leading-edge set, cross-section part only).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tip_ellipse_length_m": {
+          "description": "Length of the elliptic tip [m] (extra word of the chord set).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "chord"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "urn:mulabit:input-schema",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "MULABIT input document: the card deck of one run as an ordered list of steps in domain terms. Equivalent to the `.dat` card deck (`mulabit convert` converts in both directions). All loads are LIMIT loads.",
+  "properties": {
+    "encoding": {
+      "$ref": "#/$defs/Encoding",
+      "default": "cp850",
+      "description": "Character set of the `.dat` deck written from this document (titles and comments are stored as Unicode here)."
+    },
+    "format": {
+      "description": "Always \"mulabit-input\".",
+      "type": "string"
+    },
+    "line_ending": {
+      "$ref": "#/$defs/LineEnding",
+      "default": "crlf",
+      "description": "Line ending of the `.dat` deck written from this document."
+    },
+    "schema_version": {
+      "description": "Version of this input format (semantic versioning), currently \"1.0.0\".",
+      "type": "string"
+    },
+    "steps": {
+      "description": "The steps in processing order.",
+      "items": {
+        "$ref": "#/$defs/Step"
+      },
+      "type": "array"
+    },
+    "trailing_lines": {
+      "description": "Lines after the last step (after the end card): written verbatim, not read by the program.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "format",
+    "schema_version",
+    "steps"
+  ],
+  "title": "MULABIT input",
+  "type": "object"
+}

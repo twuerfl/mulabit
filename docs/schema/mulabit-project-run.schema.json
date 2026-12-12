@@ -1,0 +1,4388 @@
+{
+  "$defs": {
+    "AbdOut": {
+      "description": "The stiffness matrices and smeared constants of a zone.",
+      "properties": {
+        "a_n_per_mm": {
+          "description": "A [N/mm] (rows x, y, xy).",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "b_n": {
+          "description": "B [N] (first layer outside, z up).",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "coupling_ratio": {
+          "description": "max |B| / (max |A| h) [-]: 0 for a symmetric stack.",
+          "format": "double",
+          "type": "number"
+        },
+        "d_n_mm": {
+          "description": "D [N mm].",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "e_x_mpa": {
+          "description": "Smeared membrane moduli [MPa]; null if A is singular.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "e_y_mpa": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "g_xy_mpa": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "nu_xy": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shear_extension_ratio": {
+          "description": "max(|A16|, |A26|) / A11 [-]: 0 for a balanced stack.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "a_n_per_mm",
+        "b_n",
+        "coupling_ratio",
+        "d_n_mm",
+        "e_x_mpa",
+        "e_y_mpa",
+        "g_xy_mpa",
+        "nu_xy",
+        "shear_extension_ratio"
+      ],
+      "type": "object"
+    },
+    "BucklingMode": {
+      "description": "Governing instability.",
+      "oneOf": [
+        {
+          "const": "panel",
+          "description": "Panel buckling (Ritz).",
+          "type": "string"
+        },
+        {
+          "const": "wrinkling",
+          "description": "Face wrinkling (sandwich).",
+          "type": "string"
+        },
+        {
+          "const": "dimpling",
+          "description": "Intracell dimpling (honeycomb sandwich).",
+          "type": "string"
+        },
+        {
+          "const": "crimping",
+          "description": "Shear crimping: the faces shift against each other, only the core resists (sandwich).",
+          "type": "string"
+        },
+        {
+          "const": "column_buckling",
+          "description": "Column buckling of a cap on the elastic foundation of the web or wall (\"Gurtknicken\").",
+          "type": "string"
+        },
+        {
+          "const": "crippling",
+          "description": "Local crippling of the plate elements of a cap profile (empirical curve).",
+          "type": "string"
+        }
+      ]
+    },
+    "BucklingReport": {
+      "description": "Buckling section of the run document.",
+      "properties": {
+        "edges": {
+          "description": "\"simply_supported\" or \"clamped\".",
+          "type": "string"
+        },
+        "panels": {
+          "description": "Every panel at every computed station.",
+          "items": {
+            "$ref": "#/$defs/PanelResult"
+          },
+          "type": "array"
+        },
+        "zones": {
+          "description": "Per zone the governing panel.",
+          "items": {
+            "$ref": "#/$defs/ZoneBuckling"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "edges",
+        "panels",
+        "zones"
+      ],
+      "type": "object"
+    },
+    "CapCrippling": {
+      "description": "Spar-cap crippling: the cap strip as a column on the elastic (Winkler) foundation of the web ([`crate::buckling::foundation`]).",
+      "properties": {
+        "axial_stiffness_n": {
+          "description": "Axial stiffness EA of a sill cap profile [N] (its force is the section run's force times EA / EA of the run); null: spar caps.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bending_stiffness_n_mm2": {
+          "description": "Bending stiffness of the cap out of the skin plane, D*11 b [N mm^2] (D* = D - B A^-1 B of the cap stack, b = cap width).",
+          "format": "double",
+          "type": "number"
+        },
+        "compressive_force_n": {
+          "description": "Compressive force of the cap in the governing case [N] (LIMIT).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "critical_force_n": {
+          "description": "Critical compressive force of the cap [N]; null: not evaluated.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "foundation_modulus_n_per_mm2": {
+          "description": "Foundation modulus k = (1/a22)/h of the web (a sill cap: 3 D22*/h^3 of the side wall) [N/mm^2]; null: the web or wall has no lay-up zone (spar cap: not evaluated; sill cap: Euler column).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "web_height_mm": {
+          "description": "Web height carrying the cap [mm] (a sill cap: width of the side wall panel below it).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "axial_stiffness_n",
+        "bending_stiffness_n_mm2",
+        "compressive_force_n",
+        "critical_force_n",
+        "foundation_modulus_n_per_mm2",
+        "web_height_mm"
+      ],
+      "type": "object"
+    },
+    "CgLimitSummary": {
+      "description": "CG limits at one mass, global x [m].",
+      "properties": {
+        "aft_x_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "forward_x_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "mass_kg": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "aft_x_m",
+        "forward_x_m",
+        "mass_kg"
+      ],
+      "type": "object"
+    },
+    "CheckDiagnostic": {
+      "description": "A consistency diagnostic.",
+      "properties": {
+        "check": {
+          "description": "Identifier of the check.",
+          "type": "string"
+        },
+        "component": {
+          "description": "Component concerned (\"wing\", \"horizontal_tail\", \"vertical_tail\", \"fuselage\", \"mass_cases\", \"load_cases\").",
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/CheckSeverity"
+        }
+      },
+      "required": [
+        "check",
+        "component",
+        "message",
+        "severity"
+      ],
+      "type": "object"
+    },
+    "CheckSeverity": {
+      "description": "Severity of a project diagnostic.",
+      "enum": [
+        "info",
+        "warning",
+        "error"
+      ],
+      "type": "string"
+    },
+    "ComponentKind": {
+      "description": "Kind of a generated deck.",
+      "enum": [
+        "wing",
+        "horizontal_tail",
+        "vertical_tail",
+        "fuselage_segment"
+      ],
+      "type": "string"
+    },
+    "ComponentMargins": {
+      "description": "Smallest margins of one component or control surface.",
+      "properties": {
+        "component": {
+          "description": "\"wing\", \"wing/aileron\", \"fuselage/rear\", ...",
+          "type": "string"
+        },
+        "critical": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MarginRecord"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The smaller one of `strength` and `stability`; null if nothing was evaluated."
+        },
+        "damage_tolerance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MarginRecord"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Smallest damage-tolerance margin of the zones marked `pse`; a separate substantiation, not part of `critical`. Absent without one."
+        },
+        "stability": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MarginRecord"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Smallest stability margin (buckling, wrinkling, dimpling, column buckling, crippling)."
+        },
+        "strength": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MarginRecord"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Smallest strength margin (section and ply strength)."
+        }
+      },
+      "required": [
+        "component",
+        "critical",
+        "stability",
+        "strength"
+      ],
+      "type": "object"
+    },
+    "ComponentSummary": {
+      "description": "Summary of one component deck.",
+      "properties": {
+        "deck_name": {
+          "description": "File name stem of the deck.",
+          "type": "string"
+        },
+        "governing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GoverningStation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Station with the smallest margin; null without computed stations."
+        },
+        "kind": {
+          "$ref": "#/$defs/ComponentKind"
+        },
+        "load_case_count": {
+          "description": "Load cases computed (LAST cards; fuselage: RULA cards).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "\"wing\", \"horizontal_tail\" or the fuselage segment name.",
+          "type": "string"
+        },
+        "root_loads": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RootLoads"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Envelope of the cut loads at the root (wing: first station; fuselage: station of the largest bending moment); null without section loads."
+        },
+        "run_errors": {
+          "description": "Error and warning messages of the deck run.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "run_warnings": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "deck_name",
+        "governing",
+        "kind",
+        "load_case_count",
+        "name",
+        "root_loads",
+        "run_errors",
+        "run_warnings"
+      ],
+      "type": "object"
+    },
+    "Construction": {
+      "description": "Construction of a zone.",
+      "oneOf": [
+        {
+          "const": "sandwich",
+          "description": "A core is present.",
+          "type": "string"
+        },
+        {
+          "const": "solid_laminate",
+          "description": "Plies only.",
+          "type": "string"
+        }
+      ]
+    },
+    "ControlSurfaceModel": {
+      "description": "How the control surfaces enter the stick model.",
+      "oneOf": [
+        {
+          "const": "rigid",
+          "description": "Rigid point masses on the nearest node of the parent (no hinge rotation).",
+          "type": "string"
+        },
+        {
+          "const": "hinged",
+          "description": "Beams of their own along the hinge line, joined to the parent at the two hinges with the rotation about the hinge axis released and held by the actuator (spring or rigid).",
+          "type": "string"
+        }
+      ]
+    },
+    "ControlSystemLoad": {
+      "description": "Control-system limit load (CS 23.395, 23.397).",
+      "properties": {
+        "actuator_force_n": {
+          "description": "Actuator (pushrod) force of the design hinge moment [N]; null without a horn arm.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "design_hinge_moment_n_m": {
+          "description": "Design hinge moment of the control system [N m].",
+          "format": "double",
+          "type": "number"
+        },
+        "dual_actuator_force_n": {
+          "description": "Actuator force of the 23.399(b) moment (both pilots in the same direction) [N]; null without dual controls or horn arm.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "dual_controls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DualControlLoad"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Dual controls (`pilot_control.dual`): the 23.399 loads; null with a single control or without a pilot control."
+        },
+        "max_hinge_moment_case": {
+          "type": "string"
+        },
+        "max_hinge_moment_n_m": {
+          "description": "Largest |hinge moment| of the cases [N m] and its case.",
+          "format": "double",
+          "type": "number"
+        },
+        "pilot_forces_n": {
+          "description": "Limit pilot forces (max, min) of CS 23.397(b) [N], if a pilot control is given.",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "format": "double",
+              "type": "number"
+            },
+            {
+              "format": "double",
+              "type": "number"
+            }
+          ],
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "rudder_pilot_forces_n": {
+          "description": "Ruddervator: limit pilot forces (max, min) of the rudder axis [N], acting together with `pilot_forces_n` of the elevator axis (FAA AC 23-9, par. 5f); absent for other surfaces.",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "format": "double",
+              "type": "number"
+            },
+            {
+              "format": "double",
+              "type": "number"
+            }
+          ],
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "rule": {
+          "$ref": "#/$defs/ControlSystemRule"
+        }
+      },
+      "required": [
+        "actuator_force_n",
+        "design_hinge_moment_n_m",
+        "dual_actuator_force_n",
+        "dual_controls",
+        "max_hinge_moment_case",
+        "max_hinge_moment_n_m",
+        "pilot_forces_n",
+        "rudder_pilot_forces_n",
+        "rule"
+      ],
+      "type": "object"
+    },
+    "ControlSystemRule": {
+      "description": "The rule that sets the control-system hinge moment.",
+      "oneOf": [
+        {
+          "const": "hinge_moment125",
+          "description": "125 % of the computed hinge moment (CS 23.395(a)).",
+          "type": "string"
+        },
+        {
+          "const": "pilot_maximum",
+          "description": "Limited to the maximum pilot force (CS 23.395(a)(1), 23.397(b)).",
+          "type": "string"
+        },
+        {
+          "const": "pilot_minimum",
+          "description": "Raised to the minimum pilot force (CS 23.397(b)).",
+          "type": "string"
+        }
+      ]
+    },
+    "CrimpingResult": {
+      "description": "Shear crimping of a sandwich panel: the load case with the smallest margin ([`sandwich::crimping_factor`]).",
+      "properties": {
+        "load_case": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "load_case_title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "load_factor": {
+          "description": "Critical load factor relative to the LIMIT load.",
+          "format": "double",
+          "type": "number"
+        },
+        "margin": {
+          "description": "RF or MoS (see `margin_kind` of the run).",
+          "format": "double",
+          "type": "number"
+        },
+        "sufficient": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "load_case",
+        "load_case_title",
+        "load_factor",
+        "margin",
+        "sufficient"
+      ],
+      "type": "object"
+    },
+    "Criterion": {
+      "description": "Criterion of a construction.",
+      "oneOf": [
+        {
+          "const": "ultimate",
+          "description": "Sandwich: no buckling up to ULTIMATE load, RF = lambda/j.",
+          "type": "string"
+        },
+        {
+          "const": "limit",
+          "description": "Thin solid laminate: no buckling up to LIMIT load, RF = lambda (post-buckling beyond limit allowed; strength via the stress RF).",
+          "type": "string"
+        }
+      ]
+    },
+    "CutLoad": {
+      "description": "A cut load with its load case.",
+      "properties": {
+        "load_case": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "load_case_title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "description": "Value (N or N m).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "load_case",
+        "load_case_title",
+        "value"
+      ],
+      "type": "object"
+    },
+    "DamageToleranceZone": {
+      "description": "Damage tolerance of one zone marked `pse`.",
+      "properties": {
+        "allowable_microstrain": {
+          "description": "No-growth strain in this direction [1e-6] (magnitude).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "angle_deg": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "component": {
+          "description": "Owner key (\"wing\", \"wing/aileron\", \"fuselage/rear\", ...).",
+          "type": "string"
+        },
+        "layer": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "load_case_title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "margin": {
+          "description": "RF = allowable/strain or MoS = RF - 1 (see `margin_kind`).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ply_material": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stack": {
+          "type": "string"
+        },
+        "station_m": {
+          "description": "Governing station, layer (1-based in the stack), ply and load case; null if nothing was evaluated (no ply material of the stack has a no-growth strain, or no load).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "strain_microstrain": {
+          "description": "Fibre strain at LIMIT load [1e-6], tension positive.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sufficient": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "zone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "allowable_microstrain",
+        "angle_deg",
+        "component",
+        "layer",
+        "load_case_title",
+        "margin",
+        "ply_material",
+        "stack",
+        "station_m",
+        "strain_microstrain",
+        "sufficient",
+        "zone"
+      ],
+      "type": "object"
+    },
+    "Deformation": {
+      "description": "Dominant deformation of a mode (local beam axes: vertical = local z, in-plane = local y; the fuselage: vertical and lateral bending; the vertical tail: \"vertical\" = out of its plane, i.e. lateral bending of the fin, in-plane = fore-aft; a surface with dihedral, V-tail: normal to and in the plane of each panel).",
+      "oneOf": [
+        {
+          "enum": [
+            "torsion",
+            "axial"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "vertical_bending",
+          "description": "Bending out of the component plane (wing: flapwise; fuselage: vertical).",
+          "type": "string"
+        },
+        {
+          "const": "in_plane_bending",
+          "description": "Bending in the component plane (wing: chordwise / fore-aft; fuselage: lateral).",
+          "type": "string"
+        },
+        {
+          "const": "rotation",
+          "description": "Rotation of a control surface about its hinge line: strain energy of the actuator spring and torsion of the surface beam.",
+          "type": "string"
+        }
+      ]
+    },
+    "DerivedSummary": {
+      "description": "Derived aircraft quantities.",
+      "properties": {
+        "aircraft_neutral_point_mac_pct": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "aircraft_neutral_point_x_m": {
+          "description": "Aircraft neutral point (vortex lattice of the airplane), global x [m] and in % of the wing MAC; null without a horizontal surface.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cg_limits_by_mass": {
+          "description": "CG limits entered by mass, by increasing mass; null: the limits hold for every mass.",
+          "items": {
+            "$ref": "#/$defs/CgLimitSummary"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "cg_limits_x_m": {
+          "description": "CG limits, global x [m] (forward, aft); limits by mass: the outer range over all masses.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "fuel_tanks": {
+          "description": "Fuel tanks of one wing half.",
+          "items": {
+            "$ref": "#/$defs/FuelTankSummary"
+          },
+          "type": "array"
+        },
+        "horizontal_tail_area_m2": {
+          "description": "Horizontal tail: area, neutral point x, tail arm, height above the wing; null without a horizontal tail.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "horizontal_tail_neutral_point_x_m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mass_cases": {
+          "items": {
+            "$ref": "#/$defs/MassCaseSummary"
+          },
+          "type": "array"
+        },
+        "tail_arm_m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tail_height_m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vertical_tail_center_of_pressure_x_m": {
+          "description": "Vertical tail centre of pressure x [m].",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wing_area_m2": {
+          "format": "double",
+          "type": "number"
+        },
+        "wing_aspect_ratio": {
+          "format": "double",
+          "type": "number"
+        },
+        "wing_mac_leading_edge_x_m": {
+          "description": "Leading edge of the wing MAC, global x [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "wing_mac_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "wing_shear_center_root_x_m": {
+          "description": "Wing shear centre at the root, global x [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "wing_span_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "aircraft_neutral_point_mac_pct",
+        "aircraft_neutral_point_x_m",
+        "cg_limits_by_mass",
+        "cg_limits_x_m",
+        "fuel_tanks",
+        "horizontal_tail_area_m2",
+        "horizontal_tail_neutral_point_x_m",
+        "mass_cases",
+        "tail_arm_m",
+        "tail_height_m",
+        "vertical_tail_center_of_pressure_x_m",
+        "wing_area_m2",
+        "wing_aspect_ratio",
+        "wing_mac_leading_edge_x_m",
+        "wing_mac_m",
+        "wing_shear_center_root_x_m",
+        "wing_span_m"
+      ],
+      "type": "object"
+    },
+    "DualControlLoad": {
+      "description": "Loads of a dual control system (14 CFR 23.399, pre-Amdt. 64 = CS 23.399), from the 23.395 design hinge moment and the pilot control.",
+      "properties": {
+        "opposing_hinge_moment_n_m": {
+          "description": "The opposing force as a moment at the surface gearing [N m] (the load of each pilot's branch, expressed like the hinge moments).",
+          "format": "double",
+          "type": "number"
+        },
+        "opposing_minimum_governs": {
+          "description": "True when the 23.397(b) minimum sets the opposing force (23.399(a)(2)).",
+          "type": "boolean"
+        },
+        "opposing_pilot_force_n": {
+          "description": "23.399(a): force of each pilot, the pilots acting against each other [N]: the greater of 0.75 x the 23.395 force and the 23.397(b) minimum. It loads each pilot's control and the interconnection; the surface and the common part of the system carry nothing.",
+          "format": "double",
+          "type": "number"
+        },
+        "same_direction_hinge_moment_n_m": {
+          "description": "23.399(b): hinge moment of both pilots together on the common part of the system and the surface drive [N m] (2 x 0.75 = 1.5 x the 23.395 design moment).",
+          "format": "double",
+          "type": "number"
+        },
+        "same_direction_pilot_force_n": {
+          "description": "23.399(b): force of each pilot, both acting in the same direction [N] (0.75 x the 23.395 force).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "opposing_hinge_moment_n_m",
+        "opposing_minimum_governs",
+        "opposing_pilot_force_n",
+        "same_direction_hinge_moment_n_m",
+        "same_direction_pilot_force_n"
+      ],
+      "type": "object"
+    },
+    "EnvironmentResult": {
+      "description": "Results of one environment.",
+      "properties": {
+        "condition": {
+          "description": "Condition of every zone without an entry in `zones`: \"rt_dry\" (the base values of the materials) or the `condition` of a data set of the materials, e.g. \"hot_wet\".",
+          "type": "string"
+        },
+        "critical_margins": {
+          "description": "Smallest margins in this environment.",
+          "items": {
+            "$ref": "#/$defs/ComponentMargins"
+          },
+          "type": "array"
+        },
+        "load_cases": {
+          "description": "Load cases of this environment: paragraphs of the airworthiness code (\"23.473\" includes \"23.473(d)\") or exact case titles; absent: all load cases.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Name in the results (unique).",
+          "type": "string"
+        },
+        "not_evaluated": {
+          "description": "Components without a load case of this environment.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "stiffness_targets": {
+          "description": "Stiffness targets with the moduli of this environment.",
+          "items": {
+            "$ref": "#/$defs/StiffnessResult"
+          },
+          "type": "array"
+        },
+        "zones": {
+          "description": "Zones with another condition.",
+          "items": {
+            "$ref": "#/$defs/ZoneCondition"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "condition",
+        "critical_margins",
+        "name",
+        "not_evaluated",
+        "stiffness_targets"
+      ],
+      "type": "object"
+    },
+    "FinishComponentReport": {
+      "description": "Exterior finish on one component.",
+      "properties": {
+        "area_m2": {
+          "description": "Wetted area carrying the finish [m^2] (both sides of a surface; fuselage: outside the engine compartment).",
+          "format": "double",
+          "type": "number"
+        },
+        "component": {
+          "description": "Component (\"wing\", \"horizontal_tail\", \"vertical_tail\", \"fuselage\").",
+          "type": "string"
+        },
+        "in_component_mass": {
+          "description": "Contained in the entered component mass (wing, tails) or a modelled part of the empty mass that reduces the derived fuselage structure (fuselage).",
+          "type": "boolean"
+        },
+        "mass_kg": {
+          "description": "Mass of the finish [kg].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "area_m2",
+        "component",
+        "in_component_mass",
+        "mass_kg"
+      ],
+      "type": "object"
+    },
+    "FinishReport": {
+      "description": "The exterior finish of the mass breakdown.",
+      "properties": {
+        "areal_mass_kg_per_m2": {
+          "description": "Areal mass [kg/m^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "components": {
+          "items": {
+            "$ref": "#/$defs/FinishComponentReport"
+          },
+          "type": "array"
+        },
+        "total_kg": {
+          "description": "Sum over all components [kg].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "areal_mass_kg_per_m2",
+        "components",
+        "total_kg"
+      ],
+      "type": "object"
+    },
+    "FuelTankSummary": {
+      "description": "A fuel tank of one wing half.",
+      "properties": {
+        "capacity_kg": {
+          "description": "Fuel in the full tank; null for a tank that takes all the rest.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "volume_m3": {
+          "description": "Volume between the walls within the outer contour; null without walls.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "volume_use": {
+          "description": "Used share of that volume; null without walls or fuel density.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "y_end_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "y_start_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "capacity_kg",
+        "label",
+        "volume_m3",
+        "volume_use",
+        "y_end_m",
+        "y_start_m"
+      ],
+      "type": "object"
+    },
+    "GeneratedLoadCase": {
+      "description": "One generated load case (LIMIT).",
+      "properties": {
+        "component": {
+          "description": "Component (German label of the generator: \"Flügel\", \"Höhenleitwerk\", \"Seitenleitwerk\", \"Rumpf <segment>\").",
+          "type": "string"
+        },
+        "load_factor": {
+          "description": "Aircraft load factor n; null if not defined for the case.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mass_case": {
+          "description": "Mass case name; null if the case is not tied to one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "paragraph": {
+          "description": "Paragraphs of the airworthiness code.",
+          "type": "string"
+        },
+        "speed_kmh": {
+          "description": "Flight speed [km/h]; null if not defined for the case.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "component",
+        "load_factor",
+        "mass_case",
+        "paragraph",
+        "speed_kmh",
+        "title"
+      ],
+      "type": "object"
+    },
+    "GeneratedLoadCases": {
+      "description": "The load cases of the regulation generator.",
+      "properties": {
+        "cases": {
+          "items": {
+            "$ref": "#/$defs/GeneratedLoadCase"
+          },
+          "type": "array"
+        },
+        "code": {
+          "description": "Code and category, e.g. \"CS-23 / 14 CFR 23, Utility\".",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cases",
+        "code"
+      ],
+      "type": "object"
+    },
+    "GoverningStation": {
+      "description": "The governing strength station of a component.",
+      "properties": {
+        "axis": {
+          "description": "\"span\" (y of a wing station) or \"fuselage\" (x of a fuselage station).",
+          "type": "string"
+        },
+        "load_case": {
+          "description": "Load case of J and its title.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "load_case_title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "margin": {
+          "description": "RF or MoS (see `margin_kind`); null = infinite.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "position_m": {
+          "description": "Station coordinate [m] (local to the component deck: wing y from the root, fuselage x global).",
+          "format": "double",
+          "type": "number"
+        },
+        "sufficient": {
+          "description": "Strength sufficient.",
+          "type": "boolean"
+        },
+        "utilization": {
+          "description": "Utilization J at limit load.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "axis",
+        "load_case",
+        "load_case_title",
+        "margin",
+        "position_m",
+        "sufficient",
+        "utilization"
+      ],
+      "type": "object"
+    },
+    "HalfModel": {
+      "description": "Full or half model.",
+      "oneOf": [
+        {
+          "const": "full",
+          "description": "Both halves (6 rigid-body modes).",
+          "type": "string"
+        },
+        {
+          "const": "symmetric",
+          "description": "Right half, symmetric boundary conditions on the plane y = 0 (u_y = theta_x = theta_z = 0; 3 rigid-body modes).",
+          "type": "string"
+        },
+        {
+          "const": "antisymmetric",
+          "description": "Right half, antisymmetric boundary conditions on y = 0 (u_x = u_z = theta_y = 0; 3 rigid-body modes).",
+          "type": "string"
+        }
+      ]
+    },
+    "HorizontalSurfaceRole": {
+      "description": "Role of the horizontal (pitch) surface (`components.horizontal_tail.role`).\n\nIt selects what depends on the side of the wing the surface is on: the sign of the tail arm accepted by the checks, the wash at the surface (downwash of an aft tail, upwash of a canard), its share of the airplane lift slope in the gust formula (CS 23.341(c)) and the labels. The loads themselves are routed by position (docs/PROJECT.md, \"Regulation loads\"), not by the role.",
+      "oneOf": [
+        {
+          "const": "tail",
+          "description": "Aft tail behind the wing (tail arm L_H > 0, in the wing downwash).",
+          "type": "string"
+        },
+        {
+          "const": "canard",
+          "description": "Canard ahead of the wing (tail arm L_H < 0, in the wing upwash).",
+          "type": "string"
+        },
+        {
+          "const": "v_tail",
+          "description": "V-tail behind the wing: two panels at the dihedral `placement.dihedral_deg` take the loads of the horizontal and of the vertical tail (FAA AC 23-9, NACA Report 823; docs/PROJECT.md \"V-tail\"). No `vertical_tail` beside it; one control surface (ruddervator) per panel.",
+          "type": "string"
+        }
+      ]
+    },
+    "IndeterminateSupports": {
+      "description": "How the reactions of a statically indeterminate surface were computed.",
+      "properties": {
+        "parent_at_rest_reason": {
+          "description": "Why the parent is taken at rest (German); null: it is not.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parent_deformation": {
+          "description": "Bending and twist of the parent from the stick model are included.",
+          "type": "boolean"
+        },
+        "rigid_fittings": {
+          "description": "At least one fitting has no entered stiffness and is rigid.",
+          "type": "boolean"
+        },
+        "surface_sections": {
+          "description": "The stiffness of the surface comes from its computed sections; false: without sections, a uniform beam on rigid supports (the reactions then do not depend on its stiffness).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "parent_at_rest_reason",
+        "parent_deformation",
+        "rigid_fittings",
+        "surface_sections"
+      ],
+      "type": "object"
+    },
+    "MarginCheck": {
+      "description": "The check a margin belongs to.",
+      "oneOf": [
+        {
+          "const": "section_strength",
+          "description": "Strength: smeared walls of the section analysis (j = safety factor).",
+          "type": "string"
+        },
+        {
+          "const": "ply_strength",
+          "description": "Strength: first-ply failure in the ply axes.",
+          "type": "string"
+        },
+        {
+          "const": "core_shear",
+          "description": "Strength: shear of a sandwich core (flat pressure bulkheads; the other cores are part of the section strength).",
+          "type": "string"
+        },
+        {
+          "const": "damage_tolerance",
+          "description": "Damage tolerance: fibre strain at LIMIT load against the no-growth strain (zones marked `pse` only).",
+          "type": "string"
+        },
+        {
+          "const": "panel_buckling",
+          "description": "Stability: panel buckling.",
+          "type": "string"
+        },
+        {
+          "const": "wrinkling",
+          "description": "Stability: face wrinkling of a sandwich.",
+          "type": "string"
+        },
+        {
+          "const": "dimpling",
+          "description": "Stability: intracell dimpling of a honeycomb sandwich.",
+          "type": "string"
+        },
+        {
+          "const": "crimping",
+          "description": "Stability: shear crimping of a sandwich.",
+          "type": "string"
+        },
+        {
+          "const": "column_buckling",
+          "description": "Stability: column buckling of a cap.",
+          "type": "string"
+        },
+        {
+          "const": "crippling",
+          "description": "Stability: crippling of a cap profile.",
+          "type": "string"
+        }
+      ]
+    },
+    "MarginRecord": {
+      "description": "One margin with its origin.",
+      "properties": {
+        "check": {
+          "$ref": "#/$defs/MarginCheck"
+        },
+        "environment": {
+          "description": "Environment of the margin (docs/PROJECT.md \"Material data per condition\"); absent without `environments` in the project.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "load_case_title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "margin": {
+          "description": "RF or MoS (see `margin_kind`).",
+          "format": "double",
+          "type": "number"
+        },
+        "station_m": {
+          "description": "Station coordinate [m]: span of a surface, x of the fuselage.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sufficient": {
+          "type": "boolean"
+        },
+        "zone": {
+          "description": "Lay-up zone; null for the section strength (whole section).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "check",
+        "load_case_title",
+        "margin",
+        "station_m",
+        "sufficient",
+        "zone"
+      ],
+      "type": "object"
+    },
+    "MassBreakdownReport": {
+      "description": "The mass breakdown with the derived fuselage structure.",
+      "properties": {
+        "cases": {
+          "items": {
+            "$ref": "#/$defs/MassCaseBreakdown"
+          },
+          "type": "array"
+        },
+        "empty_cg_m": {
+          "description": "Centre of gravity of the empty aircraft [m] and in % MAC.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "empty_cg_mac_pct": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "empty_cg_reached": {
+          "description": "The entered empty CG is reached (false: the ramp limit of the distribution stops short; the nearest reachable CG is used).",
+          "type": "boolean"
+        },
+        "empty_mass_kg": {
+          "description": "Entered empty mass [kg].",
+          "format": "double",
+          "type": "number"
+        },
+        "finish": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FinishReport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Exterior finish per component (null without `finish`)."
+        },
+        "fuselage_structure_cg_m": {
+          "description": "Its centre of gravity [m] (distribution along the outline).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "fuselage_structure_kg": {
+          "description": "Derived fuselage structure = empty - modelled [kg].",
+          "format": "double",
+          "type": "number"
+        },
+        "fuselage_structure_target_x_m": {
+          "description": "Centre of gravity x the fuselage structure must have for the entered empty CG [m] (null without `empty_cg`); the distribution is weighted to it (stick model too).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "modelled_empty_kg": {
+          "description": "Sum of the modelled empty parts (components, mass balances, empty items) [kg].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cases",
+        "empty_cg_m",
+        "empty_cg_mac_pct",
+        "empty_cg_reached",
+        "empty_mass_kg",
+        "finish",
+        "fuselage_structure_cg_m",
+        "fuselage_structure_kg",
+        "fuselage_structure_target_x_m",
+        "modelled_empty_kg"
+      ],
+      "type": "object"
+    },
+    "MassCaseBreakdown": {
+      "description": "The mass table of a mass case.",
+      "properties": {
+        "case_mass_kg": {
+          "description": "Entered mass of the case [kg] and the difference total - entered.",
+          "format": "double",
+          "type": "number"
+        },
+        "cg_deviation_mac_pct": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cg_m": {
+          "description": "Centre of gravity [m] and in % MAC; null if a position is unknown.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "cg_mac_pct": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "difference_kg": {
+          "format": "double",
+          "type": "number"
+        },
+        "empty_kg": {
+          "description": "Sums [kg].",
+          "format": "double",
+          "type": "number"
+        },
+        "entered_cg_mac_pct": {
+          "description": "Entered centre of gravity of the case (a check) [% MAC] and the deviation derived - entered [% MAC].",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fuel_kg": {
+          "description": "Fuel items and wing tank.",
+          "format": "double",
+          "type": "number"
+        },
+        "mass_case": {
+          "description": "Name of the mass case.",
+          "type": "string"
+        },
+        "payload_kg": {
+          "format": "double",
+          "type": "number"
+        },
+        "rows": {
+          "description": "Empty-mass rows, then payload and fuel.",
+          "items": {
+            "$ref": "#/$defs/MassRow"
+          },
+          "type": "array"
+        },
+        "sum_ok": {
+          "description": "|difference| within [`MASS_SUM_TOLERANCE_KG`].",
+          "type": "boolean"
+        },
+        "total_kg": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "case_mass_kg",
+        "cg_deviation_mac_pct",
+        "cg_m",
+        "cg_mac_pct",
+        "difference_kg",
+        "empty_kg",
+        "entered_cg_mac_pct",
+        "fuel_kg",
+        "mass_case",
+        "payload_kg",
+        "rows",
+        "sum_ok",
+        "total_kg"
+      ],
+      "type": "object"
+    },
+    "MassCaseSummary": {
+      "description": "A mass case with its derived centre of gravity.",
+      "properties": {
+        "cg_mac_pct": {
+          "format": "double",
+          "type": "number"
+        },
+        "cg_x_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "fuel_kg": {
+          "format": "double",
+          "type": "number"
+        },
+        "mass_kg": {
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cg_mac_pct",
+        "cg_x_m",
+        "fuel_kg",
+        "mass_kg",
+        "name"
+      ],
+      "type": "object"
+    },
+    "MassCategory": {
+      "description": "Category of a mass item.",
+      "oneOf": [
+        {
+          "const": "empty",
+          "description": "Part of the empty mass: present in every mass case with `mass_kg`.",
+          "type": "string"
+        },
+        {
+          "const": "payload",
+          "description": "Payload (occupants, baggage): present only in the mass cases that list it in `loading_kg`.",
+          "type": "string"
+        },
+        {
+          "const": "fuel",
+          "description": "Fuel outside the wing tank: as payload.",
+          "type": "string"
+        }
+      ]
+    },
+    "MassFormulation": {
+      "description": "Mass matrix formulation of the beam elements.",
+      "oneOf": [
+        {
+          "const": "consistent",
+          "description": "Consistent (Hermite) mass with offset and torsional inertia.",
+          "type": "string"
+        },
+        {
+          "const": "lumped",
+          "description": "Half the element mass as a rigid point mass at each end.",
+          "type": "string"
+        }
+      ]
+    },
+    "MassRow": {
+      "description": "A row of the mass table.",
+      "properties": {
+        "attached_to": {
+          "description": "Carrying component (\"wing\", \"horizontal_tail\", \"vertical_tail\", \"fuselage\").",
+          "type": "string"
+        },
+        "category": {
+          "$ref": "#/$defs/MassCategory"
+        },
+        "cg_m": {
+          "description": "Centre of gravity of the row [m] (a mirrored pair: y = 0); null if the position is unknown.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "count": {
+          "description": "Pieces: 2 for a mirrored item or a surface pair, else 1.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/MassRowKind"
+        },
+        "label": {
+          "description": "Label (German) for tables.",
+          "type": "string"
+        },
+        "mass_kg": {
+          "description": "Mass of the row (both sides) [kg].",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "description": "Name (component, control surface, item).",
+          "type": "string"
+        },
+        "note": {
+          "description": "Note or source (estimates).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "attached_to",
+        "category",
+        "cg_m",
+        "count",
+        "kind",
+        "label",
+        "mass_kg",
+        "name",
+        "note"
+      ],
+      "type": "object"
+    },
+    "MassRowKind": {
+      "description": "What a row of the mass table is.",
+      "oneOf": [
+        {
+          "const": "structure",
+          "description": "Structure of a lifting surface (component mass minus its control surfaces), distributed along the span.",
+          "type": "string"
+        },
+        {
+          "const": "control_surface",
+          "description": "A control surface (part of its component mass).",
+          "type": "string"
+        },
+        {
+          "const": "mass_balance",
+          "description": "A mass balance of a control surface (added to the component mass).",
+          "type": "string"
+        },
+        {
+          "const": "item",
+          "description": "A mass item.",
+          "type": "string"
+        },
+        {
+          "const": "fuselage_structure",
+          "description": "The derived fuselage structure (empty mass minus everything modelled), distributed along the fuselage.",
+          "type": "string"
+        },
+        {
+          "const": "wing_fuel",
+          "description": "Fuel of the wing tank (`fuel_kg` of the mass case).",
+          "type": "string"
+        },
+        {
+          "const": "finish",
+          "description": "Non-structural exterior finish of the fuselage (`finish`), distributed along the fuselage like the shell (perimeter, aft of the firewall). The finish of wing and tails is part of their component masses and has no row.",
+          "type": "string"
+        },
+        {
+          "const": "sill_longeron",
+          "description": "The sill longerons of a cutout (both sides): a modelled part of the fuselage structure from their lay-up zone, which reduces the derived fuselage structure.",
+          "type": "string"
+        }
+      ]
+    },
+    "ModeBuckling": {
+      "description": "The smallest margin of one buckling mode in a zone.",
+      "properties": {
+        "criterion": {
+          "$ref": "#/$defs/Criterion"
+        },
+        "load_case_title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "load_factor": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "margin": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mode": {
+          "$ref": "#/$defs/BucklingMode"
+        },
+        "panel_count": {
+          "description": "Panels with this mode as their governing instability.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "station_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "sufficient": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "criterion",
+        "load_case_title",
+        "load_factor",
+        "margin",
+        "mode",
+        "panel_count",
+        "station_m",
+        "sufficient"
+      ],
+      "type": "object"
+    },
+    "ModeClass": {
+      "description": "Classification of an elastic mode by its strain energy.",
+      "properties": {
+        "component": {
+          "$ref": "#/$defs/StickComponent",
+          "description": "Component with the largest strain energy."
+        },
+        "component_energy_share": {
+          "description": "Share of the strain energy in the component and the deformation (of the whole model) [-].",
+          "format": "double",
+          "type": "number"
+        },
+        "deformation": {
+          "$ref": "#/$defs/Deformation",
+          "description": "Largest strain-energy part of that component."
+        },
+        "deformation_energy_share": {
+          "format": "double",
+          "type": "number"
+        },
+        "order": {
+          "description": "Ordinal of this (component, deformation, symmetry) in frequency order (1 = first).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "symmetry": {
+          "$ref": "#/$defs/Symmetry"
+        }
+      },
+      "required": [
+        "component",
+        "component_energy_share",
+        "deformation",
+        "deformation_energy_share",
+        "order",
+        "symmetry"
+      ],
+      "type": "object"
+    },
+    "ModeOut": {
+      "description": "One mode.",
+      "properties": {
+        "classification": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModeClass"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Classification; null for rigid-body modes."
+        },
+        "frequency_hz": {
+          "description": "Natural frequency [Hz].",
+          "format": "double",
+          "type": "number"
+        },
+        "generalized_mass_kg": {
+          "description": "Generalized mass phi^T M phi of the shape scaled to a largest translation of 1 m [kg].",
+          "format": "double",
+          "type": "number"
+        },
+        "label": {
+          "description": "Label (German), e.g. \"1. Flügelbiegung symmetrisch\".",
+          "type": "string"
+        },
+        "number": {
+          "description": "1-based, ascending frequency.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rigid_body": {
+          "description": "Rigid-body mode (frequency below 0.1 Hz).",
+          "type": "boolean"
+        },
+        "shape": {
+          "description": "Shape per node: u_x, u_y, u_z [m], theta_x, theta_y, theta_z [rad] (global axes, largest translation 1 m).",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 6,
+            "minItems": 6,
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "classification",
+        "frequency_hz",
+        "generalized_mass_kg",
+        "label",
+        "number",
+        "rigid_body",
+        "shape"
+      ],
+      "type": "object"
+    },
+    "ModesReport": {
+      "description": "The normal modes of the aircraft (run JSON `modes`).",
+      "properties": {
+        "actuator_springs": {
+          "description": "Actuator springs (hinged model).",
+          "items": {
+            "$ref": "#/$defs/StickSpring"
+          },
+          "type": "array"
+        },
+        "beam_sections": {
+          "description": "Beam elements with their end sections (same order as `beams`).",
+          "items": {
+            "$ref": "#/$defs/StickBeam"
+          },
+          "type": "array"
+        },
+        "beams": {
+          "description": "Beam elements as node index pairs.",
+          "items": {
+            "items": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "control_surface_model": {
+          "$ref": "#/$defs/ControlSurfaceModel",
+          "description": "Control-surface model used."
+        },
+        "control_surfaces": {
+          "description": "Control surfaces (both models): static moment, hinge inertia, actuator stiffness; hinged: their beam nodes.",
+          "items": {
+            "$ref": "#/$defs/StickControlSurface"
+          },
+          "type": "array"
+        },
+        "dof_count": {
+          "description": "Independent DOFs of the eigenproblem.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fittings": {
+          "description": "Wing fittings on the spar frames (carry-through); empty: the wing root rides on the fuselage node (rigid junction).",
+          "items": {
+            "$ref": "#/$defs/StickFitting"
+          },
+          "type": "array"
+        },
+        "fuselage_mass_kg": {
+          "description": "Distributed fuselage mass [kg]: the derived fuselage structure of the mass breakdown, else the remainder closing the mass case (mass case minus all other masses); null without fuselage.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "half_model": {
+          "$ref": "#/$defs/HalfModel"
+        },
+        "hinges": {
+          "description": "Control-surface hinges (hinged model).",
+          "items": {
+            "$ref": "#/$defs/StickHinge"
+          },
+          "type": "array"
+        },
+        "horizontal_surface_role": {
+          "$ref": "#/$defs/HorizontalSurfaceRole",
+          "description": "Role of the component `horizontal_tail` (aft tail, canard, V-tail): names the surface, its control surface and their modes."
+        },
+        "mass_case": {
+          "description": "Mass case of the masses.",
+          "type": "string"
+        },
+        "mass_formulation": {
+          "$ref": "#/$defs/MassFormulation"
+        },
+        "model_cg_m": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "model_inertia_kg_m2": {
+          "description": "Inertia tensor of the model about its centre of gravity [kg m^2], global axes (x aft, y right, z up; products negative: I_xz = -INT x z dm); half model: one half about its own centre of gravity. Null without a model.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "model_mass_kg": {
+          "description": "Model mass [kg] and centre of gravity [m] (half model: one half).",
+          "format": "double",
+          "type": "number"
+        },
+        "modes": {
+          "items": {
+            "$ref": "#/$defs/ModeOut"
+          },
+          "type": "array"
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/StickNode"
+          },
+          "type": "array"
+        },
+        "notes": {
+          "description": "Assumptions and gaps of the model (German).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "point_masses": {
+          "items": {
+            "$ref": "#/$defs/StickMass"
+          },
+          "type": "array"
+        },
+        "rigid_body_modes": {
+          "description": "Rigid-body modes found (expected: 6 full, 3 half model).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rigid_links": {
+          "description": "Rigid junctions (independent, dependent node).",
+          "items": {
+            "items": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "wing_mode_pair_antisymmetric": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WingModePair"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wing_mode_pair_symmetric": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WingModePair"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The mode pairs of the ratios, searched among the first [`RATIO_SEARCH_ELASTIC_MODES`] elastic modes."
+        },
+        "wing_torsion_bending_ratio_antisymmetric": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wing_torsion_bending_ratio_symmetric": {
+          "description": "f(1st wing torsion) / f(1st wing vertical bending), symmetric and antisymmetric; null if one of them is not among the modes. A ratio near 1 (below about 1.5..2) is a classic indication to check bending-torsion flutter; no flutter analysis.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "actuator_springs",
+        "beam_sections",
+        "beams",
+        "control_surface_model",
+        "control_surfaces",
+        "dof_count",
+        "fittings",
+        "fuselage_mass_kg",
+        "half_model",
+        "hinges",
+        "horizontal_surface_role",
+        "mass_case",
+        "mass_formulation",
+        "model_cg_m",
+        "model_inertia_kg_m2",
+        "model_mass_kg",
+        "modes",
+        "nodes",
+        "notes",
+        "point_masses",
+        "rigid_body_modes",
+        "rigid_links",
+        "wing_mode_pair_antisymmetric",
+        "wing_mode_pair_symmetric",
+        "wing_torsion_bending_ratio_antisymmetric",
+        "wing_torsion_bending_ratio_symmetric"
+      ],
+      "type": "object"
+    },
+    "PanelAxis": {
+      "description": "Axis of panel boundaries.",
+      "oneOf": [
+        {
+          "const": "span",
+          "description": "Span station y of the component (vertical tail: height).",
+          "type": "string"
+        },
+        {
+          "const": "fuselage",
+          "description": "Fuselage station x (global).",
+          "type": "string"
+        }
+      ]
+    },
+    "PanelResult": {
+      "description": "Buckling result of one panel at one station (governing load case).",
+      "properties": {
+        "axis": {
+          "$ref": "#/$defs/PanelAxis"
+        },
+        "cap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CapCrippling"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Spar-cap crippling details (mode \"crippling\" only)."
+        },
+        "classical_panel_factor": {
+          "description": "Classical (perfect-shell) plate factor of the governing case when the imperfection knock-down was applied; null otherwise.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "component": {
+          "description": "Owner key (\"wing\", \"wing/aileron\", \"fuselage/rear\", ...).",
+          "type": "string"
+        },
+        "construction": {
+          "$ref": "#/$defs/Construction"
+        },
+        "converged": {
+          "description": "The Ritz value changed by less than 2 % with more terms (checked where the panel mode governs).",
+          "type": "boolean"
+        },
+        "crimping": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CrimpingResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Shear crimping with its own smallest margin over all load cases (null: not a sandwich or no compression)."
+        },
+        "criterion": {
+          "$ref": "#/$defs/Criterion"
+        },
+        "dimpling_factor": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "half_wavelength_mm": {
+          "description": "Half-wavelength of a long panel [mm].",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "knock_down": {
+          "description": "SP-8007 knock-down factor gamma applied to the curvature gain of the governing case (curved panel under axial compression: the axial factor; under shear without compression: 0.67); null: flat panel, tension only, or no gain from the curvature.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "length_mm": {
+          "description": "Length between ribs/frames [mm]; null: long panel.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "load_case": {
+          "description": "Governing load case and title; null if no load case loads the panel in compression or shear.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "load_case_title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "load_factor": {
+          "description": "Critical load factor lambda of the governing case relative to the LIMIT load (all modes); null: no instability.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "margin": {
+          "description": "RF or MoS (see `margin_kind` of the run); null = no instability.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BucklingMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "notes": {
+          "description": "German notes (not evaluated parts, assumptions).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "nx_min_n_per_mm": {
+          "description": "Membrane loads of the governing case: smallest N_x and largest |N_xy| over the panel [N/mm] (LIMIT, tension positive).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "nxy_max_n_per_mm": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "panel_factor": {
+          "description": "Panel-buckling factor of the governing case (Ritz).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "radius_mm": {
+          "description": "Smallest radius of curvature across the panel [mm]; null: flat.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "section_index": {
+          "description": "Index of the cross section: into `sections` of the component's deck result (fuselage: the horizontal run), or into the stations of the control surface.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "segments": {
+          "description": "First and last contour segment of the panel (indices into the section's `segments`; first > last: the panel wraps around the start of a closed contour).",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "stack": {
+          "type": "string"
+        },
+        "station_m": {
+          "description": "Station of the cross section [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "sufficient": {
+          "description": "Criterion fulfilled (null = no instability = fulfilled).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "width_mm": {
+          "description": "Width along the contour [mm].",
+          "format": "double",
+          "type": "number"
+        },
+        "wrinkling_factor": {
+          "description": "Face wrinkling and dimpling factors of the governing case (null: not a sandwich, no compression, or not evaluable).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "zone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "axis",
+        "cap",
+        "classical_panel_factor",
+        "component",
+        "construction",
+        "converged",
+        "crimping",
+        "criterion",
+        "dimpling_factor",
+        "half_wavelength_mm",
+        "knock_down",
+        "length_mm",
+        "load_case",
+        "load_case_title",
+        "load_factor",
+        "margin",
+        "mode",
+        "notes",
+        "nx_min_n_per_mm",
+        "nxy_max_n_per_mm",
+        "panel_factor",
+        "radius_mm",
+        "section_index",
+        "segments",
+        "stack",
+        "station_m",
+        "sufficient",
+        "width_mm",
+        "wrinkling_factor",
+        "zone"
+      ],
+      "type": "object"
+    },
+    "ParentComponent": {
+      "description": "Parent component of a control surface.",
+      "enum": [
+        "wing",
+        "horizontal_tail",
+        "vertical_tail"
+      ],
+      "type": "string"
+    },
+    "ParentPointLoad": {
+      "description": "A point load fed back to the parent component (reaction of a hinge, with the actuator force when the actuator sits at that hinge).",
+      "properties": {
+        "actuator_force_n": {
+          "description": "Actuator (pushrod) force at this point [N]; null without one or without a horn arm.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "actuator_moment_n_m": {
+          "description": "Actuator moment about the hinge line at this point [N m] (on the parent); null when not at this point.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "at": {
+          "description": "\"hinge 1\", \"hinge 2\", ... (inner first), \"actuator\".",
+          "type": "string"
+        },
+        "case": {
+          "description": "Load case title of the surface.",
+          "type": "string"
+        },
+        "global_m": {
+          "description": "Global position [x, y, z] [m] on the hinge line.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "normal_force_n": {
+          "description": "Force normal to the parent chord plane on the parent [N] (minus the hinge reaction on the surface).",
+          "format": "double",
+          "type": "number"
+        },
+        "parent_torsion_n_m": {
+          "description": "Torsion of the normal force about the parent's shear-centre line [N m] (positive: force up behind the shear centre; fin: force to the left); null for a vertical tail without structure model (no shear-centre line).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "track_moment_n_m": {
+          "description": "Moment of a track on the parent about the hinge line [N m]; absent on hinges.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "y_m": {
+          "description": "Span station [m] (parent axes).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "actuator_force_n",
+        "actuator_moment_n_m",
+        "at",
+        "case",
+        "global_m",
+        "normal_force_n",
+        "parent_torsion_n_m",
+        "y_m"
+      ],
+      "type": "object"
+    },
+    "PlyRow": {
+      "description": "One row of the ply table of a zone.",
+      "properties": {
+        "angle_deg": {
+          "description": "Orientation [deg]; null for a core.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fixed": {
+          "description": "The optimizer leaves the layer as it is.",
+          "type": "boolean"
+        },
+        "kind": {
+          "description": "\"ply\" or \"core\".",
+          "type": "string"
+        },
+        "material": {
+          "description": "Ply material or core name.",
+          "type": "string"
+        },
+        "plies": {
+          "description": "Number of plies; null for a core. Fractional for a thickness distribution (thickness / ply thickness at the reference station).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "thickness_distribution": {
+          "description": "Number of the thickness distribution (LIVT), if variable.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "thickness_mm": {
+          "description": "Thickness at the reference station [mm].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "angle_deg",
+        "fixed",
+        "kind",
+        "material",
+        "plies",
+        "thickness_distribution",
+        "thickness_mm"
+      ],
+      "type": "object"
+    },
+    "PlyStation": {
+      "description": "Governing ply of one station of an owner (component, control surface, fuselage segment).",
+      "properties": {
+        "angle_deg": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "axis": {
+          "$ref": "#/$defs/PanelAxis"
+        },
+        "component": {
+          "description": "Owner key (\"wing\", \"wing/aileron\", \"fuselage/rear\", ...).",
+          "type": "string"
+        },
+        "layer": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "load_case": {
+          "description": "Governing load case and title; the number is null for the cabin pressure alone.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "load_case_title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "load_factor": {
+          "description": "First-ply failure factor lambda relative to the LIMIT load.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "margin": {
+          "description": "RF = lambda/j or MoS = RF - 1 (see `margin_kind`); null: no ply loaded.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "nx_n_per_mm": {
+          "description": "Membrane load of the governing point [N/mm] (LIMIT, N_x tension positive, N_y around the fuselage from the cabin pressure, N_xy with the governing shear direction).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "nxy_n_per_mm": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ny_n_per_mm": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ply_material": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "section_index": {
+          "description": "Index of the cross section (as in the buckling panels).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "section_margin": {
+          "description": "Smeared check of the section analysis at this station (RF or MoS as `margin_kind`); null: not evaluated or infinite.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "segment": {
+          "description": "Contour segment of the governing point (index into the section's `segments`).",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "stack": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "station_m": {
+          "description": "Station of the cross section [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "sufficient": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "zone": {
+          "description": "Governing zone, its stack and the governing ply: 1-based layer number in the stack, ply material and angle [deg]; null if no ply is loaded.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "angle_deg",
+        "axis",
+        "component",
+        "layer",
+        "load_case",
+        "load_case_title",
+        "load_factor",
+        "margin",
+        "nx_n_per_mm",
+        "nxy_n_per_mm",
+        "ny_n_per_mm",
+        "ply_material",
+        "section_index",
+        "section_margin",
+        "segment",
+        "stack",
+        "station_m",
+        "sufficient",
+        "zone"
+      ],
+      "type": "object"
+    },
+    "PlyStrengthReport": {
+      "description": "Per-ply section of the run document.",
+      "properties": {
+        "criterion": {
+          "description": "Failure criterion of the plies (\"tsai_hill\" or \"max_stress\").",
+          "type": "string"
+        },
+        "stations": {
+          "description": "Per owner and computed station the governing ply.",
+          "items": {
+            "$ref": "#/$defs/PlyStation"
+          },
+          "type": "array"
+        },
+        "zones": {
+          "description": "Per zone the governing station.",
+          "items": {
+            "$ref": "#/$defs/PlyZone"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "criterion",
+        "stations",
+        "zones"
+      ],
+      "type": "object"
+    },
+    "PlyZone": {
+      "description": "Governing station of a zone.",
+      "properties": {
+        "angle_deg": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "component": {
+          "type": "string"
+        },
+        "layer": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "load_case_title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "load_factor": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "margin": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ply_material": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stack": {
+          "type": "string"
+        },
+        "station_m": {
+          "description": "Station, ply and load case of the smallest margin; null if no ply of the zone is loaded.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sufficient": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "zone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "angle_deg",
+        "component",
+        "layer",
+        "load_case_title",
+        "load_factor",
+        "margin",
+        "ply_material",
+        "stack",
+        "station_m",
+        "sufficient",
+        "zone"
+      ],
+      "type": "object"
+    },
+    "RootLoads": {
+      "description": "Root cut loads (envelope, LIMIT).",
+      "properties": {
+        "bending_moment_n_m": {
+          "$ref": "#/$defs/CutLoad",
+          "description": "Bending moment [N m]."
+        },
+        "position_m": {
+          "description": "Station coordinate [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "shear_force_n": {
+          "$ref": "#/$defs/CutLoad",
+          "description": "Shear force [N]."
+        },
+        "torsion_moment_n_m": {
+          "$ref": "#/$defs/CutLoad",
+          "description": "Torsion moment [N m]."
+        }
+      },
+      "required": [
+        "bending_moment_n_m",
+        "position_m",
+        "shear_force_n",
+        "torsion_moment_n_m"
+      ],
+      "type": "object"
+    },
+    "SectionSource": {
+      "description": "Origin of the stiffness (and section mass shape) at a node.",
+      "properties": {
+        "decks": {
+          "description": "Deck(s) of the computed sections used.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "$ref": "#/$defs/SectionSourceKind"
+        },
+        "sections_m": {
+          "description": "Coordinates of the computed sections used [m] (span y or fuselage x): the section itself, the two neighbours, or the end section that is continued.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "decks",
+        "kind",
+        "sections_m"
+      ],
+      "type": "object"
+    },
+    "SectionSourceKind": {
+      "description": "How the section properties at a node were obtained.",
+      "oneOf": [
+        {
+          "const": "computed",
+          "description": "At a computed cross section.",
+          "type": "string"
+        },
+        {
+          "const": "interpolated",
+          "description": "Linear between two computed cross sections.",
+          "type": "string"
+        },
+        {
+          "const": "extrapolated",
+          "description": "Beyond the first or last computed cross section: constant continuation of it.",
+          "type": "string"
+        }
+      ]
+    },
+    "SlipstreamRegion": {
+      "description": "Slipstream of a flap case (serialized with the case).",
+      "properties": {
+        "axial_distance_m": {
+          "description": "Distance of the flap (centre of pressure at its inner end) behind the disc [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "axis_z_m": {
+          "description": "Global z of the thrust line [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "disc_induced_velocity_m_per_s": {
+          "description": "Induced velocity at the disc v_i [m/s].",
+          "format": "double",
+          "type": "number"
+        },
+        "dynamic_pressure_ratio": {
+          "description": "Dynamic pressure in the slipstream / free stream [-].",
+          "format": "double",
+          "type": "number"
+        },
+        "efficiency": {
+          "description": "Propeller efficiency used, T V / P [-].",
+          "format": "double",
+          "type": "number"
+        },
+        "far_wake_velocity_ratio": {
+          "description": "Far-wake velocity ratio (V + 2 v_i)/V [-] (reference).",
+          "format": "double",
+          "type": "number"
+        },
+        "overlap_m": {
+          "description": "Span range of the flap inside the slipstream [m] (inner, outer); null: no overlap.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "power_kw": {
+          "description": "Shaft power of the case [kW].",
+          "format": "double",
+          "type": "number"
+        },
+        "radius_m": {
+          "description": "Slipstream radius at the flap [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "thrust_n": {
+          "description": "Thrust [N].",
+          "format": "double",
+          "type": "number"
+        },
+        "velocity_ratio": {
+          "description": "Slipstream velocity at the flap / flight speed (V + v(d))/V [-].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "axial_distance_m",
+        "axis_z_m",
+        "disc_induced_velocity_m_per_s",
+        "dynamic_pressure_ratio",
+        "efficiency",
+        "far_wake_velocity_ratio",
+        "overlap_m",
+        "power_kw",
+        "radius_m",
+        "thrust_n",
+        "velocity_ratio"
+      ],
+      "type": "object"
+    },
+    "StaticBalance": {
+      "description": "Static balance of a control surface about its hinge line.",
+      "oneOf": [
+        {
+          "const": "underbalanced",
+          "description": "Centre of gravity behind the hinge line (static moment > 0).",
+          "type": "string"
+        },
+        {
+          "const": "balanced",
+          "description": "Centre of gravity on the hinge line.",
+          "type": "string"
+        },
+        {
+          "const": "overbalanced",
+          "description": "Centre of gravity ahead of the hinge line (static moment < 0).",
+          "type": "string"
+        }
+      ]
+    },
+    "StickBeam": {
+      "description": "A beam element of the model with its end sections.",
+      "properties": {
+        "nodes": {
+          "description": "Node indices (end a, end b).",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "sections": {
+          "items": {
+            "$ref": "#/$defs/StickSectionOut"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "nodes",
+        "sections"
+      ],
+      "type": "object"
+    },
+    "StickComponent": {
+      "description": "Component of a node of the stick model.",
+      "oneOf": [
+        {
+          "enum": [
+            "wing",
+            "fuselage",
+            "vertical_tail",
+            "flap",
+            "rudder"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "horizontal_tail",
+          "description": "The horizontal surface: aft tail, canard or V-tail (both panels), see `ModesReport::horizontal_surface_role`.",
+          "type": "string"
+        },
+        {
+          "const": "aileron",
+          "description": "Hinged control surfaces (beams of their own on the hinge line).",
+          "type": "string"
+        },
+        {
+          "const": "elevator",
+          "description": "Elevator, V-tail: ruddervator.",
+          "type": "string"
+        }
+      ]
+    },
+    "StickControlSurface": {
+      "description": "A control surface of the stick model (one side).",
+      "properties": {
+        "actuator_stiffness_n_m_per_rad": {
+          "description": "Actuator stiffness [N m/rad] as modelled; null: rigid (or not hinged).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "component": {
+          "$ref": "#/$defs/StickComponent"
+        },
+        "hinge_inertia_kg_m2": {
+          "description": "Mass moment of inertia about the hinge line [kg m^2] (surface mass as modelled, mass balance as a point mass).",
+          "format": "double",
+          "type": "number"
+        },
+        "hinged": {
+          "description": "Modelled as a hinged beam (false: rigid point masses on the parent).",
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "mass_balance_kg": {
+          "format": "double",
+          "type": "number"
+        },
+        "mass_kg": {
+          "description": "Surface mass and mass balance [kg] (as modelled: halved in a half model for a surface in the plane of symmetry).",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "nodes": {
+          "description": "Surface beam nodes from the inner to the outer end (hinged only).",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "side": {
+          "description": "+1 right half (vertical tail: the plane), -1 left half.",
+          "format": "double",
+          "type": "number"
+        },
+        "static_balance": {
+          "$ref": "#/$defs/StaticBalance"
+        },
+        "static_moment_kg_m": {
+          "description": "Static moment of surface and mass balance about the hinge line [kg m]: positive with the centre of gravity behind the hinge line.",
+          "format": "double",
+          "type": "number"
+        },
+        "trailing_edge_offsets_m": {
+          "description": "Trailing-edge point relative to each surface node, global [m] (drawings of the surface rotation).",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "uncoupled_rotation_frequency_hz": {
+          "description": "Rotation frequency of the rigid surface on the actuator spring with the parent held, sqrt(k / I_hinge) / (2 pi) [Hz]; null without a spring.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "actuator_stiffness_n_m_per_rad",
+        "component",
+        "hinge_inertia_kg_m2",
+        "hinged",
+        "label",
+        "mass_balance_kg",
+        "mass_kg",
+        "name",
+        "nodes",
+        "side",
+        "static_balance",
+        "static_moment_kg_m",
+        "trailing_edge_offsets_m",
+        "uncoupled_rotation_frequency_hz"
+      ],
+      "type": "object"
+    },
+    "StickFitting": {
+      "description": "A wing fitting on a spar frame (wing carry-through): the box node and the fuselage node, joined at the fitting point by rigid arms (docs/MODES.md \"Wing carry-through\").",
+      "properties": {
+        "box_node": {
+          "description": "Box node (wing beam) and fuselage node.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "directions": {
+          "description": "Transmitted directions: \"xyz\" (main spar) or \"xz\" (rear spar).",
+          "type": "string"
+        },
+        "frame": {
+          "description": "Frame name.",
+          "type": "string"
+        },
+        "fuselage_node": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "point_m": {
+          "description": "Fitting point [m] (global).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "stiffness_n_per_m": {
+          "description": "Spring stiffness per direction [N/m]; null: rigid.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "box_node",
+        "directions",
+        "frame",
+        "fuselage_node",
+        "point_m",
+        "stiffness_n_per_m"
+      ],
+      "type": "object"
+    },
+    "StickHinge": {
+      "description": "A support of a control surface in the model: a spherical hinge transmits forces only (the rotations transverse to the axis are always free).",
+      "properties": {
+        "axial_released": {
+          "description": "The translation along the axis is free (the sliding, outer hinges; the inner one locates the surface axially).",
+          "type": "boolean"
+        },
+        "axis": {
+          "description": "Unit vector of the hinge axis, global.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "parent_node": {
+          "description": "Parent node (independent) and surface node (dependent).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "released": {
+          "description": "The rotation about the axis is free (false: locked, i.e. the actuator of a rigid control circuit sits at this hinge, or a half model with the hinge in the plane of symmetry, or a track).",
+          "type": "boolean"
+        },
+        "surface_node": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "axial_released",
+        "axis",
+        "parent_node",
+        "released",
+        "surface_node"
+      ],
+      "type": "object"
+    },
+    "StickMass": {
+      "description": "A point mass of the model.",
+      "properties": {
+        "inertia_kg_m2": {
+          "description": "Inertia tensor about the own centre of gravity, global [kg m^2] (zero: the generated masses are point masses).",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "mass_kg": {
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "node": {
+          "description": "Node index and global position of the mass [m].",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offset_m": {
+          "description": "Offset of the mass from its node, global [m].",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "position_m": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "inertia_kg_m2",
+        "mass_kg",
+        "name",
+        "node",
+        "offset_m",
+        "position_m"
+      ],
+      "type": "object"
+    },
+    "StickNode": {
+      "description": "A node of the stick model.",
+      "properties": {
+        "component": {
+          "$ref": "#/$defs/StickComponent"
+        },
+        "position_m": {
+          "description": "Global position [m].",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SectionSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Origin of the section properties; null if the node has none of its own."
+        },
+        "station_m": {
+          "description": "Station along the component [m]: span y (lifting surface, both halves positive; V-tail: along the panel) or x (fuselage).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "component",
+        "position_m",
+        "source",
+        "station_m"
+      ],
+      "type": "object"
+    },
+    "StickSectionOut": {
+      "description": "Section properties at one end of a beam element as used by the model (SI; per beam length; half model: the halved fuselage values).",
+      "properties": {
+        "ea_n": {
+          "description": "Axial stiffness EA [N].",
+          "format": "double",
+          "type": "number"
+        },
+        "ei_in_plane_bending_n_m2": {
+          "description": "Bending stiffness for the deflection along the local y axis [N m^2] (lifting surface: chordwise; fuselage: lateral bending).",
+          "format": "double",
+          "type": "number"
+        },
+        "ei_product_n_m2": {
+          "description": "Product of the bending stiffness INT E y z dA in the local axes [N m^2] (couples both bending planes; 0 = principal axes).",
+          "format": "double",
+          "type": "number"
+        },
+        "ei_vertical_bending_n_m2": {
+          "description": "Bending stiffness for the deflection along the local z axis [N m^2] (lifting surface: flapwise; fuselage: vertical bending).",
+          "format": "double",
+          "type": "number"
+        },
+        "gj_n_m2": {
+          "description": "Torsional stiffness GJ [N m^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "mass_centre_m": {
+          "description": "Mass centre, global [m].",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "mass_kg_per_m": {
+          "description": "Mass per beam length [kg/m].",
+          "format": "double",
+          "type": "number"
+        },
+        "mass_offset_y_m": {
+          "description": "Mass centre relative to the elastic axis in local y and z [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "mass_offset_z_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "shear_stiffness_in_plane_n": {
+          "description": "Transverse shear stiffness k G A for the deflection along the local y axis [N]; null = rigid in shear (no section value).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shear_stiffness_vertical_n": {
+          "description": "Transverse shear stiffness k G A for the deflection along the local z axis [N]; null = rigid in shear (no section value).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "torsional_inertia_kg_m": {
+          "description": "Torsional mass moment of inertia per length about the mass centre [kg m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "ea_n",
+        "ei_in_plane_bending_n_m2",
+        "ei_product_n_m2",
+        "ei_vertical_bending_n_m2",
+        "gj_n_m2",
+        "mass_centre_m",
+        "mass_kg_per_m",
+        "mass_offset_y_m",
+        "mass_offset_z_m",
+        "shear_stiffness_in_plane_n",
+        "shear_stiffness_vertical_n",
+        "torsional_inertia_kg_m"
+      ],
+      "type": "object"
+    },
+    "StickSpring": {
+      "description": "An actuator spring of a control surface in the model.",
+      "properties": {
+        "axis": {
+          "description": "Unit vector of the hinge axis, global.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "parent_node": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stiffness_n_m_per_rad": {
+          "description": "Rotational stiffness about the axis [N m/rad] (half model: halved for a surface in the plane of symmetry).",
+          "format": "double",
+          "type": "number"
+        },
+        "surface_node": {
+          "description": "Surface node at the actuator station and parent node.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "axis",
+        "parent_node",
+        "stiffness_n_m_per_rad",
+        "surface_node"
+      ],
+      "type": "object"
+    },
+    "StiffnessKind": {
+      "description": "Kind of a stiffness target.",
+      "oneOf": [
+        {
+          "const": "tip_deflection",
+          "description": "Maximum tip deflection |w| [m] under a load case (or all computed cases) of the deflection step (BIEG).",
+          "type": "string"
+        },
+        {
+          "const": "torsional_stiffness",
+          "description": "Minimum torsional stiffness GJ [N m^2] at a station (linear between the computed cross sections).",
+          "type": "string"
+        }
+      ]
+    },
+    "StiffnessResult": {
+      "description": "Result of one stiffness target.",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/StiffnessKind"
+        },
+        "limit": {
+          "description": "The target: largest |w| [m] or smallest GJ [N m^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "load_case": {
+          "description": "Load case of the tip deflection (title as computed); null: the largest over the computed cases (or not evaluated).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "margin": {
+          "description": "RF (= ratio) or MoS (= ratio - 1) as configured; null: not evaluated.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "note": {
+          "description": "Why the target is not evaluated (German); null if evaluated.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ratio": {
+          "description": "limit / |w| or GJ / GJ_min: >= 1 fulfilled; null: not evaluated.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "station_m": {
+          "description": "Station of the value [m] (tip y; GJ station).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "value": {
+          "description": "Computed value: |w| [m] or GJ [N m^2]; null: not evaluated.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "kind",
+        "limit",
+        "load_case",
+        "margin",
+        "name",
+        "note",
+        "ratio",
+        "reason",
+        "station_m",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SupportKind": {
+      "description": "Kind of a support of a control surface.",
+      "oneOf": [
+        {
+          "const": "hinge",
+          "description": "Spherical hinge on the hinge line: forces, no moments. The actuator holds the rotation about the hinge line.",
+          "type": "string"
+        },
+        {
+          "const": "track",
+          "description": "Track with a front and a rear roller (Fowler or slotted flap): the force normal to the surface and the moment about the span axis. The actuator only moves the surface along the track.",
+          "type": "string"
+        }
+      ]
+    },
+    "SurfaceCaseResult": {
+      "description": "Results of one load case of a surface.",
+      "properties": {
+        "actuator_force_n": {
+          "description": "Actuator force = hinge moment / horn arm [N]; null without a horn arm and on tracks (they take the moment).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "air_load_n": {
+          "description": "Resultant air load [N] (normal, up positive).",
+          "format": "double",
+          "type": "number"
+        },
+        "case": {
+          "$ref": "#/$defs/SurfaceLoadCase"
+        },
+        "hinge_moment_n_m": {
+          "description": "Hinge moment of the loads [N m] (positive: trailing edge up).",
+          "format": "double",
+          "type": "number"
+        },
+        "hinge_reactions_n": {
+          "description": "Forces of the supports on the surface [N] (inner first; normal).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "inertia_n": {
+          "description": "Resultant inertia force of surface and balance [N].",
+          "format": "double",
+          "type": "number"
+        },
+        "track_moments_n_m": {
+          "description": "Moments of the tracks on the surface about the hinge line [N m] (inner first); absent on hinges.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "actuator_force_n",
+        "air_load_n",
+        "case",
+        "hinge_moment_n_m",
+        "hinge_reactions_n",
+        "inertia_n"
+      ],
+      "type": "object"
+    },
+    "SurfaceKindCode": {
+      "description": "Kind of a control surface (selects the paragraphs).",
+      "oneOf": [
+        {
+          "const": "flap",
+          "description": "Wing flap (§§ 23.345, 23.457).",
+          "type": "string"
+        },
+        {
+          "const": "aileron",
+          "description": "Aileron (§ 23.455).",
+          "type": "string"
+        },
+        {
+          "const": "elevator",
+          "description": "Elevator (§§ 23.421-23.425 conditions).",
+          "type": "string"
+        },
+        {
+          "const": "rudder",
+          "description": "Rudder (§§ 23.441, 23.443 conditions).",
+          "type": "string"
+        },
+        {
+          "const": "ruddervator",
+          "description": "Ruddervator: control surface of a V-tail panel (elevator and rudder conditions, 23.427(c)).",
+          "type": "string"
+        }
+      ]
+    },
+    "SurfaceLoadCase": {
+      "description": "A generated load case of a control surface (LIMIT).",
+      "properties": {
+        "alpha_deg": {
+          "description": "Angle of attack at the surface [deg] (parent angle incl. gust).",
+          "format": "double",
+          "type": "number"
+        },
+        "deflection_deg": {
+          "description": "Surface deflection [deg] (trailing edge down / to the left side positive).",
+          "format": "double",
+          "type": "number"
+        },
+        "dynamic_pressure_pa": {
+          "description": "Dynamic pressure of the surface air load [Pa].",
+          "format": "double",
+          "type": "number"
+        },
+        "hinge_parallel_n": {
+          "description": "Load parallel to the hinge line [N] (CS 23.393), else 0.",
+          "format": "double",
+          "type": "number"
+        },
+        "load_factor": {
+          "description": "Load factor normal to the surface acting on the surface masses [-] (inertia force -n m g; 0 for the rudder).",
+          "format": "double",
+          "type": "number"
+        },
+        "mass_case": {
+          "description": "Mass case name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "normal_force_coefficient": {
+          "description": "Normal-force coefficient of the surface (surface chord).",
+          "format": "double",
+          "type": "number"
+        },
+        "paragraph": {
+          "description": "Paragraphs of the code.",
+          "type": "string"
+        },
+        "parent_case": {
+          "description": "Title of the parent load case this case is combined with: its transfer set enters that case of the parent deck as PKTL point loads (docs/PROJECT.md \"Feedback to the parent\"); null: not combined (reactions reported only).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "slipstream": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SlipstreamRegion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Propeller slipstream on the flap (CS 23.345(d)): the dynamic pressure inside the overlap is `dynamic_pressure_pa` times its ratio; absent: free stream on the whole surface."
+        },
+        "speed_kmh": {
+          "description": "Equivalent air speed [km/h].",
+          "format": "double",
+          "type": "number"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "alpha_deg",
+        "deflection_deg",
+        "dynamic_pressure_pa",
+        "hinge_parallel_n",
+        "load_factor",
+        "mass_case",
+        "normal_force_coefficient",
+        "paragraph",
+        "parent_case",
+        "slipstream",
+        "speed_kmh",
+        "title"
+      ],
+      "type": "object"
+    },
+    "SurfaceResult": {
+      "description": "Results of a control surface.",
+      "properties": {
+        "actuator_global_m": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "actuator_y_m": {
+          "description": "Actuator station [m] and global point.",
+          "format": "double",
+          "type": "number"
+        },
+        "area_m2": {
+          "description": "Surface area (one side) [m^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "cases": {
+          "items": {
+            "$ref": "#/$defs/SurfaceCaseResult"
+          },
+          "type": "array"
+        },
+        "control_system": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ControlSystemLoad"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "feedback": {
+          "description": "Reactions fed back to the parent.",
+          "items": {
+            "$ref": "#/$defs/ParentPointLoad"
+          },
+          "type": "array"
+        },
+        "hinge_global_m": {
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "hinge_y_m": {
+          "description": "Stations of the supports [m] (inner first) and their global points.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "indeterminate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IndeterminateSupports"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the reactions were computed when the supports are statically indeterminate; absent: two hinges."
+        },
+        "index": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/SurfaceKindCode"
+        },
+        "label": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parent": {
+          "$ref": "#/$defs/ParentComponent"
+        },
+        "static_balance_pct": {
+          "description": "Static balance about the hinge line: balance moment / surface moment [%]; null without masses.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "stations": {
+          "description": "Section analysis (empty without `structure`).",
+          "items": {
+            "$ref": "#/$defs/SurfaceStation"
+          },
+          "type": "array"
+        },
+        "support": {
+          "$ref": "#/$defs/SupportKind",
+          "description": "Hinges or tracks."
+        }
+      },
+      "required": [
+        "actuator_global_m",
+        "actuator_y_m",
+        "area_m2",
+        "cases",
+        "control_system",
+        "feedback",
+        "hinge_global_m",
+        "hinge_y_m",
+        "index",
+        "kind",
+        "label",
+        "name",
+        "parent",
+        "static_balance_pct",
+        "stations",
+        "support"
+      ],
+      "type": "object"
+    },
+    "SurfaceStation": {
+      "description": "Strength of the surface box at a station.",
+      "properties": {
+        "chord_m": {
+          "description": "Surface chord [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "error": {
+          "description": "Error of the section (contour walk), if not computable.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "governing_case": {
+          "description": "Governing case title.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "margin": {
+          "description": "Configured margin (RF or MoS); null = not evaluated.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reason": {
+          "description": "Why this station (\"Scharnier innen\", ...).",
+          "type": "string"
+        },
+        "reserve_factor": {
+          "description": "Reserve factor 1/(j J); null = not evaluated.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "utilization": {
+          "description": "Utilization J at limit load; null = not evaluated.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "y_m": {
+          "description": "Span station [m].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "chord_m",
+        "error",
+        "governing_case",
+        "margin",
+        "reason",
+        "reserve_factor",
+        "utilization",
+        "y_m"
+      ],
+      "type": "object"
+    },
+    "Symmetry": {
+      "description": "Symmetry of a mode about the plane y = 0.",
+      "enum": [
+        "symmetric",
+        "antisymmetric"
+      ],
+      "type": "string"
+    },
+    "WingModePair": {
+      "description": "The first wing bending and wing torsion mode of one symmetry (the pair of the torsion/bending frequency ratio).",
+      "properties": {
+        "bending_frequency_hz": {
+          "description": "Frequencies [Hz].",
+          "format": "double",
+          "type": "number"
+        },
+        "bending_mode": {
+          "description": "Mode numbers (may be beyond the reported modes).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "torsion_frequency_hz": {
+          "format": "double",
+          "type": "number"
+        },
+        "torsion_mode": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bending_frequency_hz",
+        "bending_mode",
+        "torsion_frequency_hz",
+        "torsion_mode"
+      ],
+      "type": "object"
+    },
+    "ZoneBuckling": {
+      "description": "Governing panel of a zone.",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "construction": {
+          "$ref": "#/$defs/Construction"
+        },
+        "crimping": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModeBuckling"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Smallest margin against shear crimping of all panels and load cases, also where another mode governs; null: no compressed sandwich."
+        },
+        "criterion": {
+          "$ref": "#/$defs/Criterion"
+        },
+        "load_case_title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "load_factor": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "margin": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BucklingMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "modes": {
+          "description": "Per mode with an instability (panel, wrinkling, dimpling, column buckling, crippling) its smallest margin: a sill cap reports column buckling and crippling separately (docs/BUCKLING.md \"Sill longerons\").",
+          "items": {
+            "$ref": "#/$defs/ModeBuckling"
+          },
+          "type": "array"
+        },
+        "panel_count": {
+          "description": "Panels evaluated (all stations).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stack": {
+          "type": "string"
+        },
+        "station_m": {
+          "description": "Station, load case, mode and margin of the smallest margin; null if no panel of the zone has an instability.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sufficient": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "zone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "component",
+        "construction",
+        "crimping",
+        "criterion",
+        "load_case_title",
+        "load_factor",
+        "margin",
+        "mode",
+        "modes",
+        "panel_count",
+        "stack",
+        "station_m",
+        "sufficient",
+        "zone"
+      ],
+      "type": "object"
+    },
+    "ZoneCondition": {
+      "additionalProperties": false,
+      "description": "The condition of one lay-up zone in an environment.",
+      "properties": {
+        "component": {
+          "description": "Component of the zone as in the results: \"wing\", \"wing/<control surface>\", \"horizontal_tail\", \"vertical_tail\", \"fuselage/<segment>\", or \"fuselage\" for the zone of this name in every segment.",
+          "type": "string"
+        },
+        "condition": {
+          "description": "Condition of the zone.",
+          "type": "string"
+        },
+        "zone": {
+          "description": "Name of the lay-up zone.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "component",
+        "condition",
+        "zone"
+      ],
+      "type": "object"
+    },
+    "ZoneReport": {
+      "description": "Report of one lay-up zone (values at the reference station).",
+      "properties": {
+        "abd": {
+          "$ref": "#/$defs/AbdOut"
+        },
+        "areal_mass_kg_per_m2": {
+          "description": "Mass per area [kg/m^2].",
+          "format": "double",
+          "type": "number"
+        },
+        "component": {
+          "description": "Owner key (\"wing\", \"wing/aileron\", \"fuselage/rear\", ...).",
+          "type": "string"
+        },
+        "construction": {
+          "$ref": "#/$defs/Construction"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "plies": {
+          "items": {
+            "$ref": "#/$defs/PlyRow"
+          },
+          "type": "array"
+        },
+        "reference_y_m": {
+          "description": "Station of the values (variable ply groups) [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "shell": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "stack": {
+          "type": "string"
+        },
+        "thickness_mm": {
+          "description": "Total thickness [mm].",
+          "format": "double",
+          "type": "number"
+        },
+        "zone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "abd",
+        "areal_mass_kg_per_m2",
+        "component",
+        "construction",
+        "label",
+        "plies",
+        "reference_y_m",
+        "shell",
+        "stack",
+        "thickness_mm",
+        "zone"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "urn:mulabit:project-run-schema",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Aircraft summary of `mulabit project run --format json`. All loads are LIMIT loads; margins RF = 1/(j J) or MoS = RF - 1 as configured.",
+  "properties": {
+    "buckling": {
+      "$ref": "#/$defs/BucklingReport",
+      "description": "Panel buckling (Ritz) and sandwich face checks per zone and panel (docs/BUCKLING.md); margins as `margin_kind`, sandwich against ultimate (lambda/j), solid laminates against limit (lambda)."
+    },
+    "components": {
+      "description": "One entry per generated deck (`governing`: section strength only, see `critical_margins`).",
+      "items": {
+        "$ref": "#/$defs/ComponentSummary"
+      },
+      "type": "array"
+    },
+    "control_surfaces": {
+      "description": "Control surfaces with generated loads: cases, hinge and actuator reactions, control-system load, section stations with margins, and the point loads fed back to the parent (not written into the parent decks: their format has no point-load card).",
+      "items": {
+        "$ref": "#/$defs/SurfaceResult"
+      },
+      "type": "array"
+    },
+    "critical_margins": {
+      "description": "Per component and control surface the smallest margin of all strength and stability checks, with the check it belongs to. With `environments` in the project: the envelope over them.",
+      "items": {
+        "$ref": "#/$defs/ComponentMargins"
+      },
+      "type": "array"
+    },
+    "damage_tolerance": {
+      "description": "Damage tolerance of the zones marked `pse` (docs/PROJECT.md \"Damage tolerance\"); absent without any.",
+      "items": {
+        "$ref": "#/$defs/DamageToleranceZone"
+      },
+      "type": "array"
+    },
+    "derived": {
+      "$ref": "#/$defs/DerivedSummary",
+      "description": "Derived quantities of the aircraft."
+    },
+    "diagnostics": {
+      "description": "Consistency checks of the project (with the stiffness targets).",
+      "items": {
+        "$ref": "#/$defs/CheckDiagnostic"
+      },
+      "type": "array"
+    },
+    "environments": {
+      "description": "Per environment its own smallest margins (docs/PROJECT.md \"Material data per condition\"); absent without `environments` in the project. All other results of this document are those of the first one.",
+      "items": {
+        "$ref": "#/$defs/EnvironmentResult"
+      },
+      "type": "array"
+    },
+    "file": {
+      "description": "Project file as given.",
+      "type": "string"
+    },
+    "format": {
+      "description": "Always \"mulabit-project-run\".",
+      "type": "string"
+    },
+    "generated_load_cases": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GeneratedLoadCases"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Load cases generated by the regulation generator (code and category, per case component, title, paragraph, mass case, n, V); null for explicit load cases."
+    },
+    "layup_zones": {
+      "description": "Lay-up zones: stack, construction, ABD matrices and smeared moduli, minimum lay-up status (values at the zone's reference station).",
+      "items": {
+        "$ref": "#/$defs/ZoneReport"
+      },
+      "type": "array"
+    },
+    "load_basis": {
+      "description": "Always \"limit\".",
+      "type": "string"
+    },
+    "margin_kind": {
+      "description": "\"rf\" or \"mos\".",
+      "type": "string"
+    },
+    "mass_breakdown": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MassBreakdownReport"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Mass breakdown: mass table and centre of gravity per mass case, derived fuselage structure (docs/PROJECT.md \"Mass breakdown\"); null without `mass_breakdown` in the project."
+    },
+    "modes": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ModesReport"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Normal modes of the stick model (first mass case, full free-free model, consistent mass, 10 elastic modes; docs/MODES.md); null if not computed."
+    },
+    "ply_strength": {
+      "$ref": "#/$defs/PlyStrengthReport",
+      "description": "Per-ply strength (first-ply failure of every lamina in its material axes, docs/PROJECT.md \"Per-ply strength\"): per station the governing ply next to the smeared section margin, per zone the governing station; margins as `margin_kind` against ultimate (lambda/j)."
+    },
+    "project": {
+      "description": "Aircraft name.",
+      "type": "string"
+    },
+    "safety_factor": {
+      "description": "Safety factor j of the margins.",
+      "format": "double",
+      "type": "number"
+    },
+    "schema_version": {
+      "description": "Version of this document format.",
+      "type": "string"
+    },
+    "stiffness_targets": {
+      "description": "Stiffness targets with the computed value and margin.",
+      "items": {
+        "$ref": "#/$defs/StiffnessResult"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "buckling",
+    "components",
+    "control_surfaces",
+    "critical_margins",
+    "derived",
+    "diagnostics",
+    "file",
+    "format",
+    "generated_load_cases",
+    "layup_zones",
+    "load_basis",
+    "margin_kind",
+    "mass_breakdown",
+    "modes",
+    "ply_strength",
+    "project",
+    "safety_factor",
+    "schema_version",
+    "stiffness_targets"
+  ],
+  "title": "MULABIT project run",
+  "type": "object"
+}
