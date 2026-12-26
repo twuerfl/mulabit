@@ -247,13 +247,13 @@ noted.
 | forward wing | **0.338** section strength, 0.10 m, 421 VA n+3.1 B vorn | **0.231** panel buckling, box_skin, 0.10 m, 421 VA n+3.1 B vorn | **0.272** box_skin, 0.10 m, 421 VA n+3.1 B vorn |
 | tip sail | **1.444** section strength, 0.00 m, 441 Ruder voll VA + | **0.901** panel buckling, skin_mid, 0.45 m, 441 Ruder voll VA + | **1.238** spar_webs, 0.00 m, 441 Ruder voll VA + |
 | fuselage rear | **39.357** ply strength, skin, 10.55 m, 473 Landung n=2.67 Massen | **36.203** panel buckling, skin, 10.55 m, 473 Landung n=2.67 Massen (RT dry) | **34.489** skin, 10.55 m, 473 Landung n=2.67 Massen |
-| fuselage forward | **0.882** section strength, 9.11 m, 499 Bugrad 2.25-fach + seitl. | **3.020** wrinkling, skin, 9.11 m, 499 Bugrad 2.25-fach + seitl. | **1.799** skin, 9.11 m, 499 Bugrad 2.25-fach + seitl. + Innendruck (RT dry) |
-| carry-through | **1.444** ply strength, skin, 9.11 m, 499 Bugrad 2.25-fach + seitl. [v] + Innendruck | **2.954** wrinkling, skin, 9.11 m, Canard 421 VA n+3.1 B vorn [v] | **2.377** skin, 9.11 m, 499 Bugrad 2.25-fach + seitl. [v] + Innendruck |
-| flap, inner | **7.323** ply strength, skin, 1.88 m, A Klappen VF n=+2.0 | **2.446** panel buckling, skin, 2.70 m, A Klappen VF n=+2.0 | – |
-| flap, outer | **6.756** ply strength, skin, 5.18 m, A Klappen VF n=+2.0 | **2.160** panel buckling, skin, 4.35 m, A Klappen VF n=+2.0 | – |
-| elevon | **2.147** section strength, 6.57 m, A Rollen VC auf | **1.384** crimping, skin, 6.57 m, A Rollen VC auf | – |
-| elevator | **2.004** section strength, 2.12 m, 421 VA n+3.1 B vorn | **1.288** crimping, skin, 2.12 m, 421 VA n+3.1 B vorn | – |
-| rudder | **1.896** section strength, 1.09 m, 441 VA Seitenruder voll ab | **1.212** crimping, skin, 1.09 m, 441 VA Seitenruder voll ab | – |
+| fuselage forward | **0.882** section strength, 9.11 m, 499 Bugrad 2.25-fach + seitl. | **1.284** wrinkling, skin, 9.11 m, Canard 423a VA tief B vorn | **1.201** skin, 9.11 m, Canard 423a VA tief B vorn + Innendruck (RT dry) |
+| carry-through | **0.529** ply strength, skin, 10.55 m, Canard 423a VA tief B vorn [v] + Innendruck | **0.862** wrinkling, skin, 9.11 m, Canard 423a VA tief B vorn [v] | **0.989** skin, 9.11 m, Canard 423a VA hoch A hinten [v] + Innendruck |
+| flap, inner | **8.328** section strength, 2.70 m, A Klappen VF Gegenboe | **2.446** panel buckling, skin, 2.70 m, A Klappen VF n=+2.0 | – |
+| flap, outer | **7.283** section strength, 4.35 m, A Klappen VF n=+2.0 | **1.686** panel buckling, skin, 5.18 m, A Klappen VF n=+2.0 | – |
+| elevon | **3.248** section strength, 6.57 m, A Rollen VC auf | **1.544** panel buckling, skin, 6.57 m, A Rollen VC auf | – |
+| elevator | **1.930** section strength, 2.12 m, 421 VA n+3.1 B vorn | **1.232** crimping, skin, 2.12 m, 421 VA n+3.1 B vorn | – |
+| rudder | **1.708** section strength, 1.09 m, 441 VA Seitenruder voll ab | **1.082** crimping, skin, 1.09 m, 441 VA Seitenruder voll ab | – |
 
 Wing at room temperature dry: 0.758 strength, 0.737 wrinkling, 0.530 damage
 tolerance. The wing fell below 1 when the closed nose ahead of the landing-gear
@@ -304,8 +304,8 @@ nothing about the lay-ups of the real aircraft.
   covered.
 * Spars fixed (`optimizer.move_webs` false), up to 30 plies per group.
 
-Zone mass of the whole aircraft, both halves: **421.6 kg**, with the pressure
-bulkheads 438.6 kg. History: 385.4 and 398.4 kg after the first sizing with cabin
+Zone mass of the whole aircraft, both halves: **468.9 kg**, with the pressure
+bulkheads 485.9 kg. History: 385.4 and 398.4 kg after the first sizing with cabin
 pressure. The table gives one side of wing, forward wing and tip
 sail, and the whole fuselage. Two runs from the design without cabin pressure
 (408.1 kg after the first sizing of the fuselage), 10067 evaluations, 2493 s,
@@ -352,24 +352,36 @@ evaluations, 665 s, all constraints met, still at the evaluation limit.
 buckling, `ls_nose`); sized again from there: **421.6 kg** for both halves, 3938
 evaluations, 770 s with other runs beside it, all constraints met, the wing
 again at its evaluation limit. At y = 2.5 m, where a web ends, the shear centre
-lies 0.11 m (0.16 m in `STARSHIP_PROJECT.json`) off the line. The third column
-of the next table is the zone mass of
+lies 0.11 m (0.16 m in `STARSHIP_PROJECT.json`) off the line.
+
+**Corrected loads and checks (2026-12-26):** the fuselage had lacked its
+critical tail cases, above all the full elevator deflection at VA
+(23.423(a)): the canard lifts while the masses still feel n = 1. With them,
+with the torsion of the control surfaces in the right sense, the exact radius
+of the cabin and every sandwich face checked with its own stress, the former
+lay-ups fell to RF 0.35 (carry-through between the wing spars). Sized again:
+**468.9 kg** for both halves, 4065 evaluations, 852 s with other runs beside
+it, all constraints met, the wing at its evaluation limit. The forward
+fuselage takes most of it, 62.5 → 94.7 kg; going on from there it stays the
+same.
+
+The third column of the next table is the zone mass of
 `STARSHIP_PROJECT.json`, from the same zone areas; that structure does not
 reach RF 1 (section "Results").
 
 | Component | Optimized [kg] | `STARSHIP_PROJECT.json` [kg] |
 |---|---|---|
-| wing | 122.6 | 109.6 |
+| wing | 126.7 | 109.6 |
 | horizontal_tail | 25.3 | – |
 | vertical_tail | 7.6 | 8.0 |
 | wing/flap_inner | 4.1 | 6.9 |
-| wing/flap_outer | 4.0 | 6.8 |
-| wing/aileron | 4.9 | 5.8 |
+| wing/flap_outer | 4.2 | 6.8 |
+| wing/aileron | 3.8 | 5.8 |
 | horizontal_tail/elevator | 1.7 | 3.1 |
-| vertical_tail/rudder | 1.9 | 3.0 |
+| vertical_tail/rudder | 2.1 | 3.0 |
 | fuselage/rear | 7.4 | 12.9 |
-| fuselage/forward | 62.5 | 86.8 |
-| fuselage/carry_through | 7.6 | 13.3 |
+| fuselage/forward | 94.7 | 86.8 |
+| fuselage/carry_through | 15.9 | 13.3 |
 | pressure bulkhead forward | 15.6 | – |
 | pressure bulkhead aft | 1.4 | – |
 
@@ -377,39 +389,39 @@ reach RF 1 (section "Results").
 
 | Component | Strength RF | Stability RF | Damage tolerance RF |
 |---|---|---|---|
-| wing | **1.180** ply strength, us_center_fwd, 0.50 m, 80 C wet, D 481 Heck L=0 | **1.008** wrinkling, us_center_fwd, 0.00 m, 80 C wet, B Boe VC +15.2 m/s | 1.025 |
+| wing | **1.068** section strength, 1.75 m, 80 C wet, B Boe VC +15.2 m/s | **1.015** wrinkling, us_fwd_72, 3.00 m, 80 C wet, A Boe VC +15.2 m/s | 1.024 |
 | horizontal_tail | **1.227** ply strength, spar_webs, 1.60 m, 80 C wet, 421 VA n+3.1 B vorn | **1.001** crimping, box_skin, 0.20 m, 80 C wet, 421 VA n+3.1 B vorn | 1.036 |
 | vertical_tail | **1.537** section strength, 0.15 m, 80 C wet, 441 Ruder voll VA + | **1.003** panel buckling, skin_outer, 1.05 m, 80 C wet, 441 Ruder voll VA + | 1.393 |
 | fuselage/rear | **20.624** ply strength, skin, 10.55 m, 80 C wet, 473 Landung n=2.67 Massen | **1.211** panel buckling, skin, 10.55 m, 80 C wet, 473 Landung n=2.67 Massen | 37.497 |
-| fuselage/forward | **1.428** ply strength, longeron, 1.93 m, 80 C wet, 499 Bugrad 2.25-fach + seitl. | **1.111** wrinkling, skin, 7.11 m, 80 C wet, Canard 421 VA n+3.1 B vorn | 1.156 |
-| fuselage/carry_through | **1.264** section strength, 9.11 m, 80 C wet, 499 Bugrad 2.25-fach + seitl. [v] | **1.128** panel buckling, longeron, 10.55 m, 80 C wet, 499 Bugrad 2.25-fach + seitl. [v] | 1.062 |
+| fuselage/forward | **1.039** ply strength, skin, 9.11 m, 80 C wet, 499 Bugrad 2.25-fach + seitl. + Innendruck | **1.010** wrinkling, longeron, 9.11 m, 80 C wet, Canard 423a VA tief B vorn | 1.355 |
+| fuselage/carry_through | **1.077** ply strength, skin, 9.11 m, 80 C wet, Innendruck 1.33 Δp allein | **1.009** panel buckling, skin, 9.11 m, 80 C wet, Canard 423a VA hoch A hinten [v] | 1.012 |
 | wing/flap_inner | **2.299** ply strength, skin, 2.70 m, 80 C wet, A Klappen VF Gegenboe | **1.303** panel buckling, skin, 2.70 m, 80 C wet, A Klappen VF Gegenboe | – |
-| wing/flap_outer | **2.021** ply strength, skin, 4.35 m, 80 C wet, A Klappen VF n=+2.0 | **1.146** panel buckling, skin, 4.35 m, 80 C wet, A Klappen VF n=+2.0 | – |
-| wing/aileron | **1.588** ply strength, skin, 6.57 m, 80 C wet, A Rollen VC auf | **1.060** panel buckling, skin, 6.57 m, 80 C wet, A Rollen VC auf | – |
-| horizontal_tail/elevator | **1.726** ply strength, skin, 2.12 m, 80 C wet, 423a VA tief B vorn | **1.105** panel buckling, skin, 2.12 m, 80 C wet, 423a VA tief B vorn | – |
-| vertical_tail/rudder | **1.012** ply strength, skin, 1.09 m, 80 C wet, 441 VA Seitenruder voll ab | **1.036** panel buckling, skin, 0.47 m, 80 C wet, 441 VA Seitenruder voll auf | – |
+| wing/flap_outer | **1.971** ply strength, skin, 4.35 m, 80 C wet, A Klappen VF n=+2.0 | **1.177** panel buckling, skin, 5.18 m, 80 C wet, A Klappen VF n=+2.0 | – |
+| wing/aileron | **1.079** ply strength, skin, 6.57 m, 80 C wet, A Rollen VC auf | **1.011** wrinkling, skin, 6.57 m, 80 C wet, A Rollen VC auf | – |
+| horizontal_tail/elevator | **1.667** ply strength, skin, 2.12 m, 80 C wet, 423a VA tief B vorn | **1.074** panel buckling, skin, 1.19 m, 80 C wet, 423a VA tief B vorn | – |
+| vertical_tail/rudder | **1.008** ply strength, skin, 1.09 m, 80 C wet, 441 VA Seitenruder voll ab | **1.305** panel buckling, skin, 0.05 m, 80 C wet, 441 VA Seitenruder voll auf | – |
 | pressure bulkhead forward | **1.009** core shear, pressure_bulkhead_forward, 2.41 m, 80 C wet, Innendruck 1.33 Δp allein | **1.215** wrinkling, pressure_bulkhead_forward, 2.41 m, 80 C wet, Innendruck 1.33 Δp allein | – |
 | pressure bulkhead aft | **19.576** ply strength, pressure_bulkhead_aft, 10.55 m, RT dry, Innendruck 1.33 Δp allein | – | – |
 
 | Zone | Lay-up, outside to inside | Mass [kg] |
 |---|---|---|
-| wing us_center_fwd | carbon_fabric 45°×1 / carbon_ud 0°×1 / carbon_ud 0°×6 / nomex_hrh10_1_8_6_0 20 mm / carbon_ud 0°×5 / carbon_fabric 45°×1 | 3.67 |
-| wing us_inner | carbon_fabric 45°×1 / carbon_ud 0°×1 / carbon_ud 0°×2 / carbon_fabric -45°×1 / nomex_hrh10_1_8_6_0 19 mm / carbon_ud 0°×6 / carbon_fabric 45°×1 / carbon_fabric 45°×1 | 21.91 |
-| wing us_fwd_72 | carbon_fabric 45°×2 / carbon_ud 0°×5 / nomex_hrh10_1_8_6_0 16 mm / carbon_ud 0°×5 / carbon_fabric 45°×2 / carbon_fabric 45°×1 | 7.83 |
+| wing us_center_fwd | carbon_fabric 45°×1 / carbon_ud 0°×1 / carbon_ud 0°×7 / nomex_hrh10_1_8_6_0 20 mm / carbon_ud 0°×5 / carbon_fabric 45°×1 | 3.86 |
+| wing us_inner | carbon_fabric 45°×1 / carbon_ud 0°×1 / carbon_ud 0°×1 / carbon_fabric -45°×1 / nomex_hrh10_1_8_6_0 19 mm / carbon_ud 0°×7 / carbon_fabric 45°×2 / carbon_fabric 45°×1 | 22.95 |
+| wing us_fwd_72 | carbon_fabric 45°×2 / carbon_ud 0°×5 / nomex_hrh10_1_8_6_0 16 mm / carbon_ud 0°×5 / carbon_fabric 45°×2 / carbon_fabric 45°×1 | 7.84 |
 | wing us_fwd_139 | carbon_fabric 45°×2 / carbon_ud 0°×3 / nomex_hrh10_1_8_6_0 14 mm / carbon_ud 0°×3 / carbon_fabric 45°×1 / carbon_fabric 45°×1 | 3.82 |
 | wing us_206 | carbon_fabric 45°×2 / carbon_ud 0°×3 / nomex_hrh10_1_8_6_0 8 mm / carbon_ud 0°×1 / carbon_fabric 45°×1 | 3.87 |
-| wing us_258 | carbon_fabric 45°×2 / carbon_ud 0°×3 / nomex_hrh10_1_8_6_0 7 mm / carbon_ud 0°×1 / carbon_fabric 45°×1 | 3.16 |
+| wing us_258 | carbon_fabric 45°×2 / carbon_ud 0°×3 / nomex_hrh10_1_8_6_0 7 mm / carbon_ud 0°×2 / carbon_fabric 45°×1 | 3.51 |
 | wing us_aft_72 | carbon_fabric 45°×2 / carbon_ud 0°×1 / nomex_hrh10_1_8_6_0 12 mm / carbon_ud 0°×2 / carbon_fabric 45°×1 / carbon_fabric 45°×1 | 8.32 |
 | wing us_aft_139 | carbon_fabric 45°×2 / carbon_ud 0°×2 / nomex_hrh10_1_8_6_0 10 mm / carbon_ud 0°×4 / carbon_fabric 45°×2 / carbon_fabric 45°×1 | 3.68 |
-| wing ls_center | carbon_fabric 45°×1 / carbon_ud 0°×1 / carbon_ud 0°×3 / nomex_hrh10_1_8_6_0 17 mm / carbon_ud 0°×4 / carbon_fabric 45°×2 / carbon_fabric 45°×1 | 18.47 |
+| wing ls_center | carbon_fabric 45°×1 / carbon_ud 0°×1 / carbon_ud 0°×3 / carbon_ud 90°×1 / nomex_hrh10_1_8_6_0 14 mm / carbon_ud 90°×1 / carbon_ud 0°×5 / carbon_fabric 45°×2 / carbon_fabric 45°×1 | 21.00 |
 | wing ls_72 | carbon_fabric 45°×1 / carbon_ud 0°×1 / carbon_fabric 45°×1 / carbon_ud 0°×3 / nomex_hrh10_1_8_6_0 15 mm / carbon_ud 0°×3 / carbon_fabric 45°×3 / carbon_fabric 45°×1 | 12.10 |
 | wing ls_139 | carbon_fabric 45°×2 / carbon_ud 0°×2 / nomex_hrh10_1_8_6_0 12 mm / carbon_ud 0°×2 / carbon_fabric 45°×1 / carbon_fabric 45°×1 | 13.37 |
 | wing ls_strip_72 | carbon_fabric 45°×2 / nomex_hrh10_1_8_6_0 3 mm / carbon_fabric 45°×1 | 0.40 |
 | wing ls_strip_139 | carbon_fabric 45°×2 / carbon_ud 0°×2 / nomex_hrh10_3_16_2_0 9 mm / carbon_ud 0°×4 / carbon_fabric 45°×1 | 0.71 |
 | wing ls_nose | carbon_fabric 45°×2 / carbon_ud 0°×3 / nomex_hrh10_1_8_6_0 13 mm / carbon_ud 0°×1 / carbon_fabric 45°×1 | 2.47 |
-| wing web_fwd | carbon_fabric 45°×1 / carbon_fabric 45°×1 / nomex_hrh10_1_8_6_0 7 mm / carbon_fabric 45°×4 / carbon_fabric 45°×1 | 13.81 |
+| wing web_fwd | carbon_fabric 45°×1 / carbon_fabric 45°×1 / nomex_hrh10_1_8_6_0 7 mm / carbon_fabric 45°×4 / carbon_fabric 45°×1 | 13.79 |
 | wing web_aft_in | carbon_fabric 45°×1 / carbon_fabric 45°×1 / nomex_hrh10_1_8_3_0 4 mm / carbon_fabric 45°×1 / carbon_fabric 45°×1 | 1.34 |
-| wing web_aft_out | carbon_fabric 45°×1 / carbon_fabric 45°×3 / carbon_fabric 45°×1 | 0.62 |
+| wing web_aft_out | carbon_fabric 45°×1 / carbon_fabric 45°×3 / carbon_fabric 45°×1 | 0.61 |
 | wing web_gear | carbon_fabric 45°×1 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 1.19 |
 | wing le_cover | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 1.83 |
 | horizontal_tail box_skin | carbon_fabric 45°×2 / carbon_fabric 45°×3 / carbon_ud 0° (LIVT 1) / nomex_hrh10_1_8_6_0 17 mm / carbon_ud 0° (LIVT 1) / carbon_fabric 45°×4 / carbon_fabric 45°×1 | 18.59 |
@@ -422,20 +434,20 @@ reach RF 1 (section "Results").
 | vertical_tail spar_webs | carbon_fabric 45°×1 / carbon_fabric 45°×2 / carbon_fabric 45°×1 | 0.46 |
 | wing/flap_inner skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 7 mm / carbon_fabric 45°×1 | 3.82 |
 | wing/flap_inner hinge_spar | carbon_fabric 45°×1 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 0.29 |
-| wing/flap_outer skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 7 mm / carbon_fabric 45°×1 | 3.75 |
+| wing/flap_outer skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 9 mm / carbon_fabric 45°×1 | 3.90 |
 | wing/flap_outer hinge_spar | carbon_fabric 45°×1 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 0.28 |
-| wing/aileron skin | carbon_fabric 45°×2 / carbon_fabric 45°×1 / nomex_hrh10_1_8_3_0 5 mm / carbon_fabric 45°×1 / carbon_fabric 45°×1 | 4.64 |
+| wing/aileron skin | carbon_fabric 45°×2 / nomex_hrh10_1_8_3_0 8 mm / carbon_fabric 45°×1 | 3.55 |
 | wing/aileron hinge_spar | carbon_fabric 45°×1 / carbon_fabric 45°×1 / carbon_fabric 45°×1 | 0.22 |
-| horizontal_tail/elevator skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 1.57 |
+| horizontal_tail/elevator skin | carbon_fabric 45°×2 / nomex_hrh10_1_8_3_0 3 mm / carbon_fabric 45°×1 | 1.63 |
 | horizontal_tail/elevator hinge_spar | carbon_fabric 45°×1 / carbon_fabric 45°×1 | 0.08 |
-| vertical_tail/rudder skin | carbon_fabric 45°×2 / nomex_hrh10_1_8_6_0 4 mm / carbon_fabric 45°×1 | 1.84 |
-| vertical_tail/rudder hinge_spar | carbon_fabric 45°×1 / carbon_fabric 45°×1 | 0.06 |
+| vertical_tail/rudder skin | carbon_fabric 45°×2 / nomex_hrh10_1_8_6_0 5 mm / carbon_fabric 45°×1 | 1.94 |
+| vertical_tail/rudder hinge_spar | carbon_fabric 45°×1 / carbon_ud 45°×1 / carbon_ud -45°×2 / carbon_fabric 45°×1 | 0.17 |
 | fuselage/rear skin | carbon_fabric 45°×2 / carbon_fabric 45°×1 | 6.76 |
 | fuselage/rear longeron | carbon_fabric 45°×1 / carbon_fabric 45°×1 / carbon_fabric 45°×1 | 0.66 |
-| fuselage/forward skin | carbon_fabric 45°×2 / nomex_hrh10_1_8_3_0 4 mm / carbon_fabric 0°×1 | 59.95 |
-| fuselage/forward longeron | carbon_fabric 0°×1 / carbon_fabric 0°×1 / nomex_hrh10_1_8_3_0 4 mm / carbon_fabric 0°×1 | 2.54 |
-| fuselage/carry_through skin | carbon_fabric 45°×2 / nomex_hrh10_1_8_6_0 4 mm / carbon_fabric 0°×1 | 7.53 |
-| fuselage/carry_through longeron | carbon_fabric 45°×1 / carbon_ud 45°×1 / carbon_fabric 45°×1 / carbon_fabric 45°×1 | 0.05 |
+| fuselage/forward skin | carbon_fabric 45°×2 / carbon_ud 0°×1 / carbon_ud 45°×1 / nomex_hrh10_3_16_2_0 6 mm / carbon_fabric 0°×1 | 91.41 |
+| fuselage/forward longeron | carbon_fabric 0°×1 / carbon_ud 0°×1 / carbon_fabric 0°×1 / nomex_hrh10_1_8_3_0 5 mm / carbon_fabric 0°×1 | 3.29 |
+| fuselage/carry_through skin | carbon_fabric 45°×2 / carbon_ud 0°×4 / nomex_hrh10_1_8_6_0 7 mm / carbon_fabric 0°×1 | 15.84 |
+| fuselage/carry_through longeron | carbon_fabric 45°×1 / carbon_ud 45°×2 / carbon_ud 0°×1 / carbon_fabric 45°×1 / carbon_fabric 45°×1 | 0.07 |
 | pressure bulkhead forward | carbon_fabric 45°×1 / carbon_fabric 0°×2 / nomex_hrh10_1_8_6_0 31 mm / carbon_fabric 0°×2 / nomex_hrh10_1_8_6_0 31 mm / carbon_fabric 0°×2 / carbon_fabric 45°×1 | 15.64 |
 | pressure bulkhead aft | carbon_fabric 45°×1 / carbon_fabric 0°×1 / nomex_hrh10_3_16_2_0 5 mm / carbon_fabric 45°×1 | 1.38 |
 

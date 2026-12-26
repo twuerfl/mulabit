@@ -1950,7 +1950,9 @@ mod tests {
     /// another one is reported with what stops it, not as permitted.
     #[test]
     fn governing_constraint_of_another_environment_is_named() {
-        with_owner("wing/flap", |mut context, mut owner| {
+        // the loads of the example decide which surface has such a step
+        let checked = std::cell::Cell::new(false);
+        let check = |mut context: Context, mut owner: OwnerPlan| {
             assert!(context.base.environments.is_some());
             let holds = |context: &Context, owner: &OwnerPlan, x: &[f64]| {
                 context.evaluate(owner, x, false).violation() <= VIOLATION_NOISE
@@ -1960,25 +1962,36 @@ mod tests {
             let x0 = initial_design(&owner);
             context.all_environments = true;
             assert!(holds(&context, &owner, &x0));
-            // the last design of a variable that holds everywhere, one step
-            // less holds in the dry environment only
-            let (i, x) = (0..x0.len())
-                .filter(|&i| owner.variables[i].kind.continuous())
-                .find_map(|i| {
-                    let (mut x, step) = (x0.clone(), owner.variables[i].step);
-                    while x[i] - step >= owner.variables[i].lower {
-                        let mut less = x.clone();
-                        less[i] -= step;
-                        context.all_environments = true;
-                        if !holds(&context, &owner, &less) {
-                            context.all_environments = false;
-                            return holds(&context, &owner, &less).then_some((i, x));
-                        }
-                        x = less;
+            // thin the surface step by step as long as it holds everywhere,
+            // until a step holds in the dry environment only
+            let mut x = x0.clone();
+            let mut step = None;
+            let mut moved = true;
+            while moved && step.is_none() {
+                moved = false;
+                for (i, v) in owner.variables.iter().enumerate() {
+                    if !v.kind.continuous() || x[i] - v.step < v.lower {
+                        continue;
                     }
-                    None
-                })
-                .expect("a step that only the other environment stops");
+                    let mut less = x.clone();
+                    less[i] -= v.step;
+                    context.all_environments = true;
+                    if holds(&context, &owner, &less) {
+                        x = less;
+                        moved = true;
+                        continue;
+                    }
+                    context.all_environments = false;
+                    if holds(&context, &owner, &less) {
+                        step = Some((i, x.clone()));
+                        break;
+                    }
+                }
+            }
+            context.all_environments = false;
+            let Some((i, x)) = step else {
+                return;
+            };
             let evaluation = context.evaluate(&owner, &x, false);
             let mut run = sized(&owner, &x, evaluation);
             search::explain(&mut context, &owner, &mut run, &mut 0);
@@ -1990,7 +2003,24 @@ mod tests {
                 .find(|d| d.starts_with(label.as_str()))
                 .unwrap();
             assert!(!detail.contains("zulässig"), "{detail}");
-        });
+            checked.set(true);
+        };
+        for key in [
+            "wing/flap",
+            "wing/aileron",
+            "horizontal_tail/elevator",
+            "vertical_tail/rudder",
+            "vertical_tail",
+            "horizontal_tail",
+        ] {
+            if !checked.get() {
+                with_owner(key, check);
+            }
+        }
+        assert!(
+            checked.get(),
+            "a step that only the other environment stops"
+        );
     }
 
     /// A search that goes on after its discrete stage reached a limit keeps

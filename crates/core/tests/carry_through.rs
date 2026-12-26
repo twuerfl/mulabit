@@ -217,7 +217,7 @@ fn loads_supported_on_the_spar_frames() {
         .iter()
         .filter(|c| c.segment == index)
         .collect();
-    assert_eq!(cases.len(), 14);
+    assert_eq!(cases.len(), 17);
     for case in cases {
         let reaction = case.point_loads.last().unwrap();
         let forward = case.title.ends_with("[v]");

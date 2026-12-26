@@ -483,15 +483,7 @@ fn surface_cases(
                         delta,
                         nf,
                     );
-                    let (_, k_g) = ac.gust_factor(m);
-                    let dn = cs23::gust_load_factor_increment(
-                        k_g,
-                        ac.rho0,
-                        cs23::GUST_VF_M_PER_S,
-                        vf,
-                        ac.aero.wing_lift_slope_per_rad,
-                        ac.wing_loading(m),
-                    );
+                    let dn = ac.flap_gust_increment(m, vf);
                     for sign in [1.0, -1.0] {
                         let n = cs23::LEVEL_FLIGHT_LOAD_FACTOR + sign * dn;
                         push(
@@ -730,10 +722,20 @@ fn parent_case_of(
         SurfaceKindCode::Flap if paragraph == "23.333(d)" => wing_case(Config::Clean, &|w| {
             same(w.load_factor, case.load_factor) && same(w.speed_kmh, case.speed_kmh)
         }),
-        SurfaceKindCode::Flap => paragraph
-            .starts_with("23.345(a)(1)")
-            .then(|| wing_case(Config::Flaps, &|_| true))
-            .flatten(),
+        SurfaceKindCode::Flap if paragraph.starts_with("23.345(a)(1)") => {
+            wing_case(Config::Flaps, &|_| true)
+        }
+        SurfaceKindCode::Flap if paragraph.starts_with("23.345(a)(2)") => cx
+            .wing_cases
+            .iter()
+            .find(|w| {
+                Some(w.mass) == mass
+                    && w.configuration == Config::Flaps
+                    && w.gust
+                    && same(w.load_factor, case.load_factor)
+            })
+            .map(|w| w.title.clone()),
+        SurfaceKindCode::Flap => None,
         SurfaceKindCode::Elevator => cx
             .tail_values
             .iter()
@@ -1598,6 +1600,9 @@ fn solve_section(
     let per_case = |get: fn(&Cut) -> f64| -> Vec<f64> {
         std::iter::once(0.0).chain(cuts.iter().map(get)).collect()
     };
+    // the section takes the torsion of a case nose up like the wing's MD and
+    // the envelope with the opposite sign (`station_input`); the beam's T is
+    // positive for an upward force behind the hinge line, i.e. nose down
     let input = StationInput {
         station: index + 1,
         mode: SectionMode::Wing,
@@ -1609,7 +1614,7 @@ fn solve_section(
         moment_z_n_m: 0.0,
         shear_force_n: q,
         horizontal_shear_force_n: 0.0,
-        torsion_moment_n_m: -t,
+        torsion_moment_n_m: t,
         moment_x_ref_n_m: m,
         shear_force_ref_n: q,
         env_lc_moment_x: lc_m,
@@ -1617,7 +1622,7 @@ fn solve_section(
         env_lc_torsion: lc_t,
         lc_shear_force_n: per_case(|c| c.shear_n),
         lc_moment_x_n_m: per_case(|c| c.bending_n_m),
-        lc_torsion_moment_n_m: per_case(|c| c.torsion_n_m),
+        lc_torsion_moment_n_m: per_case(|c| -c.torsion_n_m),
         cutout_bay: None,
         window_bay: None,
     };

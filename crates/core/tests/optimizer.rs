@@ -25,6 +25,9 @@ use std::path::PathBuf;
 /// accept a wrong sizing, smaller ones fail on the rounding.
 const HAND_ESTIMATE_PLY_SLACK: f64 = 1.5;
 
+/// Core of the control-surface skins in the tests that keep them fixed [mm].
+const CONTROL_SKIN_CORE_MM: f64 = 5.0;
+
 /// The Legacy example as shipped (with its canopy cutout: the carry-through
 /// and the sill caps are constraints of the forward fuselage, below 1 in
 /// the initial design).
@@ -48,7 +51,18 @@ fn legacy() -> Project {
         .unwrap()
         .cutouts
         .clear();
+    hold_the_fixed_flap(&mut project);
     project
+}
+
+/// A flap that holds as it is: with the entered 3 mm core its skin buckles
+/// (RF 0.83), whatever the free zones do.
+fn hold_the_fixed_flap(project: &mut Project) {
+    let stacks = &mut project.laminates.as_mut().unwrap().stacks;
+    let skin = stacks.iter_mut().find(|s| s.name == "control_skin");
+    let layers = &mut skin.unwrap().layers;
+    let core = layers.iter_mut().find(|l| l.core.is_some()).unwrap();
+    core.thickness_mm = Some(CONTROL_SKIN_CORE_MM);
 }
 
 /// All zone keys "<component>/<zone>" of a project.
@@ -554,6 +568,7 @@ fn legacy_optimization_meets_every_constraint() {
 #[test]
 fn legacy_forward_fuselage_optimization_meets_every_constraint() {
     let mut project = legacy_with_cutout();
+    hold_the_fixed_flap(&mut project);
     let free: Vec<String> = zone_keys(&project)
         .into_iter()
         .filter(|k| k.starts_with("fuselage/forward/"))
@@ -1443,7 +1458,9 @@ fn scaled(s: &project::PlyStrengths, factor: f64) -> project::PlyStrengths {
 fn constraints_hold_in_every_environment() {
     // base values and a weaker set: the result is that of a project with
     // the weaker values as its only ones
-    let base = synthetic(6);
+    let mut base = synthetic(6);
+    // the base set alone needs 20 plies, the default limit
+    base.optimizer.as_mut().unwrap().max_plies_per_group = 40;
     let mut weaker = base.clone();
     for p in &mut weaker.laminates.as_mut().unwrap().ply_materials {
         p.strength = scaled(&p.strength, SECOND_SET_STRENGTH);
@@ -1492,6 +1509,11 @@ fn constraints_hold_in_every_environment() {
         first_count(&o.project, &skin.stack_optimized)
     };
     let (a, b, c) = (run(&base), run(&weaker), run(&both));
+    // (the fixed zones do not all hold with the weaker values)
+    for result in [&a, &b, &c] {
+        let rf = zone(result, "fuselage/forward/skin").strength_margin_optimized;
+        assert!(rf.unwrap() >= 1.0, "{rf:?}");
+    }
     assert!(count(&a) < count(&b), "{} {}", count(&a), count(&b));
     assert_eq!(count(&c), count(&b));
     let rf = zone(&c, "fuselage/forward/skin").strength_margin_optimized;

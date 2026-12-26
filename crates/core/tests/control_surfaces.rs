@@ -703,9 +703,9 @@ fn surface_loads_enter_the_parent_cases() {
             assert!(residual.abs() <= limit + 1e-9, "{residual} {limit}");
         }
     }
-    // 12 wing, 20 tail, 4 fin cases (every tail case; their number is that
-    // of the different extremes of the conditions, 19 with the flap at 0 deg, 18 without
-    // the fuselage in the lattice)
-    assert_eq!(built.loads.horizontal_tail.len(), 20);
-    assert_eq!(combined, 36);
+    // 16 wing (four of them the gusts with flaps), 19 tail, 4 fin cases
+    // (every tail case; their number is that of the different extremes of
+    // the conditions)
+    assert_eq!(built.loads.horizontal_tail.len(), 19);
+    assert_eq!(combined, 39);
 }

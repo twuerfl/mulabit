@@ -416,7 +416,9 @@
       "note": "assumption: dry paved runway, moderate braking; 0.4 m² for the extended landing gear, flaps without drag"
     },
     "propeller": {
-      "pitch": { "constant_speed": { "least_deg": 14.0, "largest_deg": 55.0 } },
+      "pitch": {
+        "constant_speed": { "least_deg": 14.0, "largest_deg": 55.0 }
+      },
       "installation_factor": 0.96,
       "note": "assumption: five-blade constant-speed propeller, standard blade of NACA Report 640, blade angles and installation factor"
     },
@@ -725,7 +727,7 @@
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
           { "ply": "carbon_ud", "angle_deg": 0.0, "count": 1, "fixed": true },
-          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 6 },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 7 },
           { "core": "nomex_hrh10_1_8_6_0", "thickness_mm": 20.0 },
           { "ply": "carbon_ud", "angle_deg": 0.0, "count": 5 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
@@ -737,11 +739,11 @@
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
           { "ply": "carbon_ud", "angle_deg": 0.0, "count": 1, "fixed": true },
-          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 2 },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 1 },
           { "ply": "carbon_fabric", "angle_deg": -45.0, "count": 1 },
           { "core": "nomex_hrh10_1_8_6_0", "thickness_mm": 19.0 },
-          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 6 },
-          { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1 },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 7 },
+          { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 2 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -787,7 +789,7 @@
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 2, "fixed": true },
           { "ply": "carbon_ud", "angle_deg": 0.0, "count": 3 },
           { "core": "nomex_hrh10_1_8_6_0", "thickness_mm": 7.0 },
-          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 1 },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 2 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -822,8 +824,10 @@
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
           { "ply": "carbon_ud", "angle_deg": 0.0, "count": 1, "fixed": true },
           { "ply": "carbon_ud", "angle_deg": 0.0, "count": 3 },
-          { "core": "nomex_hrh10_1_8_6_0", "thickness_mm": 17.0 },
-          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 4 },
+          { "ply": "carbon_ud", "angle_deg": 90.0, "count": 1 },
+          { "core": "nomex_hrh10_1_8_6_0", "thickness_mm": 14.0 },
+          { "ply": "carbon_ud", "angle_deg": 90.0, "count": 1 },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 5 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 2 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
@@ -948,7 +952,7 @@
         "label": "Ruderhaut (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 2, "fixed": true },
-          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 7.0 },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 9.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -966,9 +970,7 @@
         "label": "Ruderhaut (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 2, "fixed": true },
-          { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1 },
-          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 5.0 },
-          { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 8.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -1021,7 +1023,7 @@
         "label": "Ruderhaut (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 2, "fixed": true },
-          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 3.0 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 3.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -1091,7 +1093,7 @@
         "label": "Ruderhaut (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 2, "fixed": true },
-          { "core": "nomex_hrh10_1_8_6_0", "thickness_mm": 4.0 },
+          { "core": "nomex_hrh10_1_8_6_0", "thickness_mm": 5.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -1100,6 +1102,8 @@
         "label": "Scharnierholm (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
+          { "ply": "carbon_ud", "angle_deg": 45.0, "count": 1 },
+          { "ply": "carbon_ud", "angle_deg": -45.0, "count": 2 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -1108,7 +1112,9 @@
         "label": "Rumpfschale (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 2, "fixed": true },
-          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 4.0 },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 1 },
+          { "ply": "carbon_ud", "angle_deg": 45.0, "count": 1 },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 6.0 },
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true }
         ]
       },
@@ -1117,8 +1123,9 @@
         "label": "Rumpfgurt (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 1 },
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true },
-          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 4.0 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 5.0 },
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true }
         ]
       },
@@ -1127,7 +1134,8 @@
         "label": "Rumpfschale (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 2, "fixed": true },
-          { "core": "nomex_hrh10_1_8_6_0", "thickness_mm": 4.0 },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 4 },
+          { "core": "nomex_hrh10_1_8_6_0", "thickness_mm": 7.0 },
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true }
         ]
       },
@@ -1136,7 +1144,8 @@
         "label": "Rumpfgurt (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
-          { "ply": "carbon_ud", "angle_deg": 45.0, "count": 1 },
+          { "ply": "carbon_ud", "angle_deg": 45.0, "count": 2 },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 1 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]

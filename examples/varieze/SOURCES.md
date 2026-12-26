@@ -355,7 +355,7 @@ masses. Damage tolerance covers the zones marked `pse`: box skins, spar caps,
 main spar webs, fuselage skins and longerons.
 
 Sized by `mulabit project optimize --apply`: feasible, zone mass of the
-whole aircraft (both halves) 28.09 kg with the adhesive, of one half with the fuselage 18.20 kg
+whole aircraft (both halves) 28.39 kg with the adhesive, of one half with the fuselage 18.20 kg
 (before with glass fabric and PVC foam: 39.92 and 26.53 kg). Sized again
 (2026-12-19) with the loads of the vortex lattice and the calculated shift of the
 neutral point by the fuselage: 23.95 → 24.13 kg,
@@ -370,6 +370,9 @@ solid laminate (2026-12-20) 24.18 → 28.09 kg (573 evaluations, 52 s); the same
 lay-ups with adhesive and cores of at least 3 mm weigh 29.38 kg. Rear webs, hinge spars and
 other lightly loaded zones lost their core; the concentrated loads of the hinges
 are not checked there.
+With the critical tail cases of the fuselage (full elevator deflection at VA,
+2026-12-26; before RF 0.89 between the spar frames) 28.10 → 28.39 kg (355
+evaluations, 50 s).
 One ply of ±45° fabric covers the UD plies of every spar cap on one side, the
 other is bonded to the shell. Fuselage longerons have fabric above the first
 and below the last UD ply (decision of the user; the fabric plies are fixed).
@@ -390,8 +393,8 @@ the lay-up of the forward fuselage. Zone mass with the split 15.43 → 15.41 kg.
 | horizontal_tail/elevator | 0.53 → 0.48 | 0 |
 | vertical_tail/rudder | 0.18 → 0.20 | 0 |
 | fuselage/rear | 3.08 → 2.36 | 0 |
-| fuselage/forward | 10.07 → 5.33 | 1 |
-| fuselage/carry_through | (in forward) → 0.62 | 1 |
+| fuselage/forward | 10.07 → 5.60 | 1 |
+| fuselage/carry_through | (in forward) → 0.64 | 1 |
 
 Smallest margins of the complete run with these lay-ups (limit loads, factor
 1.5 in the margin; damage tolerance: no-growth strain 3000 µm/m of the carbon
@@ -402,12 +405,12 @@ at limit load, zones marked `pse` only):
 | wing | **1.689** section strength, 0.00 m, 80 C wet, A Boe VC +15.2 m/s | **1.039** panel buckling, spar cap, 0.80 m, 80 C wet, A Boe VC +15.2 m/s | 1.005 |
 | horizontal_tail | **1.398** ply strength, nose skin, 0.20 m, 80 C wet, 421 VD n+4.4 C vorn | **1.046** panel buckling, spar cap, 1.20 m, 80 C wet, 421 VD n+4.4 C vorn | 1.000 |
 | vertical_tail | **1.761** ply strength, spar cap, 0.30 m, 80 C wet, 441 Rud+Sch VA Gegenfl. + | **1.610** panel buckling, box skin, 0.00 m, 80 C wet, 441 Rud+Sch VA Gegenfl. + | 1.149 |
-| fuselage/rear | **8.710** ply strength, longeron, 3.16 m, 80 C wet, 333/361 n=+4.4 + Motormoment | **3.051** wrinkling, skin, 3.16 m, 80 C wet, 333/361 n=+4.4 + Motormoment | 6.344 |
-| fuselage/forward | **3.202** section strength, 2.29 m, 80 C wet, 427 unsymm. 100/66 % | **1.038** column buckling, sill longeron, 2.29 m, 80 C wet, Canard 425 VC -15.2m/s B hinten | 3.297 |
-| fuselage/carry_through | **1.706** section strength, 2.74 m, 80 C wet, Canard 425 VC -15.2m/s B hinten [v] | **1.024** panel buckling, skin, 2.74 m, 80 C wet, Canard 425 VC -15.2m/s B hinten [v] | 1.403 |
-| wing/aileron | **7.179** ply strength, skin, 1.85 m, 80 C wet, A Rollen VC ab | **4.200** wrinkling, skin, 1.49 m, 80 C wet, A Rollen VC ab | – |
-| horizontal_tail/elevator | **2.750** ply strength, skin, 1.03 m, 80 C wet, 421 VD n+4.4 C vorn | **1.841** wrinkling, skin, 1.03 m, 80 C wet, 421 VD n+4.4 C vorn | – |
-| vertical_tail/rudder | **17.168** ply strength, skin, 0.25 m, 80 C wet, 441 VA Seitenruder voll ab | **7.414** crimping, skin, 0.10 m, 80 C wet, 441 VA Seitenruder voll ab | – |
+| fuselage/rear | **8.711** ply strength, longeron, 3.16 m, 80 C wet, 333/361 n=+4.4 + Motormoment | **3.222** wrinkling, skin, 3.83 m, 80 C wet, 371 Kreisel+ n=+2.5 | 6.345 |
+| fuselage/forward | **3.259** section strength, 2.29 m, 80 C wet, 427 unsymm. 100/66 % | **1.009** panel buckling, longeron, 2.29 m, RT dry, Canard 423a VA tief C vorn | 3.584 |
+| fuselage/carry_through | **1.964** ply strength, skin, 2.74 m, 80 C wet, Canard 423a VA tief C vorn [v] | **1.103** wrinkling, skin, 2.74 m, 80 C wet, Canard 423a VA tief C vorn [v] | 1.638 |
+| wing/aileron | **7.180** ply strength, skin, 1.85 m, 80 C wet, A Rollen VC ab | **4.503** wrinkling, skin, 2.21 m, 80 C wet, A Rollen VC ab | – |
+| horizontal_tail/elevator | **2.750** ply strength, skin, 1.03 m, 80 C wet, 421 VD n+4.4 C vorn | **1.842** wrinkling, skin, 1.03 m, 80 C wet, 421 VD n+4.4 C vorn | – |
+| vertical_tail/rudder | **16.648** ply strength, skin, 0.40 m, 80 C wet, 441 VA Seitenruder voll ab | **7.911** wrinkling, skin, 0.40 m, 80 C wet, 441 VA Seitenruder voll ab | – |
 
 Lay-ups (LIVT n = thickness distribution n of the component):
 
@@ -435,12 +438,12 @@ Lay-ups (LIVT n = thickness distribution n of the component):
 | vertical_tail/rudder skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 0.16 → 0.19 |
 | vertical_tail/rudder hinge spar | carbon_fabric 45°×2 | 0.01 → 0.01 |
 | fuselage/rear skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 0°×1 | 2.91 → 2.20 |
-| fuselage/rear longeron | carbon_fabric 45°×1 / carbon_ud 0°×2 / carbon_fabric 45°×2 | 0.17 → 0.16 |
+| fuselage/rear longeron | carbon_fabric 45°×1 / carbon_ud 0°×2 / carbon_fabric 45°×1 / carbon_fabric 45°×1 | 0.17 → 0.16 |
 | fuselage/rear sill longeron | carbon_fabric 0°×2 / carbon_fabric 45°×2 / carbon_ud 0°×12 / carbon_fabric 45°×2 / carbon_fabric 0°×2 | 0.00 → 0.00 |
 | fuselage/forward skin | carbon_fabric 0°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 0°×1 | 9.15 → 4.47 |
-| fuselage/forward longeron | carbon_fabric 45°×1 / carbon_ud 0°×2 / carbon_fabric 45°×2 | 0.63 → 0.53 |
+| fuselage/forward longeron | carbon_fabric 45°×1 / carbon_ud 0°×2 / carbon_fabric 45°×1 / carbon_fabric 45°×1 | 0.63 → 0.53 |
 | fuselage/forward sill longeron | carbon_fabric 45°×1 / carbon_ud 0°×3 / carbon_fabric 45°×1 | 0.29 → 0.33 |
-| fuselage/carry_through skin | carbon_fabric 0°×1 / carbon_fabric 45°×1 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 0°×1 | (in forward) → 0.54 |
+| fuselage/carry_through skin | carbon_fabric 0°×1 / carbon_fabric 45°×1 / nomex_hrh10_3_16_2_0 4 mm / carbon_fabric 0°×1 | (in forward) → 0.55 |
 | fuselage/carry_through longeron | carbon_fabric 45°×1 / carbon_ud 0°×2 / carbon_fabric 45°×1 / nomex_hrh10_3_16_2_0 7 mm / carbon_fabric 45°×1 | (in forward) → 0.07 |
 | fuselage/carry_through sill longeron | carbon_fabric 45°×3 | (in forward) → 0.01 |
 

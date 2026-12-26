@@ -1066,7 +1066,7 @@ project. The generator input holds only what the code needs beyond them:
 | `vertical_tail_center_of_pressure_height_m` | optional override of the VT centre-of-pressure height above the fuselage axis [m] (torsion lever of 441/443); absent: from the VT geometry (0.523 m) |
 | `concentrated_masses` | masses carried by the fuselage segments: name, kg, point. Only without `mass_breakdown` (an error with it): then the concentrated masses are the `empty` items attached to the fuselage or the vertical tail (Legacy: engine group 227 kg, propeller 25 kg, nose gear 12 kg, firewall 6 kg, fin/rudder/tail cone 10 kg) |
 | `engine` | concentrated mass (with a breakdown: an empty item on the fuselage, or a mirrored one on the wing = one engine per side), maximum continuous power `power_kw` and its propeller rpm, cylinders (231.167 kW = 310 hp, 2700 1/min, 6); optional `takeoff_power_kw` / `takeoff_propeller_rpm` (absent: the maximum continuous values; the power must not be lower): torque of 23.361(a)(1) and slipstream of 23.345(d)(2). Legacy: IO-550-N, take-off = maximum continuous, not entered. Optional `stoppage_torque_n_m` (23.361(b), turbine) and `axis_toe_deg` (engines on the wing, aft end inboard positive). Section "Engine loads" |
-| `engine.propeller` | optional: `diameter_m`, `blades` (documentation only), `efficiency` η (absent: ideal actuator disc, conservative), `disc_x_m` (absent: fuselage nose), `axis_z_m` (absent: fuselage axis at the disc), `mass` (mass item of the propeller: polar inertia for 23.371), `windmilling_drag_thrust_ratio` (23.367, engines on the wing). Single tractor engine with the thrust line at y = 0: flap slipstream cases 23.345(d) (Legacy: MTV-9-D/183-109, 3 blades, 1.829 m) |
+| `engine.propeller` | optional: `diameter_m`, `blades` (for `performance.propeller`), `efficiency` η (absent: ideal actuator disc, conservative), `disc_x_m` (absent: fuselage nose), `axis_z_m` (absent: fuselage axis at the disc), `mass` (mass item of the propeller: polar inertia for 23.371), `windmilling_drag_thrust_ratio` (23.367, engines on the wing). Single tractor engine with the thrust line at y = 0: flap slipstream cases 23.345(d) (Legacy: MTV-9-D/183-109, 3 blades, 1.829 m) |
 | `nose_gear` | points of the nose-wheel ground contact and of the main gear (`nose_wheel`, `main_gear`; the main-gear point gives the ground z of the wing landing cases) |
 | `landing_inertia_load_factor` | optional limit inertia load factor of the wing landing cases and the rear-fuselage landing case, ≥ 2.67 (23.473(g)); absent: 2.67 |
 
@@ -1117,7 +1117,8 @@ For each mass case, using the mass case's VA:
 | manoeuvre | n+ | VA, VD | 23.333(d), 23.337 |
 | manoeuvre | n− | VC | 23.333(d), 23.337 |
 | gust ±U_de | 1 ± Δn | VC (50 ft/s), VD (25 ft/s) | 23.333(c), 23.341 |
-| flaps | n_flaps | VF | 23.345 |
+| flaps | n_flaps | VF | 23.345(a)(1) |
+| gust with flaps ±U_de | 1 ± Δn, sea level | VF (25 ft/s) | 23.345(a)(2), 23.341 |
 | rolling | 2/3 n+ | VA full aileron, VD 1/3 | 23.349, 23.455(a) |
 | trim n = 1 (heaviest mass, tail correction) | 1 | VC, VA | LSTB |
 
@@ -1323,7 +1324,7 @@ The quantities used:
 | balancing at the corners n+ VA, n+ VD, n− VC, 0 VD, n_flaps VF (with CM0 flaps) | L_bal = [n W (x_cg − x_ac) + q S c̄ CM0] / l_T (exact for wing lift nW − L_H at x_ac) | 23.421 |
 | sudden full elevator at VA from n = 1, up and down | L_bal(1) ∓ q S_H a_H τηδ_max | 23.423(a) |
 | checked manoeuvre at VA and VD: nose up at n = 1, nose down at n+ | L_bal ∓ I_y θ̈ / l_T, θ̈ = 39 n+ (n+ − 1.5)/V [V in kt], I_y = m (R̄_y L/2)² | 23.423(b) |
-| gust ±U_de at VC, VD; at VF with flaps (25 ft/s) | L_bal(1) ± ρ₀/2 K_g U_de V a_H S_H (1 − dε/dα) | 23.425(d), 23.345(a)(2) |
+| gust ±U_de at VC, VD; at VF with flaps (25 ft/s) | L_bal(1) ± ρ₀/2 K_g U_de V a_H S_H (1 − dε/dα); inertia of the tail and of the fuselage with the load factor of the same gust, 1 ± Δn (23.341) | 23.425(d), 23.345(a)(2) |
 
 The elevator angle of each case (one ALS per case) is
 
@@ -1980,7 +1981,7 @@ Rear segment:
 
 | case | F_V | F_H, M_D | § |
 |---|---|---|---|
-| largest download and upload of all tail cases | L_H,net − n Σm g | – | 23.421–425 |
+| every tail case that gives the largest or smallest force for some fuselage weight c g beyond the cut, F = L_H,net − n (Σm + c) g with c ≥ 0 (the line masses are not part of Σm) | L_H,net − n Σm g | – | 23.421–425 |
 | unsymmetrical | (1+p)/2 L_H − n m_H g − n Σm g of the largest tail load; p = min(0.8, 1 − 0.1(n+ − 1)) | M_D = (1−p)/2 · \|L_H\| · 4/(3π) · b_H/2 | 23.427(b) |
 | fin gust | n = 1 balancing load of that mass case/CG − Σm g | F_H = L_vt at the VT centre of pressure; M_D = F_H · (z_cp − axis z at x_cp), z_cp from the fin deck if there is one | 23.443 |
 | fin manoeuvre | n = 1 balancing load (VA, CG of the largest download) | as above | 23.441 |
@@ -3225,15 +3226,14 @@ the trailing edge is nose-down, M_y = −H). Forces to 0.1 N, moments to
 | aileron 23.455(a)(1) neutral VA, VD (n_max), VC (n_min) | wing `Manoever VA/VD/VC` (same n, V, clean) |
 | aileron 23.455(a)(2)(i) full deflection at VA, up or down | wing `Rollen VA voll` (23.349): the direction whose sign equals the effective angle of `aileron_va_distribution` (the right aileron of the deck half) |
 | aileron 23.455(a)(2)(iii) one third at VD | wing `Rollen VD 1/3`, likewise with `aileron_vd_distribution` |
-| flap 23.345(a)(1) at VF, n_flaps | wing `Klappen VF` |
+| flap 23.345(a)(1) at VF, n_flaps; 23.345(a)(2) gusts at VF | wing `Klappen VF`; wing `Klappen VF Boe`, same sign |
 | elevator, every HT case | the HT case of the same title |
 | rudder 23.441(a)(1) full deflection, (a)(2) with overswing | fin deck `441 SLW Ruder voll VA` / `441 SLW Ruder+Schieben VA`: the deflection whose sign equals the fin case's τδ |
 | rudder 23.441(a)(3) sideslip, 23.443 gust | fin deck `441 SLW 15 Grad Schieben VA`, `443 SLW-Boe VC …` |
 
 Not combined (the parent has no case with these conditions; their
 reactions stay reported only): aileron rolling at VC (23.455(a)(2)(ii))
-and the opposite deflection of each rolling case, the flap gust cases
-(23.345(a)(2)), the head-on gust and slipstream cases (23.345(d)) and the
+and the opposite deflection of each rolling case, the head-on gust and slipstream cases (23.345(d)) and the
 23.393 load parallel to the hinge line. The surface case shows its
 parent case in `parent_case` (run JSON).
 

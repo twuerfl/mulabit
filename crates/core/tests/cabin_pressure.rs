@@ -64,6 +64,14 @@ fn pressure_is_superposed_between_the_bulkheads() {
             c.load_case_title.as_deref(),
             Some("Innendruck 1.33 Δp allein")
         );
+        // radius of the contour: the larger half extent of the section
+        let fuselage = example().components.fuselage.unwrap();
+        let height = fuselage.height_at(b.station_m).unwrap();
+        let half_extent = (fuselage.half_width_at(b.station_m).unwrap())
+            .max(0.5 * (height.upper_m + height.lower_m));
+        let hoop = 1.33 * p * 1e3 * half_extent;
+        let ny = c.ny_n_per_mm.unwrap() / 100.0;
+        assert!((ny / hoop - 1.0).abs() < RELATIVE, "{ny} {hoop}");
         if (3.988..=8.23).contains(&b.station_m) {
             let hoop = 1.33 * 100.0 * p * radius;
             let (nx, ny) = (c.nx_n_per_mm.unwrap(), c.ny_n_per_mm.unwrap());

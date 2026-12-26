@@ -225,6 +225,12 @@ fn optimize_proposes_and_applies_on_request() {
     // keeps the previous file
     let mut closed: serde_json::Value = serde_json::from_str(&before).unwrap();
     closed["components"]["fuselage"]["cutouts"] = serde_json::json!([]);
+    // the flap skin needs a thicker core to hold as a fixed zone
+    let stacks = closed["laminates"]["stacks"].as_array_mut().unwrap();
+    let skin = stacks.iter_mut().find(|s| s["name"] == "control_skin");
+    let layers = skin.unwrap()["layers"].as_array_mut().unwrap();
+    let core = layers.iter_mut().find(|l| l.get("core").is_some());
+    core.unwrap()["thickness_mm"] = 5.0.into();
     let before = serde_json::to_string_pretty(&closed).unwrap();
     std::fs::write(&path, &before).unwrap();
     let out = mulabit(&["project", "optimize", "--apply", file]);

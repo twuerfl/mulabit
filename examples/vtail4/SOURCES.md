@@ -308,12 +308,12 @@ at limit load, zones marked `pse` only):
 |---|---|---|---|
 | wing | **1.474** ply strength, spar cap, 1.75 m, 80 C wet, A Manoever VA +4.4 | **1.003** panel buckling, box skin, 0.00 m, RT dry, A Manoever VA +4.4 | 1.022 |
 | horizontal_tail | **1.900** section strength, 0.00 m, 80 C wet, 5f- HR auf+SR VA A vorn | **1.005** panel buckling, spar cap, 0.70 m, 80 C wet, 5f- HR auf+SR VA A vorn | 1.332 |
-| fuselage/rear | **1.600** section strength, 6.85 m, 80 C wet, VLW 441+ Ruder VA A hinten | **1.041** column buckling, sill longeron, 3.85 m, 80 C wet, VLW 5f+ HR ab+SR VA A hinten | 1.430 |
+| fuselage/rear | **1.600** section strength, 6.85 m, 80 C wet, VLW 441+ Ruder VA A hinten | **1.000** wrinkling, longeron, 3.48 m, 80 C wet, VLW 5f- HR auf+SR VA A vorn | 1.430 |
 | fuselage/forward | **1.850** ply strength, sill longeron, 2.01 m, 80 C wet, 499 Bugrad 2.25-fach + seitl. | **1.045** panel buckling, skin, 2.03 m, 80 C wet, 333/361 n=+4.4 + Motormoment | 1.638 |
-| fuselage/carry_through | **1.361** section strength, 2.11 m, 80 C wet, 333/361 n=+4.4 + Motormoment [v] | **1.009** wrinkling, skin, 3.05 m, 80 C wet, VLW 5f- HR auf+SR VA A vorn [h] | 1.005 |
-| wing/flap | **3.686** ply strength, skin, 1.07 m, 80 C wet, A Klappen VF Gegenboe + Strahl 75% MCP | **1.407** panel buckling, skin, 1.07 m, 80 C wet, A Klappen VF Gegenboe + Strahl 75% MCP | – |
-| wing/aileron | **5.321** section strength, 3.33 m, 80 C wet, A Rollen VC ab | **1.240** panel buckling, hinge spar, 3.33 m, 80 C wet, A Rollen VC ab | – |
-| horizontal_tail/ruddervator | **5.140** section strength, 0.48 m, 80 C wet, 5f+ HR ab+SR VA A hinten | **1.296** panel buckling, hinge spar, 0.48 m, 80 C wet, 5f+ HR ab+SR VA A hinten | – |
+| fuselage/carry_through | **1.361** section strength, 2.11 m, 80 C wet, 333/361 n=+4.4 + Motormoment [v] | **1.032** wrinkling, skin, 3.05 m, 80 C wet, VLW 5f- HR auf+SR VA A vorn [h] | 1.005 |
+| wing/flap | **3.708** ply strength, skin, 1.77 m, 80 C wet, A Klappen VF Gegenboe | **1.520** panel buckling, skin, 1.77 m, 80 C wet, A Klappen VF Gegenboe | – |
+| wing/aileron | **6.085** section strength, 3.92 m, 80 C wet, A Rollen VC ab | **1.288** panel buckling, skin, 3.33 m, 80 C wet, A Rollen VC ab | – |
+| horizontal_tail/ruddervator | **6.092** section strength, 1.38 m, 80 C wet, 5f- HR auf+SR VA A vorn | **1.262** panel buckling, hinge spar, 0.48 m, 80 C wet, 5f+ HR ab+SR VA A hinten | – |
 
 Lay-ups (LIVT n = thickness distribution n of the component):
 

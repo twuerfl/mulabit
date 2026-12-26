@@ -785,82 +785,101 @@ fn thickness(layers: &[Lamina]) -> f64 {
     layers.iter().map(|l| l.thickness_mm).sum()
 }
 
-/// Local face checks of a sandwich: (wrinkling stress, dimpling stress,
-/// face A matrices with thicknesses, total A inverse) and notes.
-struct FaceCheck {
+/// One face of a sandwich with its own allowable stresses.
+struct Face {
+    /// A matrix [N/mm] and thickness [mm].
+    a: laminate::Matrix3,
+    thickness_mm: f64,
     wrinkling_mpa: Option<f64>,
     dimpling_mpa: Option<f64>,
+}
+
+/// Local face checks of a sandwich.
+struct FaceCheck {
+    faces: Vec<Face>,
     /// Transverse shear stiffness for the crimping check [N/mm].
     crimping_stiffness: Option<[f64; 3]>,
-    faces: Vec<(laminate::Matrix3, f64)>,
+    /// Inverse of the A matrix of the whole stack.
     a_inverse: laminate::Matrix3,
 }
 
 fn face_check(layup: &ZoneLayup, notes: &mut Vec<String>) -> Option<FaceCheck> {
     let (outer, inner, _, core) = layup.sandwich.as_ref()?;
     let a_inverse = laminate::invert3(&laminate::abd(&layup.layers).a)?;
+    let g_c = core.shear_modulus_xz_mpa.min(core.shear_modulus_yz_mpa);
+    let e_c = core.e_through_thickness_mpa.or(match core.kind {
+        CoreKind::Foam => Some(2.0 * (1.0 + sandwich::FOAM_POISSON) * g_c),
+        CoreKind::Honeycomb => None,
+    });
     let mut faces = Vec::new();
-    let mut weakest: Option<(f64, f64, f64)> = None; // E_f, nu_f, t_f
     for face in [outer, inner] {
         if face.is_empty() {
             continue;
         }
         let stack = laminate::abd(face);
         let t = thickness(face);
-        faces.push((stack.a, t));
-        if let Some(c) = stack.membrane_constants() {
-            let e = c.e_x_mpa.min(c.e_y_mpa);
-            if weakest.is_none_or(|w| e * t < w.0 * w.2) {
-                weakest = Some((e, c.nu_xy, t));
-            }
-        }
+        let constants = stack.membrane_constants();
+        let e_f = constants.as_ref().map(|c| c.e_x_mpa.min(c.e_y_mpa));
+        let cell = core
+            .cell_size_mm
+            .filter(|_| core.kind == CoreKind::Honeycomb);
+        faces.push(Face {
+            wrinkling_mpa: e_f
+                .zip(e_c)
+                .map(|(e_f, e_c)| sandwich::wrinkling_stress(e_f, e_c, g_c)),
+            dimpling_mpa: constants
+                .zip(e_f)
+                .zip(cell)
+                .map(|((c, e_f), cell)| sandwich::dimpling_stress(e_f, c.nu_xy, t, cell)),
+            a: stack.a,
+            thickness_mm: t,
+        });
     }
-    let (e_f, nu_f, t_f) = weakest?;
-    let g_c = core.shear_modulus_xz_mpa.min(core.shear_modulus_yz_mpa);
-    let e_c = core.e_through_thickness_mpa.or(match core.kind {
-        CoreKind::Foam => Some(2.0 * (1.0 + sandwich::FOAM_POISSON) * g_c),
-        CoreKind::Honeycomb => None,
-    });
-    let wrinkling_mpa = e_c.map(|e_c| sandwich::wrinkling_stress(e_f, e_c, g_c));
-    if wrinkling_mpa.is_none() {
+    if faces.is_empty() {
+        return None;
+    }
+    if e_c.is_none() {
         notes.push(format!(
             "Knittern nicht bewertet: Wabenkern {} ohne e_through_thickness_mpa",
             core.name
         ));
     }
-    let dimpling_mpa = match (core.kind, core.cell_size_mm) {
-        (CoreKind::Honeycomb, Some(cell)) => Some(sandwich::dimpling_stress(e_f, nu_f, t_f, cell)),
-        (CoreKind::Honeycomb, None) => {
-            notes.push(format!(
-                "Dimpling nicht bewertet: Wabenkern {} ohne cell_size_mm",
-                core.name
-            ));
-            None
-        }
-        _ => None,
-    };
+    if core.kind == CoreKind::Honeycomb && core.cell_size_mm.is_none() {
+        notes.push(format!(
+            "Dimpling nicht bewertet: Wabenkern {} ohne cell_size_mm",
+            core.name
+        ));
+    }
     Some(FaceCheck {
-        wrinkling_mpa,
-        dimpling_mpa,
-        crimping_stiffness: transverse_shear_of(layup),
         faces,
+        crimping_stiffness: transverse_shear_of(layup),
         a_inverse,
     })
 }
 
-/// Largest principal compressive face stress [MPa] under the membrane
-/// load n [N/mm] (strains from the whole stack, face share A_f eps).
-fn face_compression(check: &FaceCheck, n: [f64; 3]) -> f64 {
+/// Smallest factors [wrinkling, dimpling] of the faces under the membrane
+/// load n [N/mm]: every face with its own principal compressive stress
+/// (strains from the whole stack, face share A_f eps) and its own
+/// allowable. None: no compression or not evaluated.
+fn face_factors(check: &FaceCheck, n: [f64; 3]) -> [Option<f64>; 2] {
     let eps: [f64; 3] =
         [0, 1, 2].map(|i| (0..3).map(|j| check.a_inverse[i][j] * n[j]).sum::<f64>());
-    check
-        .faces
-        .iter()
-        .map(|(a, t)| {
-            let nf: [f64; 3] = [0, 1, 2].map(|i| (0..3).map(|j| a[i][j] * eps[j]).sum::<f64>());
-            sandwich::principal_compression(nf[0] / t, nf[1] / t, nf[2] / t)
-        })
-        .fold(0.0, f64::max)
+    let mut factors = [None, None];
+    for face in &check.faces {
+        let s: [f64; 3] = [0, 1, 2]
+            .map(|i| (0..3).map(|j| face.a[i][j] * eps[j]).sum::<f64>() / face.thickness_mm);
+        let compression = sandwich::principal_compression(s[0], s[1], s[2]);
+        if compression > 0.0 {
+            factors[0] = smaller(factors[0], face.wrinkling_mpa.map(|a| a / compression));
+            factors[1] = smaller(factors[1], face.dimpling_mpa.map(|a| a / compression));
+        }
+    }
+    factors
+}
+
+/// The smaller of two factors that may be missing.
+fn smaller(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    a.into_iter().chain(b).min_by(f64::total_cmp)
 }
 
 /// One evaluated panel: model and loads.
@@ -915,13 +934,10 @@ fn closed_form_outcome(
     outcome.nx_min = points.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
     outcome.nxy_max = points.iter().map(|p| p[2].abs()).fold(0.0, f64::max);
     if let Some(face) = face {
-        let compression = points
-            .iter()
-            .map(|&n| face_compression(face, n))
-            .fold(0.0, f64::max);
-        if compression > 0.0 {
-            outcome.wrinkling = face.wrinkling_mpa.map(|s| s / compression);
-            outcome.dimpling = face.dimpling_mpa.map(|s| s / compression);
+        for &n in &points {
+            let [wrinkling, dimpling] = face_factors(face, n);
+            outcome.wrinkling = smaller(outcome.wrinkling, wrinkling);
+            outcome.dimpling = smaller(outcome.dimpling, dimpling);
         }
         outcome.crimping = face.crimping_stiffness.and_then(|s| {
             points
@@ -1850,11 +1866,13 @@ fn evaluate_cut(
                 half_wavelength_mm: width,
             },
         };
-        let face = face_check(&lay, &mut notes).map(|f| FaceCheck {
-            wrinkling_mpa: f.wrinkling_mpa.filter(|_| modes.wrinkling),
-            dimpling_mpa: f.dimpling_mpa.filter(|_| modes.dimpling),
-            crimping_stiffness: f.crimping_stiffness.filter(|_| modes.crimping),
-            ..f
+        let face = face_check(&lay, &mut notes).map(|mut f| {
+            for face in &mut f.faces {
+                face.wrinkling_mpa = face.wrinkling_mpa.filter(|_| modes.wrinkling);
+                face.dimpling_mpa = face.dimpling_mpa.filter(|_| modes.dimpling);
+            }
+            f.crimping_stiffness = f.crimping_stiffness.filter(|_| modes.crimping);
+            f
         });
         let criterion = match lay.construction {
             Construction::Sandwich => Criterion::Ultimate,
@@ -3186,6 +3204,42 @@ mod tests {
             (factor / expected - 1.0).abs() < 1e-6,
             "{factor} {expected}"
         );
+    }
+
+    /// Faces of different moduli (120 GPa, 0.2 mm; 50 GPa, 0.4 mm): every
+    /// face against its own stress. N_x = -60 N/mm gives the strain
+    /// 60/(24000 + 20000) (equal Poisson's ratio), the stresses 163.6 and
+    /// 68.2 MPa.
+    #[test]
+    fn faces_of_different_moduli_are_checked_separately() {
+        let mut check = face_check(&sandwich_layup(honeycomb()), &mut Vec::new()).unwrap();
+        let q = |e: f64, t: f64| {
+            let k = e * t / (1.0 - FACE_NU * FACE_NU);
+            [
+                [k, FACE_NU * k, 0.0],
+                [FACE_NU * k, k, 0.0],
+                [0.0, 0.0, 0.5 * (1.0 - FACE_NU) * k],
+            ]
+        };
+        let data = [(120e3, 0.2), (50e3, 0.4)];
+        for (face, (e, t)) in check.faces.iter_mut().zip(data) {
+            face.a = q(e, t);
+            face.thickness_mm = t;
+            face.wrinkling_mpa = Some(sandwich::wrinkling_stress(e, 138.0, 24.0));
+            face.dimpling_mpa = Some(sandwich::dimpling_stress(e, FACE_NU, t, 4.8));
+        }
+        let total: laminate::Matrix3 =
+            [0, 1, 2].map(|i| [0, 1, 2].map(|j| check.faces[0].a[i][j] + check.faces[1].a[i][j]));
+        check.a_inverse = laminate::invert3(&total).unwrap();
+        let strain = 60.0 / 44e3;
+        let [wrinkling, dimpling] = face_factors(&check, [-60.0, 0.0, 0.0]);
+        let least = |allowable: fn(&Face) -> Option<f64>| {
+            let factor = |k: usize| allowable(&check.faces[k]).unwrap() / (data[k].0 * strain);
+            factor(0).min(factor(1))
+        };
+        assert_factor(wrinkling, least(|f| f.wrinkling_mpa));
+        assert_factor(dimpling, least(|f| f.dimpling_mpa));
+        assert_eq!(face_factors(&check, [60.0, 18.0, 0.0]), [None, None]);
     }
 
     /// Compression N_x = -60 N/mm: with equal moduli both faces carry

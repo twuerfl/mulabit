@@ -260,6 +260,49 @@ pub fn to_json(project: &Project) -> String {
     text
 }
 
+/// Planform tables of the wing and the horizontal tail: at least two
+/// points, from the root (y = 0) outward, chords > 0 (0 only at the tip).
+fn planform_rules(project: &Project, error: &mut dyn FnMut(&str, String)) {
+    let c = &project.components;
+    let surfaces = [
+        ("wing", Some(&c.wing)),
+        ("horizontal_tail", c.horizontal_tail.as_ref()),
+    ];
+    for (name, surface) in surfaces {
+        let Some(surface) = surface else {
+            continue;
+        };
+        let planform = &surface.planform;
+        let chord: Vec<[f64; 2]> = planform.chord.iter().map(|p| [p.y_m, p.chord_m]).collect();
+        let edge: Vec<[f64; 2]> = (planform.leading_edge.iter())
+            .map(|p| [p.y_m, p.x_m])
+            .collect();
+        for (key, table) in [("chord", &chord), ("leading_edge", &edge)] {
+            let path = format!("components.{name}.planform.{key}");
+            if table.len() < 2 {
+                error(&path, "needs at least two points (root and tip)".into());
+                continue;
+            }
+            if table.iter().flatten().any(|v| !v.is_finite()) {
+                error(&path, "all values must be finite".into());
+            } else if table[0][0] != 0.0 {
+                error(&path, "must start at the root, y_m = 0".into());
+            } else if table.windows(2).any(|w| w[1][0] <= w[0][0]) {
+                error(&path, "y_m must rise from the root to the tip".into());
+            }
+        }
+        for (k, p) in chord.iter().enumerate() {
+            let tip = k > 0 && k + 1 == chord.len();
+            if p[1] < 0.0 || (p[1] == 0.0 && !tip) {
+                error(
+                    &format!("components.{name}.planform.chord[{k}].chord_m"),
+                    "must be > 0 (0 only at the tip)".into(),
+                );
+            }
+        }
+    }
+}
+
 /// Chord input of the control surfaces: one of the two forms, inside the
 /// parent chord; only a wing flap can lie under the wing.
 fn control_surface_chord_rules(project: &Project, error: &mut dyn FnMut(&str, String)) {
@@ -627,6 +670,7 @@ pub fn validate(project: &Project) -> Vec<InputError> {
             );
         }
     }
+    planform_rules(project, &mut error);
     control_surface_chord_rules(project, &mut error);
     v_tail_rules(project, &mut error);
     let mut decks = vec![wing.deck_name.as_str()];

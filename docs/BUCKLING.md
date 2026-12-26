@@ -130,7 +130,7 @@ first stack layer is outside, as in CLT).
   is supported there. The Ritz value contains crimping too, but with few
   waves it averages the load over the panel and does not see a local peak.
 * **Face wrinkling** (Hoff & Mautner 1945): σ_wr = 0.5 (E_f E_c G_c)^{1/3}
-  with E_f = min(E_x, E_y) of the weaker face, G_c = min(G_xz, G_yz) and
+  for every face with its own stress and E_f = min(E_x, E_y), G_c = min(G_xz, G_yz) and
   E_c = `e_through_thickness_mpa` of the core (foam without it:
   E_c = 2 (1 + ⅓) G_c, Gibson & Ashby; honeycomb without it: not
   evaluated).

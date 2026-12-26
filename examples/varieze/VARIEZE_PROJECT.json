@@ -247,7 +247,9 @@
       "note": "assumption: dry paved runway, moderate braking; fixed gear is part of drag_penalty, flaps without drag"
     },
     "propeller": {
-      "pitch": { "fixed": { "angle_deg": 30.0 } },
+      "pitch": {
+        "fixed": { "angle_deg": 30.0 }
+      },
       "installation_factor": 0.96,
       "note": "assumption: two-blade fixed propeller, standard blade of NACA Report 640, installation factor; blade angle chosen as a compromise between take-off, climb (best at this angle) and cruise"
     },
@@ -732,7 +734,7 @@
         "label": "Brüstungsgurt (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
-          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 3 },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 7 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -742,7 +744,7 @@
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
-          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 3.0 },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 4.0 },
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true }
         ]
       },

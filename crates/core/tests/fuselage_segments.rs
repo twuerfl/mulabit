@@ -237,8 +237,9 @@ fn legacy_fuselage_results() {
     // 1.494, forward 2.375, carry-through 0.2985); gusts at 5486 m
     // instead of sea level (2026-12-16): rear 1.5527 -> 1.4601;
     // loads from the vortex lattice (2026-12-19): 1.4601 -> 1.4228, with
-    // the fuselage in it (higher tail gust loads): 1.4228 -> 1.2982
-    assert!((rf(rear) - 1.2982).abs() < RF_TOLERANCE, "{}", rf(rear));
+    // the fuselage in it (higher tail gust loads): 1.4228 -> 1.2982; the tail case of the largest
+    // load factor (2026-12-26: 421 VD n+4.4 with the fuselage masses): 1.2418
+    assert!((rf(rear) - 1.2418).abs() < RF_TOLERANCE, "{}", rf(rear));
     assert!((station(rear) - 2.985).abs() < FLOAT_EXACT);
     assert!(
         (rf(forward) - 2.8671).abs() < RF_TOLERANCE,

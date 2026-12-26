@@ -280,12 +280,15 @@ fn divided_flap_in_one_distribution() {
     let moments = flap_moments(&whole);
     assert!(!moments.is_empty());
     // the joint is a further limit of the strips of the lattice
+    // (relative to the largest moment: the gust cases with n near 0 nearly
+    // cancel at the root)
     const STRIP_LIMIT_REL: f64 = 1e-4;
+    let largest = moments.iter().fold(0.0f64, |m, v| m.max(v.abs()));
     let of_two = flap_moments(&divided);
     assert_eq!(moments.len(), of_two.len());
     for (one, two) in moments.iter().zip(&of_two) {
         assert!(
-            (one - two).abs() <= STRIP_LIMIT_REL * one.abs(),
+            (one - two).abs() <= STRIP_LIMIT_REL * largest,
             "{one} {two}"
         );
     }

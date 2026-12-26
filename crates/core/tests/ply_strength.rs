@@ -13,6 +13,10 @@ use std::path::PathBuf;
 /// the reported membrane load [-]: the same formula on the same numbers.
 const SAME_FORMULA: f64 = 1e-9;
 
+/// The same margin of a ply and of the section [-]: in pure shear both are
+/// equal but for the rounding of the smeared values.
+const EQUAL_IN_PURE_SHEAR: f64 = 1e-6;
+
 #[test]
 fn legacy_plies_are_checked_at_every_station() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -82,7 +86,7 @@ fn legacy_plies_are_checked_at_every_station() {
     // is at least the section margin of its station
     for s in &report.stations {
         assert!(
-            s.margin.unwrap() >= s.section_margin.unwrap() - SAME_FORMULA,
+            s.margin.unwrap() >= s.section_margin.unwrap() * (1.0 - EQUAL_IN_PURE_SHEAR),
             "{s:?}"
         );
     }

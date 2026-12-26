@@ -563,13 +563,35 @@ fn cs23_reproduces_the_tail_loads_of_loads_py() {
             } else {
                 0.05
             };
+            // the script gives the tail mass n = 1 in a gust, the program the
+            // load factor of the gust
+            let gust_inertia = if name.starts_with("425") {
+                let sign = if name.contains('+') { 1.0 } else { -1.0 };
+                let gust = if name.contains("50fps") { 15.24 } else { 7.62 };
+                // 23.341(c) with the wing slope at the wing loading
+                let loading = ac.masses[value.mass].mass_kg * G0 / ac.wing_area_m2;
+                let dn = ac.gust_factor(value.mass).1
+                    * 1.225
+                    * gust
+                    * (value.speed_kmh / 3.6)
+                    * ac.aero.wing_lift_slope_per_rad
+                    / (2.0 * loading);
+                assert!(
+                    (value.load_factor - 1.0 - sign * dn).abs() < 1e-3 * dn,
+                    "{name}: n {} vs 1 + {sign} * {dn}",
+                    value.load_factor
+                );
+                sign * dn * ac.tail_mass_kg * G0
+            } else {
+                0.0
+            };
             assert!(
                 (value.lift_n - lift).abs() < tolerance,
                 "{name}: L {} vs {lift}",
                 value.lift_n
             );
             assert!(
-                (value.net_n - net).abs() < tolerance,
+                (value.net_n + gust_inertia - net).abs() < tolerance,
                 "{name}: net {} vs {net}",
                 value.net_n
             );
@@ -577,7 +599,12 @@ fn cs23_reproduces_the_tail_loads_of_loads_py() {
             // with that, the formula is the same
             let loads_py_elevator = ac.elevator_effective_deg(
                 value.lift_n,
-                value.load_factor * ac.masses[value.mass].mass_kg * G0,
+                if name.starts_with("425") {
+                    1.0
+                } else {
+                    value.load_factor
+                } * ac.masses[value.mass].mass_kg
+                    * G0,
                 value.speed_kmh,
                 value.gust_alpha_rad,
             );
@@ -643,14 +670,52 @@ fn cs23_reproduces_the_fuselage_loads_of_gen_rumpf_py() {
     );
     let gust = GUST_FORMULA_RELATIVE * 1840.0; // HT gust increment at VD
                                                // (title, F_V, F_H, M_D, tolerance of F_V) of gen_rumpf.py
+                                               // tail cases: with the tail loads of loads.py, for every weight of the
+                                               // fuselage masses that are added later the smallest and the largest
+                                               // load are among the chosen cases
+    let (tail, others): (Vec<_>, Vec<_>) = rear.iter().partition(|l| l.title.starts_with("HLW"));
+    let mass_kg = 17.0; // tail and tail cone
+    let factors: std::collections::HashMap<String, f64> = tail_values(&ac)
+        .into_iter()
+        .map(|(name, v)| (name, v.load_factor))
+        .collect();
+    let hand = |name: &str| {
+        let row = LOADS_PY.iter().find(|row| row.0 == name).unwrap();
+        (row.1 - factors[name] * mass_kg * G0, factors[name])
+    };
+    // the gust at VC is about twice that at VD, with the load factor of the
+    // same formula on 17 kg
+    let vc_gust = 2.2 * gust;
+    for load in &tail {
+        let (force, n) = hand(load.title.trim_start_matches("HLW "));
+        assert!(
+            (load.vertical_force_n - force).abs() < vc_gust,
+            "{}",
+            load.title
+        );
+        assert_eq!(load.inertia_load_factor, n);
+    }
+    for added_kg in (0..=200).step_by(5).map(f64::from) {
+        let with = |(force, n): (f64, f64)| force - n * added_kg * G0;
+        let all: Vec<f64> = LOADS_PY.iter().map(|row| with(hand(row.0))).collect();
+        let chosen: Vec<f64> = tail
+            .iter()
+            .map(|l| with((l.vertical_force_n, l.inertia_load_factor)))
+            .collect();
+        let low = |v: &[f64]| v.iter().copied().fold(f64::INFINITY, f64::min);
+        let high = |v: &[f64]| v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        assert!((low(&all) - low(&chosen)).abs() < vc_gust, "{added_kg} kg");
+        assert!(
+            (high(&all) - high(&chosen)).abs() < vc_gust,
+            "{added_kg} kg"
+        );
+    }
     let expected = [
-        ("HLW 425 VD -25fps 998 10%", -5419.637, 0.0, 0.0, gust),
-        ("HLW 423a VA tief 998 25%", 2561.327, 0.0, 0.0, 0.05),
         // corrected: the tail inertia is symmetric, only the
         // aerodynamic load is unsymmetric (gen_rumpf.py: -4515.0, 490.9)
         (
             "427 unsymm. 100/66 %",
-            0.83 * -5252.924 - 7.0 * G0 - 10.0 * G0,
+            0.83 * -5252.924 - factors["425 VD -25fps 998 10%"] * mass_kg * G0,
             0.0,
             0.17 * 5252.924 * 4.0 / (3.0 * std::f64::consts::PI) * 50.34 * M_PER_IN,
             gust,
@@ -671,8 +736,8 @@ fn cs23_reproduces_the_fuselage_loads_of_gen_rumpf_py() {
         ),
         ("473 Landung n=2.67 Massen", -445.124, 0.0, 0.0, 0.05),
     ];
-    assert_eq!(rear.len(), expected.len());
-    for (load, (title, f_v, f_h, m_d, tol)) in rear.iter().zip(expected) {
+    assert_eq!(others.len(), expected.len());
+    for (load, (title, f_v, f_h, m_d, tol)) in others.iter().zip(expected) {
         assert_eq!(load.title, title);
         assert!(
             (load.vertical_force_n - f_v).abs() < tol,
@@ -892,8 +957,8 @@ fn legacy_project_generates_the_regulation_cases() {
     // within 0.25 (gusts: wing slope 4.534 of the lattice instead of Helmbold
     // 4.888)
     let wing = &generated.loads.wing;
-    // 22 flight cases + 2 x 7 ground cases (gear on the wing)
-    assert_eq!(wing.len(), 36);
+    // 26 flight cases + 2 x 7 ground cases (gear on the wing)
+    assert_eq!(wing.len(), 40);
     for case in &explicit.loads.wing {
         let title = case
             .title
@@ -977,8 +1042,9 @@ fn legacy_project_generates_the_regulation_cases() {
         // x: the fin mass (5 kg) at 42 % of the fin MAC instead of the HT
         // point, the remaining 5 kg tail cone at the HT point
         // (computed shear-centre line: -5190 -> -5191; lattice: -5318, with
-        // the fuselage in it: -5807)
-        (-5807.0, 6.064)
+        // the fuselage in it: -5807; 17 kg with the n = -1.06 of the gust
+        // instead of 1: + 17 g 2.06 = 343 N)
+        (-5464.0, 6.056)
     );
     let fin = rula(0, "441 SLW 15 Grad Schieben VA");
     assert_eq!(
@@ -1072,12 +1138,14 @@ fn legacy_project_reserve_factors() {
     // sea level (2026-12-16): HT 1.286 -> 1.247, rear 1.552 -> 1.460;
     // slopes, downwash and centres from the vortex lattice (2026-12-19):
     // HT 1.247 -> 1.209, rear 1.460 -> 1.423; with the fuselage in the
-    // lattice: HT 1.209 -> 1.119, rear 1.423 -> 1.298
+    // lattice: HT 1.209 -> 1.119, rear 1.423 -> 1.298;
+    // tail gusts with the inertia of the gust, tail cases chosen with the
+    // fuselage masses (2026-12-26): HT 1.119 -> 1.153, rear 1.298 -> 1.242
     let expected = [
         ("wing", 1.300),
-        ("horizontal_tail", 1.119),
+        ("horizontal_tail", 1.153),
         ("vertical_tail", 3.110),
-        ("rear", 1.298),
+        ("rear", 1.242),
         ("forward", 2.867),
         ("carry_through", 0.307),
     ];
@@ -1267,6 +1335,8 @@ fn legacy_project_overrides_reproduce_the_hand_script() {
     for d in &generated.diagnostics {
         assert_eq!(d.severity, project::checks::CheckSeverity::Info, "{d:?}");
     }
+    let tail_mass = generated.project.components.horizontal_tail.as_ref();
+    let tail_weight = tail_mass.unwrap().mass_kg * G0;
     // HT gusts: the tail slope of the lattice is 8 % below that of the
     // hand script (flap case: computed flap moment -0.234 instead
     // of the estimate -0.21)
@@ -1287,10 +1357,11 @@ fn legacy_project_overrides_reproduce_the_hand_script() {
             .iter()
             .find(|c| c.title == new)
             .unwrap_or_else(|| panic!("{new}"));
+        // the hand script gives the tail mass n = 1 in a gust
+        let load = g.air_load_n - tail_weight;
         assert!(
-            (g.tail_load_n - e.tail_load_n).abs() <= bound,
-            "{new}: {} vs {}",
-            g.tail_load_n,
+            (load - e.tail_load_n).abs() <= bound,
+            "{new}: {load} vs {}",
             e.tail_load_n
         );
     }
@@ -1325,8 +1396,11 @@ fn legacy_project_overrides_reproduce_the_hand_script() {
     }
     let rear = fuselage(&generated.loads, "HLW 425 VD -7.6m/s B vorn");
     let hand = fuselage(&explicit.loads, "425 Boe VD -7.6 m/s HLW");
-    // rear-fuselage envelope: 3 % below, as the tail load
-    assert!((rear.vertical_force_n - hand.vertical_force_n).abs() <= 175.0);
+    // rear-fuselage envelope: 3 % below, as the tail load; the 17 kg of tail
+    // and tail cone with the load factor of the gust instead of n = 1
+    let air = |c: &project::loads::ResolvedFuselageCase, n: f64| c.vertical_force_n + n * 17.0 * G0;
+    let n = 1.0 - 2.06;
+    assert!((air(&rear, n) - air(&hand, 1.0)).abs() <= 175.0);
 }
 
 /// V-n diagrams of the Legacy project: one envelope per mass case, every

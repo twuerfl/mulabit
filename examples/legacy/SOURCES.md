@@ -344,15 +344,15 @@ at limit load, zones marked `pse` only):
 | Component | Strength RF | Stability RF | Damage tolerance RF |
 |---|---|---|---|
 | wing | **1.904** section strength, 0.00 m, 80 C wet, A Manoever VD +4.4 | **1.031** wrinkling, spar web, 1.00 m, 80 C wet, A Boe VC +15.2 m/s | 1.248 |
-| horizontal_tail | **1.770** section strength, 0.00 m, 80 C wet, 425 VD -7.6m/s B vorn | **1.034** panel buckling, spar cap, 0.20 m, 80 C wet, 425 VD -7.6m/s B vorn | 1.140 |
+| horizontal_tail | **1.827** section strength, 0.00 m, 80 C wet, 425 VD -7.6m/s B vorn | **1.067** panel buckling, spar cap, 0.20 m, 80 C wet, 425 VD -7.6m/s B vorn | 1.177 |
 | vertical_tail | **4.534** section strength, 0.10 m, 80 C wet, 441 SLW Ruder voll VA | **1.095** panel buckling, spar cap, 0.20 m, 80 C wet, 441 SLW Ruder voll VA | 3.305 |
-| fuselage/rear | **1.636** ply strength, skin, 6.05 m, 80 C wet, 441 SLW Ruder voll VA | **1.008** wrinkling, skin, 2.98 m, 80 C wet, HLW 425 VD -7.6m/s B vorn | 1.166 |
+| fuselage/rear | **1.636** ply strength, skin, 6.05 m, 80 C wet, 441 SLW Ruder voll VA | **1.146** wrinkling, skin, 2.98 m, 80 C wet, HLW 421 VD n+4.4 A vorn | 1.325 |
 | fuselage/forward | **1.601** section strength, 2.45 m, 80 C wet, 333/361 n=+4.4 + Motormoment | **1.000** column buckling, sill longeron, 2.45 m, RT dry, 333/361 n=+4.4 + Motormoment | 2.281 |
 | fuselage/carry_through | **1.056** section strength, 2.45 m, 80 C wet, 333/361 n=+4.4 + Motormoment [v] | **2.206** column buckling, sill longeron, 2.45 m, 80 C wet, 333/361 n=+4.4 + Motormoment [v] | 1.000 |
-| wing/flap | **2.327** ply strength, skin, 1.46 m, 80 C wet, A Klappe hoch VD Boe - n=-2.0 | **1.231** wrinkling, skin, 0.94 m, 80 C wet, A Klappe hoch VD Boe - n=-2.0 | – |
-| wing/aileron | **4.117** ply strength, skin, 2.97 m, 80 C wet, B Rollen VC ab | **2.272** wrinkling, skin, 2.57 m, 80 C wet, B Rollen VC ab | – |
-| horizontal_tail/elevator | **5.885** ply strength, skin, 0.68 m, 80 C wet, 423a VA hoch B vorn | **3.479** wrinkling, skin, 0.34 m, 80 C wet, 423a VA hoch B vorn | – |
-| vertical_tail/rudder | **7.751** section strength, 0.18 m, 80 C wet, 441 VA Seitenruder voll ab | **2.575** wrinkling, skin, 0.18 m, 80 C wet, 441 VA Seitenruder voll ab | – |
+| wing/flap | **2.327** ply strength, skin, 1.46 m, 80 C wet, A Klappe hoch VD Boe - n=-2.0 | **1.190** panel buckling, skin, 0.94 m, 80 C wet, A Klappe hoch VD Boe - n=-2.0 | – |
+| wing/aileron | **4.119** ply strength, skin, 2.97 m, 80 C wet, B Rollen VC ab | **2.376** panel buckling, skin, 2.57 m, 80 C wet, B Rollen VC ab | – |
+| horizontal_tail/elevator | **5.887** ply strength, skin, 0.68 m, 80 C wet, 423a VA hoch B vorn | **3.590** wrinkling, skin, 1.01 m, 80 C wet, 423a VA hoch B vorn | – |
+| vertical_tail/rudder | **8.506** section strength, 0.71 m, 80 C wet, 441 VA Seitenruder voll ab | **2.245** panel buckling, skin, 0.18 m, 80 C wet, 441 VA Seitenruder voll auf | – |
 
 Lay-ups (LIVT n = thickness distribution n of the component):
 

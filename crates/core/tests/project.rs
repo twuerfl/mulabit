@@ -527,3 +527,30 @@ fn critical_margins_are_the_smallest_of_all_checks(run: &summary::ProjectRun) {
         assert!(critical.load_case_title.is_some());
     }
 }
+
+/// Planform tables that cannot be computed are refused with the name of the
+/// field: too few points, not from the root on, not rising, no chord.
+#[test]
+fn planform_tables_are_validated() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/base_projects/varieze/VARIEZE_PROJECT.json"
+    );
+    let text = std::fs::read_to_string(path).unwrap();
+    let good: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let errors = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut value = good.clone();
+        change(&mut value["components"]["wing"]["planform"]);
+        let read = project::from_json(&value.to_string());
+        read.err().map(|e| format!("{e:?}")).unwrap_or_default()
+    };
+    assert_eq!(errors(&|_| ()), "");
+    let one_point = errors(&|p| p["chord"].as_array_mut().unwrap().truncate(1));
+    assert!(one_point.contains("at least two points"), "{one_point}");
+    let off_root = errors(&|p| p["leading_edge"][0]["y_m"] = 0.1.into());
+    assert!(off_root.contains("must start at the root"), "{off_root}");
+    let not_rising = errors(&|p| p["chord"][1]["y_m"] = 0.0.into());
+    assert!(not_rising.contains("must rise"), "{not_rising}");
+    let no_chord = errors(&|p| p["chord"][0]["chord_m"] = 0.0.into());
+    assert!(no_chord.contains("chord[0].chord_m"), "{no_chord}");
+}

@@ -414,7 +414,8 @@ fn rudder_cut_per_pressure(hinge: usize) -> [f64; 3] {
 }
 
 /// The cut loads of every case and their envelope arrive at the section of
-/// both hinges. The torsion is compared by its amount.
+/// both hinges: the torsion of a case nose up (the beam's T is nose down),
+/// that of the envelope with the opposite sign.
 #[test]
 fn rudder_section_gets_the_cut_loads_of_the_lever_rule() {
     let built = built(&legacy());
@@ -429,8 +430,8 @@ fn rudder_section_gets_the_cut_loads_of_the_lever_rule() {
             let title = format!("{}, y = {y}", c.case.title);
             assert_close(input.lc_shear_force_n[k + 1], p * q, STRIPS, &title);
             assert_close(input.lc_moment_x_n_m[k + 1], p * m, STRIPS, &title);
-            let torsion = input.lc_torsion_moment_n_m[k + 1].abs();
-            assert_close(torsion, (p * t).abs(), STRIPS, &title);
+            let torsion = -input.lc_torsion_moment_n_m[k + 1];
+            assert_close(torsion, p * t, STRIPS, &title);
             largest = largest.max(p.abs());
         }
         assert_eq!(input.lc_shear_force_n.len(), rudder.cases.len() + 1);
@@ -446,6 +447,7 @@ fn rudder_section_gets_the_cut_loads_of_the_lever_rule() {
         for (value, case, unit) in [
             (input.shear_force_n, input.env_lc_shear_force, q),
             (input.moment_x_n_m, input.env_lc_moment_x, m),
+            (input.torsion_moment_n_m, input.env_lc_torsion, t),
         ] {
             let c = &rudder.cases[case - 1].case;
             let p = c.dynamic_pressure_pa * c.normal_force_coefficient;

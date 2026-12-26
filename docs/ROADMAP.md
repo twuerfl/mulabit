@@ -1126,16 +1126,20 @@ temperature of normal structure 75 to 80 °C, hot zones have their own set.
       warning where the shear centre steps by more than 5 % of the chord
       (2026-12-26, docs/PROJECT.md)
 - [ ] Review of 2026-12-26 (read only, every finding checked by a second
-      reader), confirmed and open:
-  - [ ] fuselage: the critical tail case is chosen without the inertia of the
-        fuselage masses that is added afterwards; a case with n = 4.4 and a
-        slightly smaller tail load can be the worse one
-  - [ ] wing: gust cases with flaps extended at VF (CS 23.345(a)(2)) missing
-  - [ ] planform tables: order, sign and count of the rows are not validated
-  - [ ] tests with an independent value: membrane loads of the ply check,
+      reader), confirmed:
+  - [x] fuselage: the tail cases are chosen for any weight of the line masses;
+        gust cases of the tail carry the load factor of the gust, not n = 1
+  - [x] wing: gust cases with flaps extended at VF (CS 23.345(a)(2))
+  - [x] planform tables: order, sign and count of the rows are validated
+  - [x] tests with an independent value: membrane loads of the ply check,
         sandwich modes of a panel, mass balance of control surfaces, aileron
-        and flap load cases, sill longerons, pressure bulkheads, sections of
-        control surfaces, range and endurance, `project sections --apply`
+        and flap load cases, pressure bulkheads, sections of control surfaces,
+        range and endurance, `project sections --apply`
+  - [x] found by these tests: torsion of the control surfaces entered the
+        section with the wrong sign, the radius of the cabin was too small
+        between two contour points, faces of different stiffness were mixed in
+        the wrinkling and dimpling checks
+  - [ ] tests: sill longerons with a profile, tip deflection
   - [ ] refactoring without a change of results: one lookup of the parts of a
         component instead of eleven, the fuselage part of `generate_cs23`,
         files above 3000 lines, four unused public items

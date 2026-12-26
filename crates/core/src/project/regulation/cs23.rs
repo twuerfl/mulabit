@@ -42,8 +42,10 @@ pub const GUST_VC_M_PER_S: f64 = 50.0 * M_PER_FT;
 /// CS 23.333(c)(1)(ii): derived gust velocity U_de at VD, 25 ft/s [m/s]
 /// (wing and tail gust cases at VD).
 pub const GUST_VD_M_PER_S: f64 = 25.0 * M_PER_FT;
+/// Load factors closer than this are the same case for the fuselage [-].
+const SAME_LOAD_FACTOR: f64 = 1e-6;
 /// CS 23.345(a)(2): gust with flaps extended at VF, 25 ft/s [m/s]
-/// (tail gust cases with flaps).
+/// (wing, flap and tail gust cases with flaps).
 pub const GUST_VF_M_PER_S: f64 = 25.0 * M_PER_FT;
 
 /// CS 23.337(a)(2): minimum positive limit manoeuvring load factor of the
@@ -724,14 +726,29 @@ impl Aircraft {
     /// Gust load-factor increment Delta n (23.341(c)) of a mass case at
     /// V [km/h EAS] and U [m/s], with the airplane lift slope.
     pub fn gust_increment(&self, mass: usize, gust_m_per_s: f64, speed_kmh: f64) -> f64 {
-        let air = self.gust_air(speed_kmh);
-        let (_, k_g) = self.gust_factor_in(mass, &air);
+        self.gust_increment_in(mass, gust_m_per_s, speed_kmh, &self.gust_air(speed_kmh))
+    }
+
+    /// [`Aircraft::gust_increment`] with the flaps extended at VF: at sea
+    /// level.
+    pub fn flap_gust_increment(&self, mass: usize, vf_kmh: f64) -> f64 {
+        self.gust_increment_in(mass, GUST_VF_M_PER_S, vf_kmh, &self.sea_level_air())
+    }
+
+    fn gust_increment_in(
+        &self,
+        mass: usize,
+        gust_m_per_s: f64,
+        speed_kmh: f64,
+        air: &GustAir,
+    ) -> f64 {
+        let (_, k_g) = self.gust_factor_in(mass, air);
         gust_load_factor_increment(
             k_g,
             self.rho0,
             gust_m_per_s,
             speed_kmh,
-            self.airplane_lift_slope_in(&air),
+            self.airplane_lift_slope_in(air),
             self.wing_loading(mass),
         )
     }
@@ -903,6 +920,22 @@ pub fn wing_cases(ac: &Aircraft, options: WingCaseOptions) -> Vec<WingCase> {
                 WingConfiguration::Flaps,
                 false,
             );
+            if options.gusts {
+                let dn = ac.flap_gust_increment(m, v);
+                for sign in [1.0, -1.0] {
+                    add(
+                        format!(
+                            "{name} Klappen VF Boe {} m/s",
+                            gust_label(sign, GUST_VF_M_PER_S)
+                        ),
+                        "23.345(a)(2), 23.341",
+                        LEVEL_FLIGHT_LOAD_FACTOR + sign * dn,
+                        v,
+                        WingConfiguration::Flaps,
+                        true,
+                    );
+                }
+            }
         }
         let n_roll = ROLLING_LOAD_FACTOR_FRACTION * ac.n_positive;
         if options.roll_va {
@@ -1289,7 +1322,17 @@ pub fn tail_conditions(ac: &Aircraft) -> Vec<TailCondition> {
                     let lift =
                         ac.balance(LEVEL_FLIGHT_LOAD_FACTOR, m, ac.cgs[c].at_mass(m), v, cm0)
                             + delta;
-                    value(m, c, LEVEL_FLIGHT_LOAD_FACTOR, v, lift, gust_alpha)
+                    // the elevator angle is that of the level flight before
+                    // the gust; the masses feel the load factor of the gust
+                    let mut value = value(m, c, LEVEL_FLIGHT_LOAD_FACTOR, v, lift, gust_alpha);
+                    let dn = if name == "VF" {
+                        ac.flap_gust_increment(m, v)
+                    } else {
+                        ac.gust_increment(m, u, v)
+                    };
+                    value.load_factor = LEVEL_FLIGHT_LOAD_FACTOR + sign * dn;
+                    value.net_n = lift - value.load_factor * tail_weight;
+                    value
                 },
             ));
         }
@@ -1688,6 +1731,34 @@ pub fn cantilever_fuselage_loads(
     loads
 }
 
+/// Cases [force F, load factor n] that give the smallest or the largest
+/// F - c n for some c >= 0 (c g: weight of the line masses outside the cut,
+/// not known here): first the downward chain from the smallest force to the
+/// largest load factor, then the upward one.
+fn critical_with_line_masses(points: &[[f64; 2]]) -> Vec<usize> {
+    let mut chosen: Vec<usize> = Vec::new();
+    for sign in [1.0, -1.0] {
+        let value = |k: usize| sign * points[k][0];
+        let factor = |k: usize| sign * points[k][1];
+        let start = (0..points.len())
+            .min_by(|&a, &b| (value(a).total_cmp(&value(b))).then(factor(b).total_cmp(&factor(a))));
+        let mut current = start;
+        while let Some(k) = current {
+            if !chosen.contains(&k) {
+                chosen.push(k);
+            }
+            // next corner: the case that overtakes k at the smallest c
+            let overtakes = |j: usize| (value(j) - value(k)) / (factor(j) - factor(k));
+            current = (0..points.len())
+                .filter(|&j| factor(j) > factor(k) + SAME_LOAD_FACTOR)
+                .min_by(|&a, &b| {
+                    (overtakes(a).total_cmp(&overtakes(b))).then(factor(b).total_cmp(&factor(a)))
+                });
+        }
+    }
+    chosen
+}
+
 /// Surface cases of a cantilever: horizontal-surface loads plus the
 /// inertia of the masses beyond the free end (`aft_masses`, the
 /// horizontal surface excluded: it is in the net tail load). Only what
@@ -1756,17 +1827,14 @@ fn surface_fuselage_loads(
         }
     };
     let force = |v: &TailValue| with_masses(v.net_n, v.load_factor).0;
-    if let Some((title, v)) = tail_cases
+    // the line masses of the fuselage add - c n with c >= 0 growing towards
+    // the clamp: the cases that are largest for some c
+    let points: Vec<[f64; 2]> = tail_cases
         .iter()
-        .min_by(|a, b| force(&a.1).total_cmp(&force(&b.1)))
-    {
-        loads.push(flight(format!("{surface} {title}"), "23.421-23.425", v));
-    }
-    if let Some((title, v)) = tail_cases
-        .iter()
-        .max_by(|a, b| force(&a.1).total_cmp(&force(&b.1)))
-        .filter(|(_, v)| force(v) > 0.0)
-    {
+        .map(|(_, v)| [force(v), v.load_factor])
+        .collect();
+    for k in critical_with_line_masses(&points) {
+        let (title, v) = &tail_cases[k];
         loads.push(flight(format!("{surface} {title}"), "23.421-23.425", v));
     }
     // 23.427: unsymmetrical load of the largest tail load (the split of
@@ -1948,4 +2016,42 @@ fn engine_and_gear_fuselage_loads(
         });
     }
     loads
+}
+
+#[cfg(test)]
+mod tests {
+    use super::critical_with_line_masses;
+
+    /// The chosen cases give the extremes of F - c n for every c >= 0, and
+    /// each of them for at least one c.
+    #[test]
+    fn cases_critical_for_any_line_mass() {
+        // force [N], load factor: the smallest force is not at the largest n
+        let points = [
+            [-3000.0, 1.0],
+            [-2500.0, 3.8],
+            [-2600.0, 2.0],
+            [900.0, 3.8],
+            [1500.0, 1.0],
+            [1200.0, -1.5],
+            [1480.0, 0.9],
+        ];
+        let chosen = critical_with_line_masses(&points);
+        assert_eq!(chosen, [0, 1, 4, 5]);
+        for k in 0..400 {
+            let c = 10.0 * f64::from(k);
+            let value = |p: &[f64; 2]| p[0] - c * p[1];
+            let all: Vec<f64> = points.iter().map(value).collect();
+            let some: Vec<f64> = chosen.iter().map(|&j| value(&points[j])).collect();
+            let low = |v: &[f64]| v.iter().copied().fold(f64::INFINITY, f64::min);
+            let high = |v: &[f64]| v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            assert_eq!(
+                (low(&all), high(&all)),
+                (low(&some), high(&some)),
+                "c = {c}"
+            );
+        }
+        assert!(critical_with_line_masses(&[]).is_empty());
+        assert_eq!(critical_with_line_masses(&[[5.0, 1.0]]), [0]);
+    }
 }

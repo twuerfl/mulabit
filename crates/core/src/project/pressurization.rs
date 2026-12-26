@@ -33,7 +33,7 @@ use super::checks::{CheckDiagnostic, CheckSeverity};
 use super::layup;
 use super::model::*;
 use super::summary::DeckRun;
-use crate::consts::MM_PER_CM;
+use crate::consts::{CM_PER_M, MM_PER_CM};
 use crate::input::json::InputError;
 use crate::laminate::{self, Lamina, PlyCheck};
 use crate::tolerance::DERIVED_POSITION_M;
@@ -107,7 +107,9 @@ pub(super) fn section_pressure(
         return None;
     }
     // larger half extent of the walls: the cut through the centre gives
-    // 2 N_y = p x extent
+    // 2 N_y = p x extent. The contour stations give it exactly; the end
+    // points of the wall segments miss the bulge of the arcs between them
+    // and serve a section without contour tables.
     let segments = &cut.runs[0].section.solution.as_ref()?.segments;
     let walls = || segments.iter().filter(|s| !s.connector);
     let extent = |values: &mut dyn Iterator<Item = f64>| {
@@ -118,7 +120,17 @@ pub(super) fn section_pressure(
     };
     let width = extent(&mut walls().flat_map(|s| [s.x1_cm, s.x2_cm]));
     let height = extent(&mut walls().flat_map(|s| [s.y1_cm, s.y2_cm]));
-    let radius_mm = 0.5 * width.max(height) * MM_PER_CM;
+    let mut radius_mm = 0.5 * width.max(height) * MM_PER_CM;
+    let half_height = fuselage
+        .height_at(cut.position_m)
+        .map(|h| 0.5 * (h.upper_m + h.lower_m));
+    for half_extent_m in fuselage
+        .half_width_at(cut.position_m)
+        .into_iter()
+        .chain(half_height)
+    {
+        radius_mm = radius_mm.max(half_extent_m * CM_PER_M * MM_PER_CM);
+    }
     (radius_mm.is_finite() && radius_mm > 0.0).then(|| {
         SectionPressure::new(
             pressurization.max_differential_kpa * MPA_PER_KPA,
