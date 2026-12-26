@@ -450,12 +450,12 @@ mass offset from the beam).
 ## BDF export and cross check
 
 `--bdf file` writes the model as a NASTRAN SOL 103 deck (free field, SI
-units): GRID, CBAR/PBAR (one per element, mean section, MAT1 with
-E = G = 1 so that A, I1, I2, J, I12 carry EA, EI_v, EI_w, GJ, EI_12;
-shear factors K1 = kGA_v/EA, K2 = kGA_w/EA (PBAR shear stiffness K·A·G
-with G = 1, A = EA; blank = rigid); the PBAR continuation lines are
-written only for elements with kGA or EI_12; orientation
-vector = local y), CONM2 for the **lumped** beam masses (offset, torsional
+units): GRID, CBEAM/PBEAM (one per element, mean section, MAT1 with
+E = G = 1 so that A, I1, I2, I12, J carry EA, EI_v, EI_w, EI_12, GJ;
+shear factors K1 = kGA_v/EA, K2 = kGA_w/EA (shear stiffness K·A·G
+with G = 1, A = EA; 0 = rigid, a blank field would mean 1.0); orientation
+vector = local y; until 2026-12-26 CBAR/PBAR, which ignores the shear
+factors of an element with I12, so the wing was too stiff there), CONM2 for the **lumped** beam masses (offset, torsional
 and rotary inertia) and the point masses, RBE2 for the junctions, SPC1 for
 the half-model plane, EIGRL with the requested roots, PARAM GRDPNT.
 Compare with `--lumped`.
@@ -481,7 +481,7 @@ from this deck — MULABIT makes none):
 | actuator spring | an auxiliary `GRID` at the surface node with CD = the spring's CORD2R, `RBE2` (123456) from the parent node; the surface side uses the hinged node itself if it has the same axis system, else a second auxiliary grid on an `RBE2` from the surface node; `CELAS2` k between DOF 4 of both |
 | locked actuator | DOF 4 (rotation about the hinge axis) added to the hinge RBE2 at the actuator station (CM `1234` / `234`); between the hinges an `RBE2` parent → actuator node with CM = `4` |
 | SPC1 at a hinged grid | written in its CD system (half-model plane: the hinge-system components spanned by the constrained global directions) |
-| CBAR at a hinged GA | orientation vector written in the GA's CD system |
+| CBEAM at a hinged GA | orientation vector written in the GA's CD system |
 
 Element IDs of the hinges, auxiliary RBE2 and CELAS2 follow the CONM2
 IDs (decks without hinged surfaces are unchanged).
@@ -712,12 +712,26 @@ Aileron: 1.0 kg × 0.35 c_f (≈ 0.25 m … 0.18 m chord) against 0.4 kg ×
 50 mm — a 100 % static balance would need S ≤ 0; the mass balances are
 estimates of the example (SOURCES.md).
 
-**Cross check** (made with the model before the mass breakdown): the BDF of the lumped model (`--lumped --bdf`) run
-through the rust-fea `analysis` program (SOL 103, Lanczos; built from the
-local rust-fea checkout with `--no-default-features`) gives the same
-frequencies within its print precision, max 2e-7 relative over the first
-14 elastic modes, for the full model and both half models; 6 (3) rigid
-modes; its grid point weight generator prints the same mass and CG.
+**Cross check** (2026-12-26, all four examples, mass case A, full model
+with shear flexibility, EI_12, hinges, springs and fittings): the BDF of the
+lumped model (`--lumped --bdf`) run through the rust-fea `analysis` program
+(SOL 103, revision 771ff0d) gives
+
+| example | beams | DOFs | elastic modes | largest deviation of a frequency | with CBAR/PBAR instead |
+|---|---|---|---|---|---|
+| Legacy | 180 | 1089 | 24 | 2.5e-7 | up to +24 % |
+| VariEze | 157 | 950 | 24 | 3.1e-7 | up to +29 % |
+| V-tail | 197 | 1190 | 24 | 3.3e-7 | up to +20 % |
+| Starship | 377 | 2254 | 24 | 3.3e-7 | up to +40 % |
+
+that is the print precision; the same mode shapes (MAC > 0.999999 over the
+translations of the nodes), 6 rigid-body modes below 1.1e-5 Hz, the same mass,
+the CG within 0.2 mm. The last column is the export before that day: a CBAR
+ignores K1 and K2 as soon as I12 is not exactly zero, and on symmetric sections
+rounding leaves about 1e-5 N m² of it. Every beam was rigid in shear in the
+other program (Legacy, first symmetric wing bending 16.04 instead of 13.94 Hz).
+MULABIT's own frequencies did not change. The check shows that the export and
+both beam elements agree, not that the stick model represents the aircraft.
 
 **Wing carry-through** (2026-12-14, mass case A, full model, consistent,
 hinged control surfaces; canopy cutout x = 2.05 … 3.25 m above z = 0.30

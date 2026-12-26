@@ -276,7 +276,7 @@ fn modes_listing_json_and_bdf() {
     ]);
     assert!(bdf.status.success());
     let deck = std::fs::read_to_string(&path).unwrap();
-    assert!(deck.contains("SOL 103") && deck.contains("CBAR,"));
+    assert!(deck.contains("SOL 103") && deck.contains("CBEAM,"));
     let _ = std::fs::remove_file(&path);
     // an unknown mass case is an error
     let wrong = mulabit(&["project", "modes", "--mass-case", "nope", PROJECT]);

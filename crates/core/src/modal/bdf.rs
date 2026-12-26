@@ -1,21 +1,22 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! NASTRAN bulk-data export of a stick model (SOL 103 normal modes) for a
 //! cross check with an independent FE program (e.g. the rust-fea
-//! `analysis` program): GRID, CBAR/PBAR/MAT1, CONM2, RBE2, SPC1, EIGRL;
+//! `analysis` program): GRID, CBEAM/PBEAM/MAT1, CONM2, RBE2, SPC1, EIGRL;
 //! free-field format, SI units (m, kg, N, s).
 //!
 //! The beam mass is written **lumped** (CONM2 at the element ends with the
 //! mass-centre offset and the torsional inertia, [`super::beam::lumped_ends`]),
-//! because PBAR has no offset of the non-structural mass: compare against
-//! the model with [`MassFormulation::Lumped`](super::MassFormulation).
-//! Each element gets its own PBAR with the mean section; MAT1 has E = G = 1
+//! so that the mass does not depend on the beam element of the other
+//! program: compare against the model with [`MassFormulation::Lumped`](super::MassFormulation).
+//! Each element gets its own PBEAM with the mean section, constant along it; MAT1 has E = G = 1
 //! so that A, I1, I2, J, I12 carry EA, EI_v, EI_w, GJ and EI_12 directly
 //! (plane 1 = local x-y: I1 = EI_v, I12 = INT E y z dA as in
-//! [`super::beam::BeamSection::ei_12_n_m2`]). The PBAR shear stiffness is
-//! K A G; with G = 1 and A = EA: K1 = (k G A)_v / EA, K2 = (k G A)_w / EA
-//! (blank = rigid in shear, the PBAR default). The second and third PBAR
-//! lines (stress points C..F blank; K1, K2, I12) are written only for an
-//! element with shear flexibility or EI_12.
+//! [`super::beam::BeamSection::ei_12_n_m2`]). The shear stiffness is
+//! K A G; with G = 1 and A = EA: K1 = (k G A)_v / EA, K2 = (k G A)_w / EA,
+//! 0 = rigid in shear (a blank field would mean 1.0 on a PBEAM). CBEAM and
+//! not CBAR: a CBAR with a product of inertia I12 is rigid in shear, its K1
+//! and K2 are ignored. The element axis is the shear-centre axis of the
+//! CBEAM; the centroid offsets N1, N2 are blank, as in the stick model.
 //!
 //! Control-surface hinges ([`HingeLink`](super::HingeLink), spherical:
 //! forces only): the hinged node gets a displacement coordinate system
@@ -30,7 +31,7 @@
 //! the surface node, both with the CORD2R of the hinge axis as CD, each an
 //! RBE2 (123456) dependent of one spring end, and a CELAS2 between their
 //! DOF 4 (the relative rotation about the hinge axis); a hinged surface
-//! node with the same axis system is used directly. A CBAR orientation
+//! node with the same axis system is used directly. A CBEAM orientation
 //! vector at a GA with a CD is written in that system.
 //!
 //! Fittings ([`Fitting`](super::Fitting), the wing carry-through on the
@@ -177,41 +178,36 @@ pub fn write(model: &Model, title: &str, roots: usize) -> Result<String, ModelEr
             real(0.0),
         ],
     );
-    // element IDs: CBAR 1.., RBE2 after them, CONM2 after those (unique)
+    // element IDs: CBEAM 1.., RBE2 after them, CONM2 after those (unique)
     let mut mass_id = model.beams.len() + model.rigid_links.len();
     for (index, e) in model.beams.iter().enumerate() {
         let (axes, l) = model.beam_axes(index)?;
         let mean = beam::BeamSection::lerp(&e.section_a, &e.section_b, 0.5);
         let id = (index + 1).to_string();
-        let mut pbar = vec![
-            "PBAR".into(),
-            id.clone(),
-            "1".into(),
-            real(mean.ea_n),
-            real(mean.ei_v_n_m2),
-            real(mean.ei_w_n_m2),
-            real(mean.gj_n_m2),
-        ];
-        let shear_factor = |k: Option<f64>| k.map_or_else(String::new, |k| real(k / mean.ea_n));
-        let shear_flexible =
-            mean.shear_stiffness_v_n.is_some() || mean.shear_stiffness_w_n.is_some();
-        if shear_flexible || mean.ei_12_n_m2 != 0.0 {
-            // fields NSM and 9 blank, then the continuations
-            pbar.extend([String::new(), String::new()]);
-            line(&mut out, &pbar);
-            line(&mut out, &vec![String::new(); 9]);
-            line(
-                &mut out,
-                &[
-                    String::new(),
-                    shear_factor(mean.shear_stiffness_v_n),
-                    shear_factor(mean.shear_stiffness_w_n),
-                    real(mean.ei_12_n_m2),
-                ],
-            );
-        } else {
-            line(&mut out, &pbar);
-        }
+        line(
+            &mut out,
+            &[
+                "PBEAM".into(),
+                id.clone(),
+                "1".into(),
+                real(mean.ea_n),
+                real(mean.ei_v_n_m2),
+                real(mean.ei_w_n_m2),
+                real(mean.ei_12_n_m2),
+                real(mean.gj_n_m2),
+            ],
+        );
+        // end B: the blank properties are those of end A, no stress points
+        line(&mut out, &[String::new(), "YESA".into(), real(1.0)]);
+        let shear_factor = |k: Option<f64>| real(k.map_or(0.0, |k| k / mean.ea_n));
+        line(
+            &mut out,
+            &[
+                String::new(),
+                shear_factor(mean.shear_stiffness_v_n),
+                shear_factor(mean.shear_stiffness_w_n),
+            ],
+        );
         // orientation vector: the local y axis (plane 1 = x-y = v bending,
         // I1), in the displacement system of GA
         let ey = match node_system[e.node_a] {
@@ -224,7 +220,7 @@ pub fn write(model: &Model, title: &str, roots: usize) -> Result<String, ModelEr
         line(
             &mut out,
             &[
-                "CBAR".into(),
+                "CBEAM".into(),
                 id.clone(),
                 id,
                 (e.node_a + 1).to_string(),

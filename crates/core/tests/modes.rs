@@ -285,8 +285,8 @@ fn bdf_export_cards() {
     // RBE2 (123456)
     let auxiliary = count("GRID,") - stick.model.nodes.len();
     assert!(auxiliary >= stick.model.springs.len());
-    assert_eq!(count("CBAR,"), stick.model.beams.len());
-    assert_eq!(count("PBAR,"), stick.model.beams.len());
+    assert_eq!(count("CBEAM,"), stick.model.beams.len());
+    assert_eq!(count("PBEAM,"), stick.model.beams.len());
     assert_eq!(
         count("RBE2,"),
         stick.model.rigid_links.len() + stick.model.hinge_links.len() + auxiliary
@@ -329,25 +329,27 @@ fn bdf_export_cards() {
         stick.model.hinge_links.len() + stick.model.springs.len()
     );
     assert!(count("CONM2,") >= stick.model.point_masses.len());
-    // shear factors K = k G A / EA and I12 = EI_12 on the third PBAR line
-    // (E = G = 1, A = EA)
+    // I12 = EI_12 on the first, the shear factors K = k G A / EA on the third
+    // PBEAM line (E = G = 1, A = EA); 0 = rigid in shear, never blank (1.0)
     let lines: Vec<&str> = deck.lines().collect();
     let mut checked = 0;
     for (index, beam) in stick.model.beams.iter().enumerate() {
         let mean = mulabit_core::modal::BeamSection::lerp(&beam.section_a, &beam.section_b, 0.5);
-        let Some((Some(kv), Some(kw))) = Some((mean.shear_stiffness_v_n, mean.shear_stiffness_w_n))
-        else {
-            continue;
-        };
         let at = lines
             .iter()
-            .position(|l| l.starts_with(&format!("PBAR,{},", index + 1)))
+            .position(|l| l.starts_with(&format!("PBEAM,{},", index + 1)))
             .unwrap();
-        let fields: Vec<f64> = lines[at + 2]
-            .split(',')
-            .skip(1)
-            .map(|f| f.parse().unwrap())
-            .collect();
+        let numbers = |line: &str, skip: usize| -> Vec<f64> {
+            let fields = line.split(',').skip(skip);
+            fields.map(|f| f.parse().unwrap()).collect()
+        };
+        let i12 = numbers(lines[at], 3)[3];
+        assert!((i12 - mean.ei_12_n_m2).abs() <= BDF_REAL_REL * mean.ei_12_n_m2.abs());
+        let fields = numbers(lines[at + 2], 1);
+        assert_eq!(fields.len(), 2);
+        let (Some(kv), Some(kw)) = (mean.shear_stiffness_v_n, mean.shear_stiffness_w_n) else {
+            continue;
+        };
         let rel = |a: f64, b: f64| ((a - b) / b).abs();
         assert!(
             rel(fields[0], kv / mean.ea_n) < BDF_REAL_REL,
@@ -359,7 +361,6 @@ fn bdf_export_cards() {
             "{}",
             lines[at + 2]
         );
-        assert!((fields[2] - mean.ei_12_n_m2).abs() <= BDF_REAL_REL * mean.ei_12_n_m2.abs());
         checked += 1;
     }
     assert!(
