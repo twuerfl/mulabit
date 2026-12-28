@@ -10,8 +10,10 @@ use crate::trf;
 use egui::{Color32, RichText, Stroke};
 use egui_plot::{Bar, BarChart, Legend, LineStyle, Plot, VLine};
 use mulabit_core::project::checks::CheckSeverity;
+use mulabit_core::project::frame_rings::RING_ROW_SUFFIX;
 use mulabit_core::project::fuselage_mass::{line_mass, Loading};
 use mulabit_core::project::masses::{MassCaseBreakdown, MassRowKind};
+use mulabit_core::project::table_edit::Table;
 use mulabit_core::project::{HorizontalSurfaceRole, MassCategory};
 
 /// Height of the CG bar [points].
@@ -23,6 +25,15 @@ const CG_BAR_MARGIN_MAC_PCT: f64 = 5.0;
 const LINE_MASS_BIN_WIDTH_M: f64 = 0.1;
 /// Height of the fuselage line-mass plot [points].
 const LINE_MASS_PLOT_HEIGHT: f32 = 160.0;
+/// The input tables of the page.
+const TABLES: [Table; 6] = [
+    Table::MassCases,
+    Table::MassSummary,
+    Table::MassItems,
+    Table::Finish,
+    Table::CgLimits,
+    Table::Points,
+];
 
 /// The fuselage line mass m'(x) of a mass case as bars (mass of a bin /
 /// bin width), with the clamp stations of the cantilevers and the split
@@ -145,6 +156,7 @@ fn kind_text(kind: MassRowKind) -> String {
         MassRowKind::WingFuel => tr("Tank (verteilt)").to_string(),
         MassRowKind::Finish => tr("nichttragend (verteilt)").to_string(),
         MassRowKind::SillLongeron => tr("Brüstungsgurte (verteilt)").to_string(),
+        MassRowKind::Frame => tr("Spantring").to_string(),
     }
 }
 
@@ -165,6 +177,10 @@ fn row_label(row: &mulabit_core::project::masses::MassRow, role: HorizontalSurfa
         MassRowKind::WingFuel => tr("Kraftstoff Flügeltank").to_string(),
         MassRowKind::Finish => tr("Rumpf: Lackierung (nichttragend)").to_string(),
         MassRowKind::SillLongeron => tr("Rumpf: Brüstungsgurte").to_string(),
+        MassRowKind::Frame => {
+            let name = row.name.strip_suffix(RING_ROW_SUFFIX).unwrap_or(&row.name);
+            trf!("Rumpf: Spant {name}", "Fuselage: frame {name}")
+        }
     };
     if row.count == 2 {
         format!("{base} (2×)")
@@ -301,42 +317,51 @@ fn case_table(ui: &mut egui::Ui, case: &MassCaseBreakdown, role: HorizontalSurfa
         });
 }
 
+/// The page: with "Bearbeiten" the input tables beside the results.
 pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
-    let Some(state) = app.project.as_ref() else {
+    let report = app.project.as_ref().map(|p| p.run.mass_breakdown.as_ref());
+    let cases = report.flatten().map_or(&[][..], |r| &r.cases);
+    let selected = &mut app.view_state.project_masses_case;
+    *selected = (*selected).min(cases.len().saturating_sub(1));
+    ui.horizontal_wrapped(|ui| {
         ui.heading(tr("Massenaufstellung"));
+        if report.is_some() {
+            ui.toggle_value(&mut app.view_state.project_masses_edit, tr("Bearbeiten"));
+        }
+        if !cases.is_empty() {
+            ui.label(tr("Massenfall:"));
+        }
+        for (i, case) in cases.iter().enumerate() {
+            ui.selectable_value(selected, i, &case.mass_case);
+        }
+    });
+    if app.view_state.project_masses_edit && app.project.is_some() {
+        super::record_table::show_beside(app, ui, "project_masses_editor", &TABLES, |app, ui| {
+            results(app, ui)
+        });
+    } else {
+        results(app, ui);
+    }
+}
+
+fn results(app: &MulabitApp, ui: &mut egui::Ui) {
+    let Some(state) = app.project.as_ref() else {
         ui.label(tr("Kein Projekt geöffnet."));
         return;
     };
     let dark = ui.visuals().dark_mode;
     let role = state.built.project.horizontal_surface_role();
     let Some(report) = state.run.mass_breakdown.as_ref() else {
-        ui.heading(tr("Massenaufstellung"));
         ui.label(tr(
             "Keine Massenaufstellung im Projekt (mass_breakdown): die Massenfälle geben Masse und Schwerpunkt allein vor.",
         ));
         return;
     };
-    if report.cases.is_empty() {
-        ui.heading(tr("Massenaufstellung"));
+    let selected = app.view_state.project_masses_case;
+    let Some(case) = report.cases.get(selected) else {
         ui.label(tr("Keine Massenfälle im Projekt."));
         return;
-    }
-    let mut selected = app
-        .view_state
-        .project_masses_case
-        .min(report.cases.len() - 1);
-    ui.horizontal_wrapped(|ui| {
-        ui.heading(tr("Massenaufstellung"));
-        ui.label(tr("Massenfall:"));
-        for (i, case) in report.cases.iter().enumerate() {
-            if ui
-                .selectable_label(i == selected, &case.mass_case)
-                .clicked()
-            {
-                selected = i;
-            }
-        }
-    });
+    };
     ui.label(trf!(
         "Leermasse {:.1} kg = modellierte Posten {:.1} kg + Rumpfstruktur (abgeleitet) {:.1} kg; Leermassenschwerpunkt {}",
         "Empty mass {:.1} kg = modelled items {:.1} kg + fuselage structure (derived) {:.1} kg; empty CG {}",
@@ -377,7 +402,6 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
             parts.join("; ")
         ));
     }
-    let case = &report.cases[selected];
     let derived = &state.built.derived;
     let limits_pct = derived
         .cg_limits
@@ -462,5 +486,4 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
     line_mass_plot(state, ui, selected);
     ui.separator();
     egui::ScrollArea::both().show(ui, |ui| case_table(ui, case, role));
-    app.view_state.project_masses_case = selected;
 }

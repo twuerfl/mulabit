@@ -34,7 +34,7 @@ assumption. Do the same for a new aircraft; do not invent values silently.
 | `wing` | planform, `sweep_deg`, twist/flap/aileron distributions, `fuel_tanks` (in filling order, walls = `box_layout` lines, `volume_use` or `capacity_kg` per side), `fuel_density_kg_per_m3`, `structure`, `layup_zones`, `ribs`, `carry_through` |
 | `horizontal_tail` | `role`: `tail` (default), `canard` or `v_tail`. Canard: needs `aerodynamics.canard_upwash_factor` (>= 1, with source). V-tail: planform in the panel's own plane, `placement.dihedral_deg`, one control surface with a `ruddervator` block; no vertical tail |
 | `vertical_tail` | on the fuselage with `placement`, or `attachment.wing_tips` (pair of fins: `cant_deg`, `toe_in_deg`, `rudder_motion`; data of ONE fin). Gets its own strength deck only with `deck_name`, `title`, `lift_slope_fraction_of_2pi`, `output_station_step_m` and `structure` together |
-| `fuselage` | one outline and one `structure` over the whole length; the segments forward / carry-through / rear are derived. `frames`, `cutouts` (canopy: `z_above_m`, optional `sill_longeron`; window or door: also `z_below_m` and `side`), `window_posts`, `pressurization` (cabin pressure between two bulkheads: `max_differential_kpa`, `forward_bulkhead`, `aft_bulkhead`; superposed on every fuselage case and 1.33 times alone) |
+| `fuselage` | one outline and one `structure` over the whole length; the segments forward / carry-through / rear are derived. `frames` (optional `profile_name`: a profile of `laminates.profiles` with `width_m` and `stack` gives the ring a mass and a stiffness hint; take such a frame out of the mass items), `cutouts` (canopy: `z_above_m`, optional `sill_longeron`; window or door: also `z_below_m` and `side`), `window_posts`, `pressurization` (cabin pressure between two bulkheads: `max_differential_kpa`, `forward_bulkhead`, `aft_bulkhead`; superposed on every fuselage case and 1.33 times alone) |
 
 **Control surfaces** sit in `control_surfaces` of their parent (wing: flap and
 aileron by `motion`; horizontal tail: elevator; vertical tail: rudder):
@@ -78,6 +78,13 @@ mass case (else an error); the CG follows from the items.
   outside to the inside). `layup_zones[]` of a component give a shell its
   stack and an optional `pse`. Plies with `fixed: true` are left alone by the
   optimizer (the minimum lay-up).
+- A stack can serve several zones and also window posts, bulkheads, sill
+  flanges or the carry-through floor: before changing its layers read
+  `used_by` of the MCP tool `definitions` (`kind: "stack"`). For one zone only,
+  copy the stack, assign the copy to the zone, change the copy. Rename
+  anything others refer to by name (stacks, materials, airfoils, cross
+  sections, profiles, mass cases and items, points, speeds) only with that
+  tool; without it change every reference as well.
 - Before typing material data look in the library: `mulabit library list`,
   `library show <name>` (values, source, data sets), `library import p.json
   <name>...`. Strengths are design values without j; the basis (tested

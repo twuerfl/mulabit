@@ -20,6 +20,7 @@ use mulabit_core::consts::MM2_PER_CM2;
 use mulabit_core::consts::{CM_PER_M, MM_PER_CM};
 use mulabit_core::input::structure::{SectionState, Side};
 use mulabit_core::section::SectionStation;
+use mulabit_core::strength::MarginKind;
 use mulabit_core::tolerance::SAME_POINT_CM;
 
 /// One shell piece (EINT segment).
@@ -323,15 +324,18 @@ impl Overlay {
         Overlay::Buckling,
     ];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Overlay::Laminate => tr("Laminat"),
-            Overlay::Sigma => tr("σ (Biegung, MX)"),
-            Overlay::TauQ => tr("τ Querkraft (Q)"),
-            Overlay::TauT => tr("τ Torsion (MT)"),
-            Overlay::Tau => tr("τ gesamt"),
-            Overlay::Margin => tr("RF / MoS (Festigkeit)"),
-            Overlay::Buckling => tr("RF / MoS (Beulen)"),
+    /// Name in the display language; `margin`: the configured one.
+    pub fn label(self, margin: MarginKind) -> &'static str {
+        match (self, margin) {
+            (Overlay::Laminate, _) => tr("Laminat"),
+            (Overlay::Sigma, _) => tr("σ (Biegung, MX)"),
+            (Overlay::TauQ, _) => tr("τ Querkraft (Q)"),
+            (Overlay::TauT, _) => tr("τ Torsion (MT)"),
+            (Overlay::Tau, _) => tr("τ gesamt"),
+            (Overlay::Margin, MarginKind::Rf) => tr("RF (Festigkeit)"),
+            (Overlay::Margin, MarginKind::Mos) => tr("MoS (Festigkeit)"),
+            (Overlay::Buckling, MarginKind::Rf) => tr("RF (Beulen)"),
+            (Overlay::Buckling, MarginKind::Mos) => tr("MoS (Beulen)"),
         }
     }
 
@@ -579,8 +583,8 @@ impl SectionSource for CoreSource<'_> {
         let mut warnings = Vec::new();
         if stress.zero_allowable_segments > 0 {
             warnings.push(trf!(
-                "{} Segmente mit zulässiger Spannung 0 (SCHI ohne SIGMA/TAU): dort nicht ausgewertet (RF/MoS –, grau)",
-                "{} segments with allowable stress 0 (SCHI without SIGMA/TAU): not evaluated there (RF/MoS –, grey)",
+                "{} Segmente mit zulässiger Spannung 0 (SCHI ohne SIGMA/TAU): dort nicht ausgewertet (–, grau)",
+                "{} segments with allowable stress 0 (SCHI without SIGMA/TAU): not evaluated there (–, grey)",
                 stress.zero_allowable_segments
             ));
         }

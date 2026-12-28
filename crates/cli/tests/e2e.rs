@@ -33,7 +33,9 @@ fn usage_and_open_error() {
 }
 
 /// Strength block after the reference listing: the listing part is unchanged,
-/// the block reports either RF (default) or MoS, never both.
+/// the block reports either RF (default) or MoS, never both. The listing has
+/// the largest J of the segment ends (0.499, RF 1.335), the block that of all
+/// contour points.
 #[test]
 fn strength_block_rf_or_mos() {
     let run = |config: &str| {
@@ -52,6 +54,6 @@ fn strength_block_rf_or_mos() {
     let (lst_mos, blk_mos) = mos.split_at(mos.find(head).expect("MoS block"));
     assert_eq!(lst_rf, lst_mos);
     assert!(lst_rf.trim_end().ends_with("ENDE"));
-    assert!(blk_rf.contains(" Minimum RF 1.335 ") && !blk_rf.contains("MoS"));
-    assert!(blk_mos.contains(" Minimum MoS 0.335 ") && !blk_mos.contains(" RF "));
+    assert!(blk_rf.contains(" Minimum RF 1.334 ") && !blk_rf.contains("MoS"));
+    assert!(blk_mos.contains(" Minimum MoS 0.334 ") && !blk_mos.contains(" RF "));
 }

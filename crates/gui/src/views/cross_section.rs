@@ -320,7 +320,7 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
         let dark = ui.visuals().dark_mode;
         if core_ok {
             ui.label(RichText::new(tr("Segmentstrom des Kerns")).strong())
-                .on_hover_text(tr("Exakte Segmentbildung (Konturlauf des Originalprogramms) mit Spannungen und RF/MoS aus der Rechnung."));
+                .on_hover_text(tr("Exakte Segmentbildung (Konturlauf des Originalprogramms) mit Spannungen und Festigkeit aus der Rechnung."));
         } else {
             let reason = match core {
                 Some(i) => trf!(
@@ -445,14 +445,15 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
         .on_hover_text(tr("Überhöhung der Wand- und Stegdicken (nur Darstellung)"));
         if core_ok {
             ui.separator();
+            let margin = app.strength_params().margin;
             egui::ComboBox::from_id_salt("qs_overlay")
-                .selected_text(app.view_state.section_overlay.label())
+                .selected_text(app.view_state.section_overlay.label(margin))
                 .show_ui(ui, |ui| {
                     for overlay in Overlay::ALL {
                         ui.selectable_value(
                             &mut app.view_state.section_overlay,
                             overlay,
-                            overlay.label(),
+                            overlay.label(margin),
                         );
                     }
                 });
@@ -834,7 +835,7 @@ fn show_core(app: &mut MulabitApp, ui: &mut egui::Ui, station_index: usize, stat
     let station = app.sections[station_index].clone();
     let fuselage_station = station.input.mode != SectionMode::Wing;
     let axis_letter = if fuselage_station { "x" } else { "y" };
-    let strength_params = app.run_options.params.strength.clone();
+    let strength_params = app.strength_params();
     let kind = strength_params.margin;
     let no_margin = if station.input.mode == SectionMode::Vertical {
         trf!(
@@ -1201,7 +1202,7 @@ fn show_core(app: &mut MulabitApp, ui: &mut egui::Ui, station_index: usize, stat
         } else {
             format!(
                 "\n{}: {} … {} {stress_unit}",
-                overlay.label(),
+                overlay.label(kind),
                 format_stress(values[0]),
                 format_stress(values[1])
             )
@@ -1585,7 +1586,7 @@ fn show_core(app: &mut MulabitApp, ui: &mut egui::Ui, station_index: usize, stat
                     "{:.1} {unit_label}",
                     overlay_display_value(high, overlay, unit)
                 ),
-                overlay.label().to_string(),
+                overlay.label(kind).to_string(),
             )
         };
         painter.text(

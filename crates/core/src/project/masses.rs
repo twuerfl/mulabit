@@ -29,6 +29,19 @@ pub const DEFAULT_STRUCTURE_CG_CHORD_FRACTION: f64 = 0.40;
 /// filled in silently.
 pub const MASS_SUM_TOLERANCE_KG: f64 = 0.05;
 
+/// Mass that a mass case adds up to [kg]: empty mass, loaded items (a
+/// mirrored one twice) and the fuel in the wing. None: no mass breakdown.
+pub fn mass_case_sum_kg(project: &Project, case: &MassCase) -> Option<f64> {
+    let breakdown = project.mass_breakdown.as_ref()?;
+    let items = breakdown.items.iter();
+    let loaded = items.filter(|i| i.category != MassCategory::Empty);
+    let loaded = loaded.filter_map(|item| {
+        let mass = case.loading_kg.get(&item.name)?;
+        Some(mass * if item.mirrored { 2.0 } else { 1.0 })
+    });
+    Some(breakdown.empty_mass_kg + loaded.sum::<f64>() + case.fuel_kg)
+}
+
 /// Smallest plausible derived fuselage structure as a fraction of the
 /// empty mass [-]: fuselage shell, frames, cockpit, canopy, controls and
 /// systems are well above 10 % of the empty mass of any light aircraft; a
@@ -62,7 +75,7 @@ pub const FUSELAGE_RAMP_LIMIT: f64 = 20.0;
 const RAMP_LENGTH_FLOOR_M: f64 = 1e-6;
 
 /// Twelfth: inertia of a homogeneous cuboid I = m (a^2 + b^2)/12.
-const CUBOID_INERTIA_DIVISOR: f64 = 12.0;
+pub(super) const CUBOID_INERTIA_DIVISOR: f64 = 12.0;
 
 /// What a row of the mass table is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
@@ -91,6 +104,10 @@ pub enum MassRowKind {
     /// the fuselage structure from their lay-up zone, which reduces the
     /// derived fuselage structure.
     SillLongeron,
+    /// The ring of a fuselage frame with a profile, at its station: a
+    /// modelled part of the fuselage structure, which reduces the derived
+    /// one.
+    Frame,
 }
 
 /// Exterior finish on one component.
@@ -421,6 +438,39 @@ pub fn fin_mass_kg(project: &Project, derived: &Derived, mass_case: usize) -> f6
                         .iter()
                         .filter_map(|c| c.mass_balance.map(|b| b.mass_kg))
                         .sum::<f64>())
+        })
+}
+
+/// Mass of the horizontal surface (or V-tail) with everything on it [kg],
+/// both sides: the empty rows of the mass breakdown attached to it
+/// (structure, control surfaces, mass balances, items); without a breakdown
+/// the component mass (with its control surfaces) plus the mass balances.
+/// The inertia n g m of the tail deck and of the tail loads on the fuselage.
+pub fn horizontal_tail_mass_kg(project: &Project, derived: &Derived) -> f64 {
+    // the empty rows are the same in every mass case
+    if let Some(case) = derived
+        .mass_breakdown
+        .as_ref()
+        .and_then(|b| b.cases.first())
+    {
+        return case
+            .rows
+            .iter()
+            .filter(|r| r.attached_to == "horizontal_tail" && r.category == MassCategory::Empty)
+            .map(|r| r.mass_kg)
+            .sum();
+    }
+    project
+        .components
+        .horizontal_tail
+        .as_ref()
+        .map_or(0.0, |tail| {
+            tail.mass_kg
+                + tail
+                    .control_surfaces
+                    .iter()
+                    .filter_map(|c| c.mass_balance.map(|b| 2.0 * b.mass_kg))
+                    .sum::<f64>()
         })
 }
 
@@ -1101,8 +1151,8 @@ fn sill_longeron_rows(project: &Project) -> Vec<MassRow> {
                     sill.width_m,
                     sill.x_start_m,
                     sill.x_end_m,
-                    sill.profile
-                        .as_ref()
+                    project
+                        .sill_profile(sill)
                         .map(|p| p.outside_widths_m(sill.width_m))
                         .filter(|w| !w.is_empty())
                         .map_or(String::new(), |w| format!(
@@ -1403,6 +1453,7 @@ pub fn breakdown(project: &Project, derived: &Derived) -> Option<MassBreakdownRe
             .and_then(|report| fuselage_finish_row(project, report)),
     );
     empty.extend(sill_longeron_rows(project));
+    empty.extend(super::frame_rings::mass_rows(project));
     let modelled: f64 = empty.iter().map(|r| r.mass_kg).sum();
     let structure_kg = input.empty_mass_kg - modelled;
     // an entered empty CG fixes the CG of the fuselage structure
@@ -1688,12 +1739,10 @@ pub fn validate(project: &Project, errors: &mut Vec<InputError>) {
             );
         }
         if let Some(engine) = &regulation.engine {
-            let ok = breakdown.items.iter().any(|i| {
-                i.name == engine.mass
-                    && i.category == MassCategory::Empty
-                    && (i.attached_to == MassAttachment::Fuselage
-                        || i.attached_to == MassAttachment::Wing && i.mirrored)
-            });
+            let ok = breakdown
+                .items
+                .iter()
+                .any(|i| i.name == engine.mass && can_be_engine(i));
             if !ok {
                 error(
                     "load_cases.regulation.engine.mass",
@@ -1706,6 +1755,14 @@ pub fn validate(project: &Project, errors: &mut Vec<InputError>) {
             }
         }
     }
+}
+
+/// Can the item be the engine of the load generator: one on the fuselage or
+/// one per side on the wing, always there?
+pub(super) fn can_be_engine(item: &MassItem) -> bool {
+    item.category == MassCategory::Empty
+        && (item.attached_to == MassAttachment::Fuselage
+            || item.attached_to == MassAttachment::Wing && item.mirrored)
 }
 
 /// Entered y of an item (position or the y of `position` with `at`).

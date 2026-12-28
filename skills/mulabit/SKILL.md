@@ -12,8 +12,8 @@ description: >-
   edit, convert (.dat <-> JSON) or validate MULABIT card decks (UMR, ALS,
   MLTH, LADA, LAST, PKTL, SCHI, SCHA, STRT, RULA, RUMP ...); or to read and
   compare MULABIT JSON results. Works through the CLI `mulabit` or the MCP
-  server `mulabit-mcp` (tools project_check, project_run, project_set,
-  optimize, modes ...).
+  server `mulabit-mcp` (tools project_new, project_check, project_run, project_set,
+  definitions, optimize, modes ...).
 ---
 
 # MULABIT
@@ -58,13 +58,14 @@ MCP server with the same functions as tools (`docs/MCP.md`):
 ## Commands
 
 ```bash
+$M project new --template legacy|vtail4|varieze --name X --span <m> --mass <kg> new.json   # scaled example
 $M project check p.json                                  # consistency only
 $M project run [--format listing|json] [-o file] [--strict] p.json
 $M project optimize [--apply] [--json] [--list-variables] p.json
 $M project modes [--json] [--count N] [--mass-case A] [--half symmetric|antisymmetric] \
     [--lumped] [--control-surfaces rigid|hinged] [--bdf m.bdf] p.json
 $M project sections [--apply] p.json                     # section values from the contours
-$M project stall p.json                                  # maximum lift and first stall (upper estimate)
+$M project stall p.json                                  # maximum lift and first stall (estimate)
 $M project stability [--mass-case A] p.json              # stability derivatives, drag polar, flight modes (rigid, VC)
 $M project performance [--mass-case A] p.json            # performance: V max, climb, ceiling, range (propeller)
 $M project build p.json --out dir/                       # generated decks, to inspect
@@ -85,8 +86,10 @@ RF < 1 is a result, not a failure: exit 0, so always read the margins.
 With the MCP server use its tools, otherwise the commands above. Tools write
 only with `write: true` (`apply: true` for `optimize`) and keep a `.bak`.
 
-1. **Create**: copy the example closest to the configuration
-   (`reference/project.md`); materials from the library.
+1. **Create**: `project_new` / `project new` scales the closest template to
+   span and take-off mass; for another configuration copy an example
+   (`reference/project.md`). Replace the scaled values (assumptions); the
+   plies are not verified for the new size (step 4); materials from the library.
 2. **Check**: `project_check` / `project check`. Fix every error, read the
    warnings.
 3. **Run**: `project_run` / `project run`. Error count must be 0. With the
@@ -98,6 +101,9 @@ only with `write: true` (`apply: true` for `optimize`) and keep a `.bak`.
    smallest margin over strength and stability with the name of the check,
    damage tolerance separately.
 6. **Vary**: `project_get` / `project_set` (dry run first), compare the runs.
+   Copy, rename or delete a stack, airfoil, material, cross section, profile,
+   mass case, mass item, point or speed with `definitions`:
+   references follow a new name, and `used_by` shows what a change reaches.
 
 Edit the project, never the generated decks.
 

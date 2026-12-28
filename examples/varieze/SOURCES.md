@@ -332,7 +332,7 @@ Wing spar cap 13 carbon UD plies at the root (before 26) and 4 at the tip
 
 An optimizer result on estimated loads and geometry, not a design.
 
-## Tested materials and present lay-ups (2026-12-16)
+## Tested materials and present lay-ups (2026-12-28)
 
 **This section describes the example as it is.** Carbon and honeycomb only
 (decision of the user; mixed glass and carbon faces were not sized): carbon fabric
@@ -354,98 +354,110 @@ against aluminium fittings needs an insulating layer; it is not in the
 masses. Damage tolerance covers the zones marked `pse`: box skins, spar caps,
 main spar webs, fuselage skins and longerons.
 
-Sized by `mulabit project optimize --apply`: feasible, zone mass of the
-whole aircraft (both halves) 28.39 kg with the adhesive, of one half with the fuselage 18.20 kg
-(before with glass fabric and PVC foam: 39.92 and 26.53 kg). Sized again
-(2026-12-19) with the loads of the vortex lattice and the calculated shift of the
-neutral point by the fuselage: 23.95 → 24.13 kg,
-the last run 1027 evaluations; before that 3722 evaluations, 248 s. With the fuselage in the lattice (2026-12-19)
-24.13 → 24.23 kg (1258 evaluations, 122 s). With the check against shear crimping
-(2026-12-20) 24.23 → 24.24 kg (1059 evaluations, 290 s): the spar web of the forward
-wing had RF 0.82 at 80 °C wet, its core became thicker, 2 → 3 mm.
-With section values from RustFoil (2026-12-20) 24.24 → 24.18 kg (1039 evaluations,
-246 s): the canard lifts more, the wing a little less.
-With the mass of the adhesive, fixed plies and the choice between sandwich and
-solid laminate (2026-12-20) 24.18 → 28.09 kg (573 evaluations, 52 s); the same
-lay-ups with adhesive and cores of at least 3 mm weigh 29.38 kg. Rear webs, hinge spars and
-other lightly loaded zones lost their core; the concentrated loads of the hinges
-are not checked there.
-With the critical tail cases of the fuselage (full elevator deflection at VA,
-2026-12-26; before RF 0.89 between the spar frames) 28.10 → 28.39 kg (355
-evaluations, 50 s).
+Sized by `mulabit project optimize --apply` (2026-12-28): zone mass of the whole
+aircraft, both halves and adhesive included, **28.28 kg**; every check holds. The
+faster search of that day (docs/OPTIMIZER.md, "Many steps at a time") started from
+the lay-ups of 2026-12-27 (28.30 kg) and changed only the wing: the main web has one
+fabric ply per side at the root instead of two, the spar cap one UD ply more
+there. A second run changes nothing.
+
+Before the sizing of 2026-12-27 the
+checks of panels, wrinkling, webs and fuselage loads had been corrected before;
+with them the former lay-ups (28.39 kg) had RF 0.48 (rear web of the canard), 0.56
+(its nose skin), 0.80 (cockpit section), 0.92 (wing box skin) and 0.95 (webs of
+the winglets).
+
+What changed on 2026-12-27: rear web of the canard and both webs of the winglets got a 3 mm core
+(released with `optimizer.core_allowed_zones` for that run; the entry is not in the
+file), the solid nose skin of the canard two plies of ±45° fabric in place of one of UD, the wing box skin a
+thicker but lighter core, the cockpit section a ply of UD. The rear web of the wing
+and the forward sill longeron became lighter.
+
+One zone is set by hand: the optimizer had taken a second ply of UD at +45° in the
+nose skin of the canard. Two plies of ±45° fabric are balanced and hold with
+0.08 kg less; the strength RF of the canard rises from 1.254 to 1.681. The runs of
+2026-12-28 keep it.
+
+What holds the zones with a margin well above 1: rear fuselage, forward skin,
+winglets, control surfaces and nose skin of the wing have their fixed plies and the
+smallest core of 3 mm. The spar caps of wing and canard are at the no-growth
+strain (damage tolerance) at the root and at panel buckling outboard. The nose
+skin of the canard would have RF 0.52 with one ply less.
+
 One ply of ±45° fabric covers the UD plies of every spar cap on one side, the
 other is bonded to the shell. Fuselage longerons have fabric above the first
 and below the last UD ply (decision of the user; the fabric plies are fixed).
 The original is a foam-core aircraft with wet glass lay-ups; this structure
 shares only its shape. Many skins are at the minimum lay-up: thinner is not
 allowed, not impossible. The spars stay at their frames
-(`optimizer.move_webs` false).
-The fuselage between the two spar frames (carry-through, x = 2.744 … 3.156 m) is a
-structure range with lay-ups of its own since the last run; before it shared
-the lay-up of the forward fuselage. Zone mass with the split 15.43 → 15.41 kg.
+(`optimizer.move_webs` false). The concentrated loads of the hinges are not checked in
+the webs. The fuselage between the two spar frames (carry-through, x = 2.744 …
+3.156 m) is a structure range with lay-ups of its own.
 
-| Component (wing, canard, winglet: one half) | Zone mass, glass → carbon [kg] | Run time [s] |
-|---|---|---|
-| wing | 9.63 → 6.66 | 18 |
-| horizontal_tail | 1.88 → 1.49 | 24 |
-| vertical_tail | 0.57 → 0.41 | 4 |
-| wing/aileron | 0.60 → 0.66 | 0 |
-| horizontal_tail/elevator | 0.53 → 0.48 | 0 |
-| vertical_tail/rudder | 0.18 → 0.20 | 0 |
-| fuselage/rear | 3.08 → 2.36 | 0 |
-| fuselage/forward | 10.07 → 5.60 | 1 |
-| fuselage/carry_through | (in forward) → 0.64 | 1 |
+| Component | Zone mass of the aircraft, before → now [kg] |
+|---|---|
+| **all, both halves** | **28.30 → 28.28** |
+| wing (both halves) | 12.97 → 12.96 |
+| horizontal_tail (both halves) | 3.22 → 3.22 |
+| vertical_tail (both halves) | 0.85 → 0.85 |
+| wing/aileron (both halves) | 1.32 → 1.32 |
+| horizontal_tail/elevator (both halves) | 0.97 → 0.97 |
+| vertical_tail/rudder (both halves) | 0.39 → 0.39 |
+| fuselage/rear | 2.36 → 2.36 |
+| fuselage/forward | 5.40 → 5.40 |
+| fuselage/carry_through | 0.81 → 0.81 |
 
-Smallest margins of the complete run with these lay-ups (limit loads, factor
-1.5 in the margin; damage tolerance: no-growth strain 3000 µm/m of the carbon
-at limit load, zones marked `pse` only):
+Smallest margins of the complete run with these lay-ups (`mulabit project run`,
+limit loads, factor 1.5 in the margin; the smaller of both environments).
+Damage tolerance is separate: no-growth strain 3000 µm/m of the carbon at limit
+load, zones marked `pse` only.
 
 | Component | Strength RF | Stability RF | Damage tolerance RF |
 |---|---|---|---|
-| wing | **1.689** section strength, 0.00 m, 80 C wet, A Boe VC +15.2 m/s | **1.039** panel buckling, spar cap, 0.80 m, 80 C wet, A Boe VC +15.2 m/s | 1.005 |
-| horizontal_tail | **1.398** ply strength, nose skin, 0.20 m, 80 C wet, 421 VD n+4.4 C vorn | **1.046** panel buckling, spar cap, 1.20 m, 80 C wet, 421 VD n+4.4 C vorn | 1.000 |
-| vertical_tail | **1.761** ply strength, spar cap, 0.30 m, 80 C wet, 441 Rud+Sch VA Gegenfl. + | **1.610** panel buckling, box skin, 0.00 m, 80 C wet, 441 Rud+Sch VA Gegenfl. + | 1.149 |
-| fuselage/rear | **8.711** ply strength, longeron, 3.16 m, 80 C wet, 333/361 n=+4.4 + Motormoment | **3.222** wrinkling, skin, 3.83 m, 80 C wet, 371 Kreisel+ n=+2.5 | 6.345 |
-| fuselage/forward | **3.259** section strength, 2.29 m, 80 C wet, 427 unsymm. 100/66 % | **1.009** panel buckling, longeron, 2.29 m, RT dry, Canard 423a VA tief C vorn | 3.584 |
-| fuselage/carry_through | **1.964** ply strength, skin, 2.74 m, 80 C wet, Canard 423a VA tief C vorn [v] | **1.103** wrinkling, skin, 2.74 m, 80 C wet, Canard 423a VA tief C vorn [v] | 1.638 |
-| wing/aileron | **7.180** ply strength, skin, 1.85 m, 80 C wet, A Rollen VC ab | **4.503** wrinkling, skin, 2.21 m, 80 C wet, A Rollen VC ab | – |
-| horizontal_tail/elevator | **2.750** ply strength, skin, 1.03 m, 80 C wet, 421 VD n+4.4 C vorn | **1.842** wrinkling, skin, 1.03 m, 80 C wet, 421 VD n+4.4 C vorn | – |
-| vertical_tail/rudder | **16.648** ply strength, skin, 0.40 m, 80 C wet, 441 VA Seitenruder voll ab | **7.911** wrinkling, skin, 0.40 m, 80 C wet, 441 VA Seitenruder voll ab | – |
+| wing | **1.779** section strength, 0.00 m, 80 C wet, A Boe VC +15.2 m/s | **1.004** panel buckling, box skin, 0.00 m, 80 C wet, A Boe VC +15.2 m/s | 1.002, spar cap |
+| horizontal_tail | **1.681** section strength, 0.60 m, 80 C wet, 421 VD n+4.4 C vorn | **1.001** panel buckling, spar cap, 1.20 m, 80 C wet, 421 VD n+4.4 C vorn | 1.006, spar cap |
+| vertical_tail | **1.761** ply strength, spar cap, 0.30 m, 80 C wet, 441 Rud+Sch VA Gegenfl. + | **1.628** panel buckling, spar cap, 0.30 m, 80 C wet, 441 Rud+Sch VA Gegenfl. + | 1.149, spar cap |
+| fuselage/rear | **6.508** ply strength, longeron, 3.16 m, 80 C wet, 341 Boe n=+5.83 Massen B | **3.160** dimpling, skin, 3.16 m, 80 C wet, 341 Boe n=+5.83 Massen B | 4.719, longeron |
+| fuselage/forward | **2.591** section strength, 2.29 m, 80 C wet, 427(b) 425 VC +15.2m/s C hinten | **1.044** panel buckling, longeron, 2.29 m, RT dry, Canard 423a VA tief A vorn | 3.430, sill longeron |
+| fuselage/carry_through | **1.168** section strength, 3.16 m, 80 C wet, Hauptfwk C 479 eben L=2/3 [v] | **1.107** panel buckling, skin, 2.74 m, 80 C wet, Hauptfwk C 479 eben L=2/3 [v] | 1.052, skin |
+| wing/aileron | **7.181** ply strength, skin, 1.85 m, 80 C wet, A Rollen VC ab | **3.891** panel buckling, hinge spar, 1.49 m, 80 C wet, A Rollen VC ab | – |
+| horizontal_tail/elevator | **2.750** ply strength, skin, 1.03 m, 80 C wet, 421 VD n+4.4 C vorn | **2.299** crimping, skin, 1.03 m, 80 C wet, 421 VD n+4.4 C vorn | – |
+| vertical_tail/rudder | **16.390** ply strength, skin, 0.40 m, 80 C wet, 441 VA Seitenruder voll ab | **7.796** crimping, skin, 0.40 m, 80 C wet, 441 VA Seitenruder voll ab | – |
 
 Lay-ups (LIVT n = thickness distribution n of the component):
 
-| Zone | Lay-up, outside to inside | Mass, glass → carbon [kg] |
+| Zone | Lay-up, outside to inside | Mass of the aircraft [kg] |
 |---|---|---|
-| wing box skin | carbon_fabric 45°×2 / nomex_hrh10_1_8_3_0 5 mm / carbon_fabric 45°×1 | 3.69 → 2.75 |
-| wing spar cap | carbon_fabric 45°×1 / carbon_ud 0° (LIVT 1) | 1.65 → 1.48 |
-| wing nose skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 3.23 → 1.63 |
-| wing spar web | carbon_fabric 45° (LIVT 2) / nomex_hrh10_1_8_3_0 3 mm / carbon_fabric 45° (LIVT 2) | 0.70 → 0.44 |
-| wing rear web | carbon_fabric 45°×1 / nomex_hrh10_1_8_3_0 3 mm / carbon_fabric 45°×2 | 0.35 → 0.34 |
-| horizontal_tail box skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 0.59 → 0.45 |
-| horizontal_tail spar cap | carbon_fabric 45°×1 / carbon_ud 0° (LIVT 1) | 0.39 → 0.35 |
-| horizontal_tail nose skin | carbon_fabric 0°×1 / carbon_ud 45°×1 / carbon_fabric 45°×1 / carbon_fabric 0°×1 | 0.65 → 0.50 |
-| horizontal_tail spar web | carbon_fabric 45° (LIVT 2) / nomex_hrh10_1_8_3_0 3 mm / carbon_fabric 45° (LIVT 2) | 0.16 → 0.13 |
-| horizontal_tail rear web | carbon_fabric 45°×2 | 0.09 → 0.06 |
-| vertical_tail box skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 0.39 → 0.29 |
-| vertical_tail spar cap | carbon_fabric 45°×1 / carbon_ud 0° (LIVT 1) | 0.02 → 0.03 |
-| vertical_tail nose skin | carbon_fabric 45°×3 | 0.11 → 0.06 |
-| vertical_tail spar web | carbon_fabric 45° (LIVT 2) / carbon_fabric 45° (LIVT 2) | 0.03 → 0.01 |
-| vertical_tail rear web | carbon_fabric 45°×2 | 0.02 → 0.01 |
-| wing/aileron skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 0.54 → 0.63 |
-| wing/aileron hinge spar | carbon_fabric 45°×2 | 0.06 → 0.03 |
-| horizontal_tail/elevator skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 0.49 → 0.46 |
-| horizontal_tail/elevator hinge spar | carbon_fabric 45°×2 | 0.04 → 0.02 |
-| vertical_tail/rudder skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 0.16 → 0.19 |
-| vertical_tail/rudder hinge spar | carbon_fabric 45°×2 | 0.01 → 0.01 |
-| fuselage/rear skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 0°×1 | 2.91 → 2.20 |
-| fuselage/rear longeron | carbon_fabric 45°×1 / carbon_ud 0°×2 / carbon_fabric 45°×1 / carbon_fabric 45°×1 | 0.17 → 0.16 |
-| fuselage/rear sill longeron | carbon_fabric 0°×2 / carbon_fabric 45°×2 / carbon_ud 0°×12 / carbon_fabric 45°×2 / carbon_fabric 0°×2 | 0.00 → 0.00 |
-| fuselage/forward skin | carbon_fabric 0°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 0°×1 | 9.15 → 4.47 |
-| fuselage/forward longeron | carbon_fabric 45°×1 / carbon_ud 0°×2 / carbon_fabric 45°×1 / carbon_fabric 45°×1 | 0.63 → 0.53 |
-| fuselage/forward sill longeron | carbon_fabric 45°×1 / carbon_ud 0°×3 / carbon_fabric 45°×1 | 0.29 → 0.33 |
-| fuselage/carry_through skin | carbon_fabric 0°×1 / carbon_fabric 45°×1 / nomex_hrh10_3_16_2_0 4 mm / carbon_fabric 0°×1 | (in forward) → 0.55 |
-| fuselage/carry_through longeron | carbon_fabric 45°×1 / carbon_ud 0°×2 / carbon_fabric 45°×1 / nomex_hrh10_3_16_2_0 7 mm / carbon_fabric 45°×1 | (in forward) → 0.07 |
-| fuselage/carry_through sill longeron | carbon_fabric 45°×3 | (in forward) → 0.01 |
+| wing box skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 6 mm / carbon_fabric 45°×1 | 5.33 |
+| wing spar cap | carbon_fabric 45°×1 / carbon_ud 0° (LIVT 1) | 2.99 |
+| wing nose skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 3.26 |
+| wing spar web | carbon_fabric 45° (LIVT 2) / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45° (LIVT 2) | 0.85 |
+| wing rear web | carbon_fabric 45°×1 / nomex_hrh10_1_8_3_0 3 mm / carbon_fabric 45°×1 | 0.53 |
+| horizontal_tail box skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 0.89 |
+| horizontal_tail spar cap | carbon_fabric 45°×1 / carbon_ud 0° (LIVT 1) | 0.71 |
+| horizontal_tail nose skin | carbon_fabric 0°×1 / carbon_fabric 45°×3 / carbon_fabric 0°×1 | 1.20 |
+| horizontal_tail spar web | carbon_fabric 45° (LIVT 2) / nomex_hrh10_1_8_3_0 3 mm / carbon_fabric 45° (LIVT 2) | 0.25 |
+| horizontal_tail rear web | carbon_fabric 45°×1 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 0.18 |
+| vertical_tail box skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 0.59 |
+| vertical_tail spar cap | carbon_fabric 45°×1 / carbon_ud 0° (LIVT 1) | 0.05 |
+| vertical_tail nose skin | carbon_fabric 45°×3 | 0.12 |
+| vertical_tail spar web | carbon_fabric 45° (LIVT 2) / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45° (LIVT 2) | 0.05 |
+| vertical_tail rear web | carbon_fabric 45°×1 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 0.04 |
+| wing/aileron skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 1.26 |
+| wing/aileron hinge spar | carbon_fabric 45°×2 | 0.06 |
+| horizontal_tail/elevator skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 0.92 |
+| horizontal_tail/elevator hinge spar | carbon_fabric 45°×2 | 0.04 |
+| vertical_tail/rudder skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 45°×1 | 0.38 |
+| vertical_tail/rudder hinge spar | carbon_fabric 45°×2 | 0.01 |
+| fuselage/rear skin | carbon_fabric 45°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 0°×1 | 2.20 |
+| fuselage/rear longeron | carbon_fabric 45°×1 / carbon_ud 0°×2 / carbon_fabric 45°×2 | 0.16 |
+| fuselage/rear sill longeron | carbon_fabric 0°×2 / carbon_fabric 45°×2 / carbon_ud 0°×12 / carbon_fabric 45°×2 / carbon_fabric 0°×2 | 0.00 |
+| fuselage/forward skin | carbon_fabric 0°×2 / nomex_hrh10_3_16_2_0 3 mm / carbon_fabric 0°×1 | 4.47 |
+| fuselage/forward longeron | carbon_fabric 45°×1 / carbon_ud 0°×2 / carbon_fabric 45°×2 | 0.53 |
+| fuselage/forward sill longeron | carbon_fabric 45°×1 / carbon_ud 0°×4 / carbon_fabric 45°×1 | 0.40 |
+| fuselage/carry_through skin | carbon_fabric 0°×1 / carbon_ud 0°×1 / carbon_fabric 45°×1 / nomex_hrh10_1_8_3_0 4 mm / carbon_fabric 0°×1 | 0.73 |
+| fuselage/carry_through longeron | carbon_fabric 45°×1 / carbon_ud 0°×2 / carbon_fabric 45°×1 / nomex_hrh10_3_16_2_0 6 mm / carbon_fabric 45°×1 | 0.07 |
+| fuselage/carry_through sill longeron | carbon_fabric 45°×4 | 0.01 |
 
 An optimizer result on estimated loads and geometry, not a design. Margins
 close to 1 are what an optimizer aims at; they leave no reserve for the
@@ -478,6 +490,32 @@ assumptions.
 **Unexpected** (to be checked by the program owner): none found that is not
 explained by the canard/pusher configuration above. Silent point: the
 out-of-limit CGs are infos (with a mass breakdown), not warnings.
+
+## Drag (`aerodynamics.drag_measurements`, 2026-12-28)
+
+Full-scale airplane in the NASA Langley 30- by 60-foot tunnel, trimmed at the
+middle centre of gravity, without leading-edge droop, propeller off, inlet
+closed (no cooling air), nose gear off, main gear without fairings, Reynolds
+number 1.6 million, S = 4.98 m²:
+
+* L. P. Yip, NASA TP-2382 (1985), fig. 11 (curve, read to ±0.0005);
+* L. P. Yip, P. F. Coy, ICAS-82-6.8.2 (1982), fig. 14b: measured points with the
+  elevator at 0°, taken to trim with the elevator drag of TP-2382 fig. 16.
+
+They differ by 0.0012 to 0.0021 up to C_L 0.7; entered is the mean at C_L 0.2 to 0.95.
+Main gear after TP-2382 fig. 18: C_D 0.0085 without fairings (0.042 m², taken off),
+0.0042 with fairings (0.021 m², entered in `drag_penalty`).
+
+Cooling air is missing in the tunnel. Level flights in the designer's
+newsletters (Canard Pusher 12, 13 and 22, power in percent, mass and temperature
+not stated) give C_D 0.001 less to 0.005 more than the tunnel, depending on the
+propeller efficiency (0.75 to 0.84). Entered: 0.010 m² (C_D 0.002), **assumption**.
+
+The computed drag of the canard rises too early (its section GU25-5(11)8 loses
+lift at about 6° in the section solver): +7 % at C_L 0.6. Table I of TP-2382 also
+gives chords, dihedral and incidences that differ from the geometry estimated
+here (root chord 1.058 m, tip chord 0.405 m, dihedral −4°, incidence +1.2° to
+−1.8°, canard incidence 0°); the example is not changed yet.
 
 ## Open data questions
 

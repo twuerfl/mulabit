@@ -3,7 +3,9 @@
 //! thickness distributions realized from ply counts at the stations).
 //! docs/OPTIMIZER.md, "Web positions" and "Tapered ply groups".
 
+use super::super::geometry_edit::control_surfaces;
 use super::super::model::*;
+use super::super::owner::{owner_parts, surface_parts};
 use crate::consts::PERCENT_PER_UNIT;
 use crate::input::json::{SpanValue, Step, Web};
 
@@ -34,71 +36,12 @@ const POSITION_DECIMALS: i32 = 6;
 /// The structure steps of an owner key ("wing", "horizontal_tail",
 /// "vertical_tail", "wing/aileron", "fuselage/rear", ...).
 pub fn owner_structure_mut<'a>(project: &'a mut Project, key: &str) -> Option<&'a mut Vec<Step>> {
-    let c = &mut project.components;
-    match key {
-        "wing" => Some(&mut c.wing.structure),
-        "horizontal_tail" => c.horizontal_tail.as_mut().map(|t| &mut t.structure),
-        "vertical_tail" => c.vertical_tail.as_mut().map(|t| &mut t.structure),
-        _ => {
-            if let Some(segment) = key.strip_prefix("fuselage/") {
-                let fuselage = c.fuselage.as_mut()?;
-                // a derived segment: its structure lives in the structure range
-                let range = fuselage
-                    .segments
-                    .iter()
-                    .find(|s| s.name == segment)?
-                    .derived
-                    .as_ref()
-                    .map(|d| d.range);
-                if let (Some(range), Some(structure)) = (range, fuselage.structure.as_mut()) {
-                    return structure.ranges.get_mut(range).map(|r| &mut r.structure);
-                }
-                return fuselage
-                    .segments
-                    .iter_mut()
-                    .find(|s| s.name == segment)
-                    .map(|s| &mut s.structure);
-            }
-            let (parent_key, name) = key.split_once('/')?;
-            let list = match parent_key {
-                "wing" => &mut c.wing.control_surfaces,
-                "horizontal_tail" => &mut c.horizontal_tail.as_mut()?.control_surfaces,
-                "vertical_tail" => &mut c.vertical_tail.as_mut()?.control_surfaces,
-                _ => return None,
-            };
-            list.iter_mut()
-                .find(|s| s.name == name)
-                .map(|s| &mut s.structure)
-        }
-    }
+    owner_parts(project, key).map(|p| p.structure)
 }
 
 /// The spar lines of an owner key.
 pub fn owner_layout_mut<'a>(project: &'a mut Project, key: &str) -> Option<&'a mut BoxLayout> {
-    let c = &mut project.components;
-    match key {
-        "wing" => c.wing.box_layout.as_mut(),
-        "horizontal_tail" => c.horizontal_tail.as_mut()?.box_layout.as_mut(),
-        "vertical_tail" => c.vertical_tail.as_mut()?.box_layout.as_mut(),
-        _ => None,
-    }
-}
-
-/// Control surfaces of a lifting-surface owner key.
-fn control_surfaces<'a>(project: &'a Project, key: &str) -> &'a [ControlSurface] {
-    let c = &project.components;
-    match key {
-        "wing" => &c.wing.control_surfaces,
-        "horizontal_tail" => c
-            .horizontal_tail
-            .as_ref()
-            .map_or(&[][..], |t| &t.control_surfaces),
-        "vertical_tail" => c
-            .vertical_tail
-            .as_ref()
-            .map_or(&[][..], |t| &t.control_surfaces),
-        _ => &[],
-    }
+    surface_parts(project, key)?.layout
 }
 
 /// Where the position of a web is entered.
@@ -151,13 +94,8 @@ pub fn plan_webs(
     fixed_shells: &[i64],
     zoned_shells: &[i64],
 ) -> Vec<WebPlan> {
-    if !settings.move_webs || !matches!(key, "wing" | "horizontal_tail" | "vertical_tail") {
+    let Some(parent) = ParentComponent::from_key(key).filter(|_| settings.move_webs) else {
         return Vec::new();
-    }
-    let parent = match key {
-        "wing" => ParentComponent::Wing,
-        "horizontal_tail" => ParentComponent::HorizontalTail,
-        _ => ParentComponent::VerticalTail,
     };
     let parent_chord = |y: f64| project.components.parent_chord_at(parent, y);
     let hinge_pct = control_surfaces(project, key)

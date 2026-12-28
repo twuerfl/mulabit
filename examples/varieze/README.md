@@ -23,6 +23,22 @@ factor 1.5 in the evaluation, smallest value of strength and stability.
 | `SOURCES.md` | data with sources, assumptions with justification, results |
 | `gui_project.png` | the picture above |
 
+## Structure of the project
+
+Zone mass of the whole aircraft, both halves and adhesive included: **28.28 kg**
+(lay-ups of `VARIEZE_PROJECT.json`, sized by `mulabit project optimize`, nose skin of
+the canard improved by hand, 2026-12-28). All checks hold. Smallest margins (RF at limit loads with the factor
+1.5, smaller of room temperature dry and 80 °C wet):
+
+| | RF | Check |
+|---|---|---|
+| strength | 1.168 | section strength, carry-through at the rear spar frame, landing 23.479 |
+| stability | 1.001 | panel buckling, spar cap of the canard at 1.20 m, manoeuvre 23.421 at VD |
+| damage tolerance | 1.002 | spar cap of the wing at 0.20 m, gust at VC |
+
+Margins and lay-ups per component: `SOURCES.md`, section "Tested materials and
+present lay-ups".
+
 ## Run
 
     cargo run --release -p mulabit-cli -- project run examples/varieze/VARIEZE_PROJECT.json

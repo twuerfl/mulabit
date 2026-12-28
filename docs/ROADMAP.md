@@ -536,8 +536,8 @@ box spars, plywood D-noses, stringers, ribs and fabric covering.
       (`project.rs`, wood, layup, library, optimizer, control surfaces,
       `#[cfg(test)]` modules of core and GUI).
 - [x] The same in `tests/masses.rs`, `tests/modes.rs`, `modal/*`
-      (`project/masses.rs`, `project/modes.rs` have no test literals).
-- [ ] Open: the same in `regulation_loads.rs`, `vertical_tail.rs`,
+      (`project/masses.rs`, `project/modes/` have no test literals).
+- [x] The same in `regulation_loads.rs`, `vertical_tail.rs`,
       `regulation/*` (left out while those files were being changed in
       parallel).
 - [x] DN/DSS for E = 0 or density 0: SCHALE DN, DSS, EYB, EXB, EBEUL
@@ -574,9 +574,10 @@ box spars, plywood D-noses, stringers, ribs and fabric covering.
       crimping know one; input error).
 - [ ] Core compression / indentation at the same points against
       `compressive_strength_mpa`.
-- [ ] Wrinkling coefficient (today 0.5, Hoff & Mautner) as a library
-      input; antisymmetric wrinkling and flatwise tension (debonding)
-      noted as further options.
+- [x] Second wrinkling form for honeycombs with the coefficient as input
+      (`buckling.honeycomb_wrinkling_coefficient`, 0.60, 2026-12-27);
+      antisymmetric wrinkling needs no check on honeycombs (docs/BUCKLING.md).
+- [ ] Flatwise tension (debonding) as a further option.
 
 ## Faster test suite (done 2026-12-15)
 
@@ -844,6 +845,25 @@ span of 326 in).
       (2026-12-22). Open: the coupled solution of RustFoil is sensitive to
       small contour changes; 10° and 30° deflection fail at most angles,
       real (recessed) coves at all
+- [x] RustFoil 057aff5 (2026-12-27): turbulent closure aligned to measured lift
+      through the stall; computed maximum lift 10 to 15 % lower than before
+- [ ] RustFoil: GU25-5(11)8 loses its lift at about 6° with the aligned closure
+      (Re 0.8 million); find the cause
+- [x] (2026-12-27) Drag of the Legacy fitted to the measured cruise points of its
+      handbook, second penalty on the induced drag
+- [ ] Climb of the Legacy 13.6 m/s against 10 to 11 m/s published: losses of
+      propeller and cooling at low speed
+- [x] (2026-12-28) Drag penalty from measured points as a function of the program
+      (`project drag-fit`, page "Flugleistungen"), all examples fitted;
+      flat-rated engines (`power_lapse.flat_rated`)
+- [ ] Nacelles in the computed drag (Starship: penalty 142 % contains them)
+- [ ] VariEze geometry after NASA TP-2382 table I: root chord 1.058 m (entered
+      0.981), tip 0.405 m (0.490), anhedral 4°, incidence +1.2 to −1.8°; changes
+      loads and sizing
+- [x] RustFoil c0f24b6 (2026-12-27): it names the method behind every point,
+      so the second solution to recognise its simpler coupling is gone. Section
+      values and maximum lift of the examples as before. Corrected on the way:
+      the search for the first stall took a failed iteration for the stall
 - [x] Fowler travel: the flap load of the extended cases goes to the wing
   at the flap leading edge in the extended position (lip − overlap of the
   split airfoil), the larger chord through the values of the split polar;
@@ -928,6 +948,18 @@ temperature of normal structure 75 to 80 °C, hot zones have their own set.
 - [x] Optimizer: a carry-through floor named in the input follows its wing
       zone, and its strength is a constraint of the wing again when the
       carry-through has zones of its own (defects found with the Starship).
+- [ ] Old DAT card format only as an import (user, 2026-12-27), after the
+      definitions rounds and before the stringer package:
+  - [ ] 1. GUI, CLI and MCP: import of an old deck, saving only as JSON; the
+        raw text, the card list and the writing of decks go, the old input
+        pages only display. A deck is one component, not an aircraft: the
+        import gives a component document, no project
+  - [ ] 2. Core: the project hands its data to the computation directly
+        instead of writing and reading card text; the limits of the cards go
+        (21 materials, blocks of 14 tail cases, field widths). Small rounding
+        differences are accepted by the user; every larger one is explained
+  - [ ] 3. The DAT writer goes. The reader stays: for the import and for the
+        comparison of the computation with the old decks
 - [ ] Idea (user, 2026-12-16): skin with stringers instead of a sandwich.
       Present: buckling of the skin bays, column buckling and crippling of a
       profile, smearing of a profile into a shell. Missing: stringer profile
@@ -942,8 +974,45 @@ temperature of normal structure 75 to 80 °C, hot zones have their own set.
       behind ST-SIZE/HyperSizer); Jaunky, Knight, Ambur, NASA TM-110162
       (plain smearing can overestimate the buckling load, correction for the
       skin-stiffener interaction).
-- [ ] Starship wing in the optimizer: 511 and 965 s, stopped at the
-      evaluation limit, above the 5 min per component
+- [ ] Beaded webs (user, 2026-12-26), part of the stringer package above. NOT
+      started; the package waits for the user's word. Vertical beads divide a
+      solid web into narrow bays instead of a core. Own construction of a web
+      with pitch, depth and width of the bead as input. Checks: buckling
+      between the beads, buckling of the whole web across the beads (smeared
+      stiffness, same method as the stringers), strength. Limits to name: run-out
+      before the caps, flat places for fittings and hinges, hardly any axial
+      stiffness along the spar. Then the optimizer chooses per web between
+      solid, core and beads.
+- [x] Optimizer: a core may also be ADDED to a solid zone, only as an option
+      per zone (`optimizer.core_allowed_zones`, `--allow-core`, tick in the
+      GUI), OFF by default (user, 2026-12-26): a solid zone is often solid on
+      purpose. The report names every zone that got a core.
+- [x] Checks corrected and the examples sized again (2026-12-27): web buckling
+      as flat plates, loads between the contour ends, panels whose series does
+      not converge count with a value from below, wrinkling by direction. Mass
+      of both halves: Legacy 51.16 kg, VariEze 28.30 kg, VTAIL4 95.66 kg,
+      Starship optimized 489.2 kg (508.5 kg with the pressure bulkheads), every
+      RF at least 1. Solid webs that buckled got a core.
+- [ ] Optimizer reports "converged" although trades over several plies still
+      save mass (found by hand: Legacy 0.4 kg, VariEze 0.08 kg); a wing box
+      skin that is also the floor of the carry-through is sized with the
+      carry-through as entered (cost 1.7 kg in the Legacy)
+- [ ] Optimizer: a component whose plies are all fixed is not optimized, also
+      not from the generic start; `--apply` for one component is refused while
+      another one is insufficient
+- [x] (2026-12-28) Fast search as default: a model proposes many steps at a time,
+      pairs clearly outside the constraints are not evaluated
+      (`optimizer.confirm_all_neighbours` evaluates them all); 1.2 to 3.6 times
+      less CPU, never heavier
+- [x] (2026-12-28) Whole Starship wing (110 variables): 302 s for the whole
+      command on a free machine with 8 threads (before 1547 s, loaded machine),
+      2569 evaluations
+- [x] (2026-12-28) Examples sized again with it, both halves: Legacy 51.0 kg,
+      VariEze 28.3 kg, VTAIL4 94.2 kg, Starship optimized 476.2 kg (495.5 kg with
+      the pressure bulkheads), every RF at least 1
+- [ ] VTAIL4: the window post at x = 3.06 m (5 kN) is in no reserve factor
+- [ ] Elastic modes quoted in the SOURCES of VTAIL4 and VariEze are of earlier
+      lay-ups (first wing bending of VTAIL4 now 7.2 Hz)
 - [x] Optimizer: from an infeasible start the continuous stage could end
       after one iteration and leave a heavy design; it starts again from the
       first feasible design by itself (2026-12-17; helps little)
@@ -1021,7 +1090,7 @@ temperature of normal structure 75 to 80 °C, hot zones have their own set.
           curves it changes nothing, so the load cases keep the linear lattice
     - [x] 2. maximum lift and the place of the first stall, beside the entered
           `cl_max_clean` and `cl_min`: `mulabit project stall` (2026-12-20)
-      - [ ] show it in the GUI (lift coefficient along the span)
+      - [x] show it in the GUI (lift coefficient along the span)
       - [ ] with flaps (`cl_max_flaps`): needs the coupled multi-element
             solution of RustFoil for slotted flaps
       - [ ] lift of inverted NLF(1)-0215F ends at c_l 0.26 to 0.46 in
@@ -1082,8 +1151,9 @@ temperature of normal structure 75 to 80 °C, hot zones have their own set.
         on the wing, up to 75 % less on aft tails, at 0.36 of the chord.
   - [ ] load of the camber on the surface at zero lift: not contained today,
         counts for sections loaded aft; with the section solver
-- [ ] Split large files when they are changed anyway (`project/model.rs`,
-      `modes.rs`, `buckling.rs`)
+- [x] Large files split by subject (2026-12-26): `project/model/`,
+      `project/modes/`, `project/buckling/`, `project/regulation/`;
+      `modes/stick.rs` and `buckling/mod.rs` still have over 2000 lines
 - [x] Optimizer: for the Legacy wing with the flap turned up it thickened the
       nose skin (+3.2 kg per half) and left the UD of the cap alone. Causes:
       steps cut down to nothing, added plies that fail at once, gradients
@@ -1118,9 +1188,6 @@ temperature of normal structure 75 to 80 °C, hot zones have their own set.
       once at the end, 8 designs in parallel. Starship 2150 → 645 s, wing
       640 → 327 s, canard 409 → 152 s, feasible (2026-12-23,
       docs/OPTIMIZER.md)
-- [ ] Optimizer: the Starship wing (327 s) is still a little above 300 s and
-      ends at the evaluation limit; the continuous stage rejects every second
-      step there
 - [x] Shear-centre line: knots from the geometry (planform, spar lines), not
       from the computed sections, so a ply in the lay-up does not move them;
       warning where the shear centre steps by more than 5 % of the chord
@@ -1139,8 +1206,8 @@ temperature of normal structure 75 to 80 °C, hot zones have their own set.
         section with the wrong sign, the radius of the cabin was too small
         between two contour points, faces of different stiffness were mixed in
         the wrinkling and dimpling checks
-  - [ ] tests: sill longerons with a profile, tip deflection
-  - [ ] refactoring without a change of results: one lookup of the parts of a
+  - [x] tests: sill longerons with a profile, tip deflection
+  - [x] refactoring without a change of results: one lookup of the parts of a
         component instead of eleven, the fuselage part of `generate_cs23`,
         files above 3000 lines, four unused public items
 - [x] Wet zones: a compartment between two lines is declared a tank; volume,
@@ -1201,3 +1268,42 @@ accessible, evaluated dimensions and lay-ups may be published.
       (force along the track, surface turned out of the chord plane)
 - [x] List of tanks with walls and capacity (2026-12-20)
 - [ ] Enter the CG limits over the mass
+
+## Definitions once, assigned by drop-down (decided 2026-12-26)
+
+Order as agreed; existing projects keep running unchanged.
+
+- [x] 1. (2026-12-27) One manager for named definitions, first stacks and airfoils: new,
+      copy, rename (references follow), delete (only if unused), "used by".
+      Includes: airfoil deletion must see control-surface sections and Fowler
+      flaps; the shared-stack warning must see pressure bulkheads, window
+      posts and cap flanges; library import while an optimizer result is open.
+- [x] 2. (2026-12-27) Named fuselage cross sections, assigned to stations by drop-down and
+      scaled there; own numbers per station stay possible.
+      DECIDED by the user (2026-12-26): a change (dragging or typing a
+      dimension) at a station whose section is used elsewhere too opens a
+      dialog: "for all n stations" (edits the shared section), "only here"
+      (clones the section, assigns the clone to this station, applies the
+      change there; one undo step) or cancel. The dialog comes when the
+      mouse is released, not during dragging; no dialog if only this station
+      uses the section. The answer holds while the same station stays
+      selected. The scale of a station is changed only in its own field. The
+      same rule holds for the other named definitions (stacks, profiles).
+- [x] 3. (2026-12-28, caps and frames; no ribs until there is a rib check)
+      Named profiles for frames, ribs and caps (section and lay-up).
+      DECIDED (2026-12-26): caps of the sill longerons first (already
+      computed with); frame profiles only together with ring mass and a
+      simple stiffness check (is the frame stiff enough to support the skin
+      against buckling; constant to be checked at the source first); no rib
+      profiles until there is a rib check.
+- [x] 4. (2026-12-27) Drop-downs for existing references: control-surface airfoil, pressure
+      bulkhead, window posts, purpose of a frame.
+- [x] 4a. (2026-12-27) The limits of the structure ranges follow a spar attachment that is
+      moved to another frame; before, the project stayed invalid until they were
+      changed in the file
+- [x] 5. (2026-12-28) Input of masses, mass cases, speeds and load cases in the GUI; new
+      project, "save as".
+- [ ] Small things from the reviews: diagnostics button covers the unit switch at
+      1100 px; no hint before VC or VF is deleted when performance or section
+      values read them; core messages German in the English GUI; the cg of a new
+      project can leave its limits (reported as info only)

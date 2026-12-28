@@ -1,5 +1,57 @@
 {
   "$defs": {
+    "CapProfile": {
+      "additionalProperties": false,
+      "description": "Cross-section of a cap (a sill longeron; the same description serves spar caps later). The element in the wall (or skin) is the run of the cap's lay-up zone in the section analysis; the other elements carry the strain of that run: in the section their axial stiffness and mass are smeared into the cap's shell (docs/PROJECT.md \"Sill longerons\"), in column buckling and crippling they are elements of their own.",
+      "properties": {
+        "crippling_curve": {
+          "description": "Name of the crippling curve (`laminates.crippling_curves`) of the profile's plate elements; absent: crippling not evaluated.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "crown_width_m": {
+          "description": "`hat`: width of the crown parallel to the wall [m]; absent: the cap width.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "effective_wall_height_m": {
+          "description": "Height of the side wall next to the cap acting with it in column buckling [m] (its bending and axial stiffness join the profile's); absent: [`DEFAULT_EFFECTIVE_WALL_HEIGHT_M`].",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "flange_stack": {
+          "description": "Stack of the flange, legs and crown; absent: the stack of the cap's zone.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "flange_width_m": {
+          "description": "`angle`: width of the return flange at the free edge, perpendicular to the wall [m]; `hat`: depth of the two legs perpendicular to the wall [m]. Not used for `rectangle`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shape": {
+          "$ref": "#/$defs/ProfileShape",
+          "description": "Shape of the cross-section."
+        }
+      },
+      "required": [
+        "shape"
+      ],
+      "type": "object"
+    },
     "CoreCondition": {
       "additionalProperties": false,
       "description": "The values of a core material in one condition (complete set: the optional values must be given exactly where the material gives them; density and cell size are those of the material).",
@@ -365,6 +417,13 @@
           },
           "type": "array"
         },
+        "profiles": {
+          "description": "Named cross-sections of caps and frames, each used by any number of sill longerons (`cutouts[].sill_longeron.profile_name`) and fuselage frames (`frames[].profile_name`).",
+          "items": {
+            "$ref": "#/$defs/SectionProfile"
+          },
+          "type": "array"
+        },
         "stacks": {
           "default": [],
           "description": "Named stacks, reusable by several zones.",
@@ -624,6 +683,74 @@
         "tension_2_mpa",
         "compression_2_mpa",
         "shear_12_mpa"
+      ],
+      "type": "object"
+    },
+    "ProfileShape": {
+      "description": "Shape of a cap cross-section.",
+      "oneOf": [
+        {
+          "const": "rectangle",
+          "description": "The flat cap in the wall alone.",
+          "type": "string"
+        },
+        {
+          "const": "angle",
+          "description": "The cap in the wall plus a return flange at its free edge, perpendicular to the wall (an L).",
+          "type": "string"
+        },
+        {
+          "const": "hat",
+          "description": "The cap in the wall as the base, two legs perpendicular to the wall at its edges and a crown parallel to it (a closed hat).",
+          "type": "string"
+        }
+      ]
+    },
+    "SectionProfile": {
+      "additionalProperties": false,
+      "description": "A cross-section, defined once and assigned to sill longerons and fuselage frames. At a sill longeron the width on the wall and the lay-up of the wall element belong to the longeron (`width_m`, `zone`); a frame takes both from here.",
+      "properties": {
+        "label": {
+          "description": "Display name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Name (unique; referenced by `profile_name` of a sill longeron or a frame).",
+          "type": "string"
+        },
+        "note": {
+          "description": "Source or reasoning.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "profile": {
+          "$ref": "#/$defs/CapProfile",
+          "description": "The cross-section."
+        },
+        "stack": {
+          "description": "Frames only: stack of the element on the skin, direction 1 around the fuselage; without `flange_stack` also of the other elements. Required once a frame uses the profile.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "width_m": {
+          "description": "Frames only: width of the element on the skin, along the fuselage [m]. Required once a frame uses the profile.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "profile"
       ],
       "type": "object"
     },

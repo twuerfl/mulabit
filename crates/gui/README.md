@@ -4,8 +4,8 @@ egui/eframe GUI for the Rust port (crate `mulabit-core`, public API only).
 Concept: `../../docs/GUI_CONCEPT.md`; wishes for the core API:
 `../../docs/API_WISHLIST.md`.
 
-The GUI labels are currently German; below they are quoted as they appear,
-with an English gloss.
+The GUI is German or English (switch in the status bar); below the German labels
+are quoted, with an English gloss.
 
 ## Build & run (Linux / WSL2)
 
@@ -39,7 +39,8 @@ click on an empty area = reset) + a small table beside it. **Click** in the draw
 selects and scrolls the table row into view, a click in the table highlights the
 element in the drawing; **hover** shows values with units; **double click**
 jumps into the raw text (side panel „Rohtext daneben“ (raw text alongside); changes
-→ recomputed and redrawn after 0.3 s). For now, editing is done in the text only.
+→ recomputed and redrawn after 0.3 s). A card deck is edited in the text only, an
+aircraft project on its pages (below).
 
 | Page | shows | data |
 |---|---|---|
@@ -55,6 +56,8 @@ Strength: all loads (LAST, LFS/LAKO, Q/MB/MD, section loads) are **limit loads**
 the SCHI values are design allowables without factor of safety. The factor of
 safety j and the display setting (`[strength] j = 1.5`, `margin = "rf" | "mos"`,
 parameter file) decide whether **RF** or **MoS = RF − 1** is shown – never both.
+Decks generated from a project, and all project pages, follow `strength` of the
+project file instead.
 Per failure mode RF_σ = σ_zul/(j·σ) and RF_τ = τ_zul/(j·τ); the combined value uses
 the quadratic interaction RF = 1/√(RF_σ⁻² + RF_τ⁻²)
 (MoS_σ, MoS_τ, MoS likewise). Station values are taken at the point and load case
@@ -90,7 +93,8 @@ lighter fill, the number is always in the tooltip/table.
 On the page „Lagenaufbau“ (button „Bearbeiten“) or beside the cross-section
 (click a wall): material, angle, ply count and core thickness of every layer;
 order, duplicate, remove, add a core; thickness of a spar cap over the span;
-another stack or a stack of its own when several zones share one. Undo/redo.
+another stack. If other places use the stack too, a dialog asks: for all places,
+only here (the zone gets a copy) or cancel. Undo/redo.
 
 The changes go into the opened project, not into the file. The results stay
 those of the last computation, marked as outdated, until „Neu rechnen“ computes
@@ -100,6 +104,18 @@ speichern“ writes the file (previous version as `.bak`). While the optimizer
 runs or its result is waiting, the lay-up is locked. Code:
 `src/views/layup_editor.rs`, core `project::layup_edit`; undo, computing and
 saving are shared with the geometry editor (`src/views/project_editor.rs`).
+
+### Definitions, input tables and new project
+
+Described in `../../docs/PROJECT.md` ("Named definitions", "Input tables", "New
+project"); the code:
+
+| Input | GUI | core |
+|---|---|---|
+| page „Definitionen“, drop-downs at the element | `src/views/definitions.rs`, `cross_sections.rs`, `cap_profiles.rs` | `project::definition_edit`, `cross_section_edit`, `profile_edit` |
+| question for all places or only here | `src/views/edit_scope.rs` | the same |
+| tables of the mass and V-n page | `src/views/record_table.rs` | `project::table_edit` |
+| start form „Neues Projekt…“ | `src/views/new_project.rs` | `project::new_project` |
 
 ### Editing the geometry of a project
 
@@ -210,9 +226,10 @@ preview at y = 2 m, planform with the first STRT station selected).
 
 ## What else works (stage 1)
 
-- **Datei** (file): new, open (Ctrl+O), open path, recently opened, save
-  (Ctrl+S, in the file's encoding, default CP850), save as (CP850),
-  save as UTF-8; always CRLF. Characters that cannot be represented → message with
+- **Datei** (file): new project, open (Ctrl+O), open path, recently opened, save
+  (Ctrl+S, a deck in the file's encoding, default CP850; without a changed deck the
+  project), save as (CP850), save as UTF-8, save project, save project as; decks
+  always with CRLF. Characters that cannot be represented → message with
   the line, nothing is written. Modified marker, confirmation before discarding/quitting.
 - **Rohtext** (raw text): editor with line numbers; card names (columns 1-4) coloured,
   unknown cards orange, comments green, `C` lines after an `F` continuation
@@ -252,7 +269,7 @@ Lightweight, without dependencies (`src/i18n/`):
 - `Lang` (`De` default, `En`), process-wide (`i18n::set_lang`), stored in the
   persisted state (`lang`); switching regenerates the GUI's own diagnostics.
 - `tr("Grundriss")` → „Planform“: the key is the German text itself, the English
-  texts are in static tables `src/i18n/{common,input_views,output_views,section,aircraft}.rs`;
+  texts are in static tables `src/i18n/*.rs`;
   a missing entry falls back to German.
 - `trf!("Fläche {a:.3} m²", "Area {a:.3} m²")` for formatted texts: both format
   strings at the call site, checked by the compiler against the arguments.
@@ -276,5 +293,5 @@ the persisted/serde names stay original; the screenshot file names stay German
   height of the centroid.
 - The flap chord is only known via a LIVT shell trailing edge (comment
   convention); otherwise the band is schematic.
-- Forms; CSV/PNG export from the GUI; TOML/JSON.
+- CSV/PNG export from the GUI.
 - Format 2 of the PROF card (the preview reads only format 3).

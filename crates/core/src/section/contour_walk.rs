@@ -129,6 +129,9 @@ pub struct WalkResult {
     /// Segment stream (see the module doc); word 1 of the original =
     /// `segment_stream[0]`
     pub segment_stream: Vec<f64>,
+    /// The contour of every segment record of the stream (openings and
+    /// connectors included). Not in the original program.
+    pub segment_paths: Vec<SegmentPath>,
     /// Integrator calls in order
     pub pieces: Vec<ContourPiece>,
     /// Accumulators at the end of the walk
@@ -247,8 +250,35 @@ impl StreamRecord {
     }
 }
 
+/// A contour point between the ends of a segment, with the same running
+/// values as a [`StreamRecord`] has at the segment end.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PathPoint {
+    /// Point of the outer contour [cm].
+    pub x_cm: f64,
+    pub y_cm: f64,
+    /// Arc length from the segment start on the reference line [cm].
+    pub arc_length_cm: f64,
+    /// Running static moments ([`FlowIntegrals::ea_y`]).
+    pub ea_y: f64,
+    pub ea_x: f64,
+    pub ea: f64,
+}
+
+/// The contour between the ends of a segment. Webs and connectors do not lie
+/// on the contour: no points, arc length 0.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SegmentPath {
+    /// Contour points between the ends, in contour order.
+    pub points: Vec<PathPoint>,
+    /// Arc length on the outer contour [cm]. That of the segment record is
+    /// measured on the reference line inside the wall, while its end points
+    /// lie on the contour: only this one belongs to their chord.
+    pub contour_arc_cm: f64,
+}
+
 /// An entry of the work list: one finished contour section.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct WorkEntry {
     /// Arc length [cm], negative = last section of a cell group
     signed_arc_cm: f64,
@@ -260,6 +290,7 @@ struct WorkEntry {
     /// Start and end point [cm]
     start: (f64, f64),
     end: (f64, f64),
+    path: SegmentPath,
 }
 
 /// Work list and segment stream.
@@ -273,6 +304,9 @@ struct Work {
     /// Stream words 1..=len (index 0 placeholder)
     stream: Vec<f64>,
     len: usize,
+    /// The contour since `start`, and that of every stream record
+    path: SegmentPath,
+    paths: Vec<SegmentPath>,
 }
 
 impl Work {
@@ -284,6 +318,8 @@ impl Work {
             count: 0,
             stream: vec![0.0; MAX_STREAM_WORDS + 2],
             len: 0,
+            path: SegmentPath::default(),
+            paths: Vec::new(),
         }
     }
 
@@ -313,7 +349,8 @@ impl Work {
             }
         }
         for i in self.count + 1..=last_entry {
-            let entry = self.entries[i];
+            let path = std::mem::take(&mut self.entries[i].path);
+            let entry = self.entries[i].clone();
             self.len += 5;
             if self.len > MAX_STREAM_WORDS {
                 return Err(WalkError::StreamOverflow);
@@ -330,6 +367,7 @@ impl Work {
             self.put(last_word - 2, entry.start.1)?;
             self.put(last_word - 1, entry.end.0)?;
             self.put(last_word, entry.end.1)?;
+            self.paths.push(path);
         }
         if self.len >= 4 {
             self.toggle_last_group_end();
@@ -467,6 +505,15 @@ fn walk_inner(
             };
             pieces.push(piece);
             integrate_piece(&mut acc, &piece, &tab.laminates, straight, eps);
+            if !piece.on_reference_line {
+                let turn = if straight {
+                    0.0
+                } else {
+                    piece.angle2 - piece.angle1
+                };
+                let chord = (piece.x2_cm - piece.x1_cm).hypot(piece.y2_cm - piece.y1_cm);
+                work.path.contour_arc_cm += chord * (1.0 + turn * turn / 24.0);
+            }
         }};
     }
     // End a contour section: push it to the work list. sign < 0 also ends
@@ -488,6 +535,7 @@ fn walk_inner(
                 ea: acc.flow.ea,
                 start: work.start,
                 end: work.current,
+                path: std::mem::take(&mut work.path),
             };
             work.start = work.current;
             acc.arc_length_cm = 0.0;
@@ -826,6 +874,14 @@ fn walk_inner(
                     split_final = boundary_status == 0.0
                         && (pt_x - end_x).hypot(pt_y - end_y) > FINAL_BOUNDARY_TOLERANCE_CM;
                 } else if boundary_status != 0.0 {
+                    work.path.points.push(PathPoint {
+                        x_cm: pt_x,
+                        y_cm: pt_y,
+                        arc_length_cm: acc.arc_length_cm,
+                        ea_y: acc.flow.ea_y,
+                        ea_x: acc.flow.ea_x,
+                        ea: acc.flow.ea,
+                    });
                     step = Step::AdvanceStart;
                     continue;
                 }
@@ -963,6 +1019,11 @@ fn walk_inner(
             entry.ea_y += acc.flow.ea_y;
             entry.ea_x += acc.flow.ea_x;
             entry.ea += acc.flow.ea;
+            for point in &mut entry.path.points {
+                point.ea_y += acc.flow.ea_y;
+                point.ea_x += acc.flow.ea_x;
+                point.ea += acc.flow.ea;
+            }
             if entry.signed_arc_cm < 0.0 {
                 break;
             }
@@ -1007,6 +1068,7 @@ fn walk_inner(
     let segment_stream = work.stream[1..=work.len].to_vec();
     Ok(WalkResult {
         segment_stream,
+        segment_paths: work.paths,
         pieces,
         totals: acc,
         flow_snapshots: snapshots,

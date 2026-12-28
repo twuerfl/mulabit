@@ -339,7 +339,13 @@ fn mass_properties_of_the_aircraft() {
 
 #[test]
 fn half_models_and_names() {
-    let (built, runs) = run(&v_tail_json(DIHEDRAL_DEG));
+    // a control circuit of twice the stiffness: with 1000 N m/rad the panel
+    // bending (36 Hz) shares its energy evenly with the ruddervator rotation
+    // and its name depends on the lay-up of the skins
+    let mut value = v_tail_json(DIHEDRAL_DEG);
+    value["components"]["horizontal_tail"]["control_surfaces"][0]
+        ["actuator_stiffness_n_m_per_rad"] = json!(2000.0);
+    let (built, runs) = run(&value);
     let count = 30;
     let evaluate = |half| -> ModesReport {
         modes::evaluate(

@@ -149,7 +149,9 @@ of the SCHI cards (SIGMA, TAU) are **design allowables without a hidden
 factor of safety** (ultimate strength with knock-downs for scatter and
 environment). The cross-section part yields per station the
 **utilization J** = sqrt(JN^2 + JT^2), JN = sigma/sigma_allow,
-JT = tau/tau_allow under limit load; the listing prints it as
+JT = tau/tau_allow under limit load, at the segment ends and at the contour
+points between them (formerly the ends only; the segment table of the
+listing keeps the values of the ends); the listing prints it as
 `MAXIMUM SAFETY FACTOR` (it is actually a
 utilization: J > 1 = allowable stress exceeded). The factor of safety j
 only enters the evaluation:

@@ -10,6 +10,7 @@ use mulabit_core::project::build::{ComponentKind, FIN_UNIT_LOAD_N, TAIL_UNIT_LOA
 use mulabit_core::project::modes::{self, ModesOptions, StickComponent};
 use mulabit_core::project::regulation::cs23_controls::flap_effectiveness;
 use mulabit_core::project::{self, summary, Built, Project};
+use mulabit_core::tolerance::{FLOAT_EXACT, ROUNDING_NOISE};
 use std::path::PathBuf;
 
 /// Root shear of the fin deck against the fin load [-]: the deck
@@ -27,6 +28,19 @@ const CARD_ROUNDING_N: f64 = 0.1;
 const EQUILIBRIUM_TOLERANCE_N: f64 = 1e-6;
 /// Mass of the stick model against the mass case [kg] (rounding only).
 const MASS_TOLERANCE_KG: f64 = 1e-6;
+/// Half of the last digit of the effective rudder angle in the generated
+/// case [deg] (two decimals).
+const RUDDER_ANGLE_ROUNDING_DEG: f64 = 0.005;
+/// Ratio of two fin loads against that of their angles [-]: the loads use
+/// the unrounded angle but are rounded to 0.1 N, 0.05 N in each of two
+/// loads of about 2 kN are 5e-5.
+const LOAD_RATIO: f64 = 1e-4;
+/// Half of the last digit of the non-lifting mass on the fin deck's LADA
+/// card [kg] (three decimals).
+const FIN_CARD_MASS_ROUNDING_KG: f64 = 5e-4;
+/// Half of the last digit of the fuselage load F_H in the generated case
+/// [N] (whole newtons).
+const FUSELAGE_FORCE_ROUNDING_N: f64 = 0.5;
 
 fn legacy() -> Project {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -71,16 +85,21 @@ fn legacy_fin_deck_is_generated() {
     // full rudder: tau(35 %) x 25 deg; the load scales with the sideslip case
     let vt = project.components.vertical_tail.as_ref().unwrap();
     let tau_delta = flap_effectiveness(0.35) * 25.0;
-    assert!((fin[2].rudder_effective_deg - tau_delta).abs() <= 0.005 + 1e-9);
+    assert!(
+        (fin[2].rudder_effective_deg - tau_delta).abs()
+            <= RUDDER_ANGLE_ROUNDING_DEG + ROUNDING_NOISE
+    );
     assert_eq!(fin[0].rudder_effective_deg, 0.0);
     assert_eq!(fin[1].rudder_effective_deg, 0.0);
-    // (the loads use the unrounded tau delta; 0.1 N load rounding)
     let ratio = fin[2].side_force_n / fin[1].side_force_n;
-    assert!((ratio - tau_delta / 15.0).abs() < 1e-4, "{ratio}");
+    assert!((ratio - tau_delta / 15.0).abs() < LOAD_RATIO, "{ratio}");
     // overswing 1.5 x 15 deg against the rudder: tau delta - 22.5 deg
     assert_eq!(fin[3].rudder_effective_deg, fin[2].rudder_effective_deg);
     let ratio = fin[3].side_force_n / fin[1].side_force_n;
-    assert!((ratio - (tau_delta - 22.5) / 15.0).abs() < 1e-4, "{ratio}");
+    assert!(
+        (ratio - (tau_delta - 22.5) / 15.0).abs() < LOAD_RATIO,
+        "{ratio}"
+    );
     assert!(vt.has_deck());
     // the deck: unit mass 2 kN / g, N = fin load in kN
     let text = String::from_utf8_lossy(&mulabit_core::input::json::to_dat(&deck.document).unwrap())
@@ -97,7 +116,8 @@ fn legacy_fin_deck_is_generated() {
                 / project.mass_cases[m].mass_kg;
             assert!(relief > 0.0);
             assert!(
-                (lada.non_lifting_mass_kg - lada.total_mass_kg * (1.0 - relief)).abs() < 1e-3,
+                (lada.non_lifting_mass_kg - lada.total_mass_kg * (1.0 - relief)).abs()
+                    <= FIN_CARD_MASS_ROUNDING_KG + ROUNDING_NOISE,
                 "{lada:?}"
             );
         }
@@ -140,7 +160,8 @@ fn fin_deck_totals_equal_the_fuselage_fin_loads() {
             .find(|f| f.title == case.title)
             .unwrap_or_else(|| panic!("fuselage case {}", case.title));
         assert!(
-            (fuselage.horizontal_force_n - case.side_force_n).abs() <= 0.5 + CARD_ROUNDING_N,
+            (fuselage.horizontal_force_n - case.side_force_n).abs()
+                <= FUSELAGE_FORCE_ROUNDING_N + CARD_ROUNDING_N,
             "{}: F_H {} vs fin {}",
             case.title,
             fuselage.horizontal_force_n,
@@ -149,7 +170,7 @@ fn fin_deck_totals_equal_the_fuselage_fin_loads() {
         // root shear of the fin deck = fin load (one half of the mirrored
         // deck) less the fin's own inertia, m_fin/M of it
         let root = &out.stations[0];
-        assert!(root.y_m.abs() < 1e-9);
+        assert!(root.y_m.abs() < ROUNDING_NOISE);
         let relief = project::masses::fin_mass_kg(&built.project, &built.derived, case.mass_case)
             / built.project.mass_cases[case.mass_case].mass_kg;
         let expected = case.side_force_n * (1.0 - relief);
@@ -161,7 +182,8 @@ fn fin_deck_totals_equal_the_fuselage_fin_loads() {
             root.shear_force_n,
             case.side_force_n
         );
-        // centre of pressure height of the deck distribution within the fin
+        // centre of pressure height of the deck distribution within the fin:
+        // plausible around that of an elliptical load, 4/(3 pi) = 0.42
         let z_cp = root.bending_moment_n_m / root.shear_force_n;
         assert!(z_cp > 0.3 * height && z_cp < 0.6 * height, "{z_cp}");
         // the fuselage torsion uses that centre: M_D = F_H (z_root + z_cp
@@ -248,9 +270,10 @@ fn stick_model_has_the_fin_beam() {
         .iter()
         .map(|&n| stick.model.nodes[n].position_m[2])
         .collect();
-    assert!((z[0] - fin.placement.unwrap().root_leading_edge_z_m).abs() < 1e-9);
+    assert!((z[0] - fin.placement.unwrap().root_leading_edge_z_m).abs() < ROUNDING_NOISE);
     assert!(
-        (z[z.len() - 1] - fin.placement.unwrap().root_leading_edge_z_m - fin.height_m).abs() < 1e-9
+        (z[z.len() - 1] - fin.placement.unwrap().root_leading_edge_z_m - fin.height_m).abs()
+            < ROUNDING_NOISE
     );
     assert!(fin_nodes
         .iter()
@@ -335,7 +358,7 @@ fn fin_mass_replaces_part_of_the_concentrated_tail_mass() {
         mulabit_core::project::model::MassAttachment::VerticalTail
     );
     let tail_rest = tail_rest.mass_kg;
-    assert!((fin_mass + tail_rest - 10.0).abs() < 1e-12);
+    assert!((fin_mass + tail_rest - 10.0).abs() < FLOAT_EXACT);
 }
 
 #[test]

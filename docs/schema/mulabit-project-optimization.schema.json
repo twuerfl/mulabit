@@ -1,5 +1,31 @@
 {
   "$defs": {
+    "AddedCore": {
+      "description": "A solid zone that got a core (`optimizer.core_allowed_zones`).",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "core": {
+          "description": "Core material.",
+          "type": "string"
+        },
+        "thickness_mm": {
+          "format": "double",
+          "type": "number"
+        },
+        "zone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "component",
+        "core",
+        "thickness_mm",
+        "zone"
+      ],
+      "type": "object"
+    },
     "ComponentOptimization": {
       "description": "Optimization of one component.",
       "properties": {
@@ -242,11 +268,6 @@
           ]
         }
       },
-      "required": [
-        "mass_case",
-        "min_wing_torsion_bending_ratio",
-        "min_wing_torsion_frequency_hz"
-      ],
       "type": "object"
     },
     "FrequencyOptimization": {
@@ -376,9 +397,6 @@
       },
       "required": [
         "balanced",
-        "max_consecutive_plies",
-        "max_ply_drop",
-        "min_thickness_mm",
         "symmetric"
       ],
       "type": "object"
@@ -444,8 +462,19 @@
       "properties": {
         "change_topology": {
           "default": true,
-          "description": "Ply groups may be removed and added (project ply materials, angles 0/±45/90) and the core material may change (project core materials); a sandwich may lose its core, a solid laminate gets none; default true.",
+          "description": "Ply groups may be removed and added (project ply materials, angles 0/±45/90) and the core material may change (project core materials); a sandwich may lose its core, a solid laminate gets one only in `core_allowed_zones`; default true.",
           "type": "boolean"
+        },
+        "confirm_all_neighbours": {
+          "description": "Evaluate every neighbour of the final design (one step, swap or trade) before a component counts as converged, also those which the model of the search puts clearly outside the constraints (docs/OPTIMIZER.md, \"Convergence and limits\"); default false. Takes longer; the final design is solved completely either way.",
+          "type": "boolean"
+        },
+        "core_allowed_zones": {
+          "description": "Solid zones that may get a core, as \"<component>/<zone>\" (e.g. \"wing/rear_web\"): the optimizer tries a core of the project between their plies. Default: none, a solid zone stays solid. Needs `change_topology`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "core_thickness_max_mm": {
           "default": 30.0,
@@ -605,10 +634,6 @@
         "core_thickness_max_mm",
         "core_thickness_min_mm",
         "core_thickness_step_mm",
-        "excluded_checks",
-        "fixed_zones",
-        "frequency_limits",
-        "inactive_variables",
         "max_added_groups_per_zone",
         "max_evaluations",
         "max_iterations",
@@ -619,10 +644,7 @@
         "move_webs",
         "ply_drop_spacing_plies",
         "rules",
-        "sensitivities",
         "spar_position_range_pct",
-        "start",
-        "subproblem",
         "taper",
         "web_control_surface_clearance_pct",
         "web_position_step_pct"
@@ -752,10 +774,8 @@
         }
       },
       "required": [
-        "label",
         "layers",
-        "name",
-        "source"
+        "name"
       ],
       "type": "object"
     },
@@ -815,15 +835,6 @@
           ]
         }
       },
-      "required": [
-        "angle_deg",
-        "core",
-        "count",
-        "fixed",
-        "ply",
-        "thickness_distribution",
-        "thickness_mm"
-      ],
       "type": "object"
     },
     "StartDesign": {
@@ -1265,6 +1276,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The optimization document (`mulabit project optimize --json`).",
   "properties": {
+    "added_cores": {
+      "description": "Solid zones of `settings.core_allowed_zones` that got a core; absent: none.",
+      "items": {
+        "$ref": "#/$defs/AddedCore"
+      },
+      "type": "array"
+    },
     "components": {
       "items": {
         "$ref": "#/$defs/ComponentOptimization"
@@ -1392,7 +1410,6 @@
     "components",
     "converged",
     "evaluations",
-    "excluded_checks",
     "feasible",
     "feasible_initial",
     "file",

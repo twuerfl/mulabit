@@ -16,8 +16,17 @@ use egui_plot::{
     HLine, Legend, Line, LineStyle, MarkerShape, Plot, PlotPoint, PlotPoints, Points, Text,
 };
 use mulabit_core::project::build::ComponentKind;
-use mulabit_core::project::regulation::envelope::{StallBasis, VnDiagram, VnEnvelope};
-use mulabit_core::project::HorizontalSurfaceRole;
+use mulabit_core::project::regulation::envelope::{StallBasis, VnEnvelope};
+use mulabit_core::project::table_edit::{self, Table};
+use mulabit_core::project::{HorizontalSurfaceRole, LoadSource, Project};
+
+/// Width of the panel with envelope, hints and load cases [px].
+const TAB_WIDTH_PX: f32 = 420.0;
+/// Least width of the page for the diagram and this panel side by side [px];
+/// with the input tables open there is less in a window of 1440 px.
+const SIDE_BY_SIDE_WIDTH_PX: f32 = 2.0 * TAB_WIDTH_PX;
+/// Share of the page height for the panel below the diagram [-].
+const TAB_HEIGHT_SHARE: f32 = 0.45;
 
 /// Component labels of the generator report (German, as in the core) with
 /// their color index of [`super::case_color`] (the colors of the
@@ -141,36 +150,73 @@ fn envelope_table(ui: &mut egui::Ui, envelope: &VnEnvelope, speed: &dyn Fn(f64) 
         });
 }
 
+/// The input tables of the page. The entered load cases stand only where they
+/// are read or still there, the input of the load generator only where it is
+/// used or already entered: changing the source creates it.
+fn tables(project: &Project) -> Vec<Table> {
+    let load_cases = &project.load_cases;
+    let generated = load_cases.source == LoadSource::Regulation;
+    let mut tables = vec![Table::LoadSource, Table::Speeds, Table::LoadFactors];
+    if generated || load_cases.regulation.is_some() {
+        tables.extend([
+            Table::Regulation,
+            Table::Engine,
+            Table::Propeller,
+            Table::NoseGear,
+            Table::ConcentratedMasses,
+        ]);
+    }
+    let cases = [Table::WingCases, Table::TailCases, Table::FuselageCases];
+    let shown = |table: &Table| !generated || !table_edit::rows(project, *table).is_empty();
+    tables.extend(cases.into_iter().filter(shown));
+    tables
+}
+
+/// The page: with "Bearbeiten" the input tables beside the diagram.
 pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
     let Some(state) = app.project.as_ref() else {
         ui.heading(tr("V-n-Diagramm"));
         ui.label(tr("Kein Projekt geöffnet."));
         return;
     };
-    let dark = ui.visuals().dark_mode;
-    let units = app.persistent.units;
-    let diagrams = &state.vn;
-    if diagrams.is_empty() {
-        ui.heading(tr("V-n-Diagramm"));
-        ui.label(tr("Keine Massenfälle im Projekt."));
-        return;
-    }
-    let mut mass = app.view_state.project_vn_mass.min(diagrams.len() - 1);
-    let mut selection = app.view_state.project_vn_selection;
+    let view = &mut app.view_state;
+    view.project_vn_mass = view.project_vn_mass.min(state.vn.len().saturating_sub(1));
     ui.horizontal_wrapped(|ui| {
         ui.heading(tr("V-n-Diagramm"));
-        ui.label(tr("Massenfall:"));
-        for (i, diagram) in diagrams.iter().enumerate() {
-            if ui.selectable_label(i == mass, &diagram.mass_case).clicked() && i != mass {
-                mass = i;
-                selection = None;
+        ui.toggle_value(&mut view.project_vn_edit, tr("Bearbeiten"));
+        if !state.vn.is_empty() {
+            ui.label(tr("Massenfall:"));
+        }
+        for (i, diagram) in state.vn.iter().enumerate() {
+            let own = i == view.project_vn_mass;
+            if ui.selectable_label(own, &diagram.mass_case).clicked() && !own {
+                view.project_vn_mass = i;
+                view.project_vn_selection = None;
             }
         }
         if let Some(report) = &state.built.loads.report {
             ui.weak(&report.code);
         }
     });
-    let diagram: &VnDiagram = &diagrams[mass];
+    if view.project_vn_edit {
+        let tables = tables(state.built.input_project());
+        super::record_table::show_beside(app, ui, "project_vn_editor", &tables, results);
+    } else {
+        results(app, ui);
+    }
+}
+
+fn results(app: &mut MulabitApp, ui: &mut egui::Ui) {
+    let Some(state) = app.project.as_ref() else {
+        return;
+    };
+    let dark = ui.visuals().dark_mode;
+    let units = app.persistent.units;
+    let mut selection = app.view_state.project_vn_selection;
+    let Some(diagram) = state.vn.get(app.view_state.project_vn_mass) else {
+        ui.label(tr("Keine Massenfälle im Projekt."));
+        return;
+    };
     let speed_value = |v: f64| to_display(units, Quantity::Velocity, v);
     let speed_text = |v: f64| {
         format!(
@@ -181,92 +227,97 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
     };
     let warning = super::status_warning(dark);
     // ---- right panel: envelope, hints, load cases
-    egui::Panel::right("project_vn_tab")
-        .resizable(true)
-        .default_size(420.0)
-        .show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                match &diagram.envelope {
-                    Some(envelope) => envelope_table(ui, envelope, &speed_text),
-                    None => {
-                        ui.weak(tr(
-                            "Explizite Lastfälle: keine Vorschrift angegeben, keine Hüllkurve.",
-                        ));
-                    }
+    // below the diagram if there is no room beside it
+    let size = ui.available_size();
+    let below = size.x < SIDE_BY_SIDE_WIDTH_PX;
+    let panel = if below {
+        egui::Panel::bottom("project_vn_tab_below").default_size(TAB_HEIGHT_SHARE * size.y)
+    } else {
+        egui::Panel::right("project_vn_tab").default_size(TAB_WIDTH_PX)
+    };
+    panel.resizable(true).show(ui, |ui| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            match &diagram.envelope {
+                Some(envelope) => envelope_table(ui, envelope, &speed_text),
+                None => {
+                    ui.weak(tr(
+                        "Explizite Lastfälle: keine Vorschrift angegeben, keine Hüllkurve.",
+                    ));
                 }
-                let outside: Vec<_> = diagram.points.iter().filter(|p| p.outside).collect();
-                if diagram.envelope.is_some() {
-                    ui.add_space(6.0);
-                    ui.strong(tr("Hinweise"));
-                    if outside.is_empty() && diagram.uncovered_corners.is_empty() {
-                        ui.label(tr("Alle Lastfälle in der Hüllkurve, alle Ecken belegt."));
-                    }
-                    for point in &outside {
-                        ui.colored_label(
-                            warning,
-                            trf!(
-                                "außerhalb: {} {} (V = {}, n = {:+.2})",
-                                "outside: {} {} (V = {}, n = {:+.2})",
-                                component_label(&point.component),
-                                point.title,
-                                speed_text(point.speed_kmh),
-                                point.load_factor
-                            ),
-                        );
-                    }
-                    for corner in &diagram.uncovered_corners {
-                        ui.colored_label(
-                            warning,
-                            trf!(
-                                "Ecke {} ohne Lastfall (V = {}, n = {:+.2})",
-                                "corner {} without a load case (V = {}, n = {:+.2})",
-                                corner.label,
-                                speed_text(corner.speed_kmh),
-                                corner.load_factor
-                            ),
-                        );
-                    }
-                }
+            }
+            let outside: Vec<_> = diagram.points.iter().filter(|p| p.outside).collect();
+            if diagram.envelope.is_some() {
                 ui.add_space(6.0);
-                ui.strong(trf!(
-                    "Lastfälle ({})",
-                    "Load cases ({})",
-                    diagram.points.len()
-                ));
-                egui::Grid::new("project_vn_cases")
-                    .striped(true)
-                    .show(ui, |ui| {
-                        for header in [
-                            tr("Bauteil"),
-                            tr("Lastfall"),
-                            "n",
-                            &axis(units, "V", Quantity::Velocity),
-                        ] {
-                            ui.weak(header);
+                ui.strong(tr("Hinweise"));
+                if outside.is_empty() && diagram.uncovered_corners.is_empty() {
+                    ui.label(tr("Alle Lastfälle in der Hüllkurve, alle Ecken belegt."));
+                }
+                for point in &outside {
+                    ui.colored_label(
+                        warning,
+                        trf!(
+                            "außerhalb: {} {} (V = {}, n = {:+.2})",
+                            "outside: {} {} (V = {}, n = {:+.2})",
+                            component_label(&point.component),
+                            point.title,
+                            speed_text(point.speed_kmh),
+                            point.load_factor
+                        ),
+                    );
+                }
+                for corner in &diagram.uncovered_corners {
+                    ui.colored_label(
+                        warning,
+                        trf!(
+                            "Ecke {} ohne Lastfall (V = {}, n = {:+.2})",
+                            "corner {} without a load case (V = {}, n = {:+.2})",
+                            corner.label,
+                            speed_text(corner.speed_kmh),
+                            corner.load_factor
+                        ),
+                    );
+                }
+            }
+            ui.add_space(6.0);
+            ui.strong(trf!(
+                "Lastfälle ({})",
+                "Load cases ({})",
+                diagram.points.len()
+            ));
+            egui::Grid::new("project_vn_cases")
+                .striped(true)
+                .show(ui, |ui| {
+                    for header in [
+                        tr("Bauteil"),
+                        tr("Lastfall"),
+                        "n",
+                        &axis(units, "V", Quantity::Velocity),
+                    ] {
+                        ui.weak(header);
+                    }
+                    ui.end_row();
+                    for (i, point) in diagram.points.iter().enumerate() {
+                        let color =
+                            super::case_color(dark, component_color_index(&point.component));
+                        ui.colored_label(color, component_label(&point.component));
+                        let mut title = RichText::new(&point.title);
+                        if point.outside {
+                            title = title.color(warning);
                         }
+                        let response = ui.selectable_label(selection == Some(i), title);
+                        if app.view_state.scroll_to_selection && selection == Some(i) {
+                            response.scroll_to_me(Some(egui::Align::Center));
+                        }
+                        if response.clicked() {
+                            selection = Some(i);
+                        }
+                        ui.monospace(format!("{:+.2}", point.load_factor));
+                        ui.monospace(format!("{:.1}", speed_value(point.speed_kmh)));
                         ui.end_row();
-                        for (i, point) in diagram.points.iter().enumerate() {
-                            let color =
-                                super::case_color(dark, component_color_index(&point.component));
-                            ui.colored_label(color, component_label(&point.component));
-                            let mut title = RichText::new(&point.title);
-                            if point.outside {
-                                title = title.color(warning);
-                            }
-                            let response = ui.selectable_label(selection == Some(i), title);
-                            if app.view_state.scroll_to_selection && selection == Some(i) {
-                                response.scroll_to_me(Some(egui::Align::Center));
-                            }
-                            if response.clicked() {
-                                selection = Some(i);
-                            }
-                            ui.monospace(format!("{:+.2}", point.load_factor));
-                            ui.monospace(format!("{:.1}", speed_value(point.speed_kmh)));
-                            ui.end_row();
-                        }
-                    });
-            });
+                    }
+                });
         });
+    });
     app.view_state.scroll_to_selection = false;
     // ---- plot
     let hits: Vec<Hit<usize>> = diagram
@@ -298,8 +349,14 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
     let color_maneuver = super::case_color(dark, 0);
     let color_gust = super::case_color(dark, 3);
     let color_flaps = super::case_color(dark, 4);
+    // the smaller diagram has less room for the legend
+    let legend_text = match below {
+        true => egui::TextStyle::Small,
+        false => egui::TextStyle::Body,
+    };
+    let legend = Legend::default().text_style(legend_text);
     let response = Plot::new("project_vn")
-        .legend(Legend::default().position(egui_plot::Corner::LeftBottom))
+        .legend(legend.position(egui_plot::Corner::LeftBottom))
         .show_x(false)
         .show_y(false)
         .x_axis_label(axis(units, "V", Quantity::Velocity))
@@ -429,6 +486,5 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
         selection = Some(key);
         app.view_state.scroll_to_selection = true;
     }
-    app.view_state.project_vn_mass = mass;
     app.view_state.project_vn_selection = selection;
 }

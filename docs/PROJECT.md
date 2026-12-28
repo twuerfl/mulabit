@@ -40,22 +40,22 @@ in degrees. As in the input JSON, the unit is part of every field name.
 
 | block | contents |
 |---|---|
-| `speeds_kmh` | named speeds (VC, VD, VF, ...); a mass case can override one, e.g. its `VA` |
+| `speeds_kmh` | named speeds (VC, VD, VF, ...); a mass case can override one, e.g. its `VA`; with generated load cases only `VA` (the others are an error there, see "Input" under "Load generation") |
 | `load_factors` | named load factors (`maneuver_positive`, ...) |
 | `reference_points` | named points (engine CG, gear, ...): x, z, label; usable as load positions |
 | `cg_limits` | forward/aft limit, as `{"x_m": ..}` or `{"mac_pct": ..}`; one pair for every mass or a list by mass (section "Centre-of-gravity limits") |
 | `mass_cases` | name, title, mass, fuel mass, CG (x or % MAC; with a mass breakdown only a check), loaded payload/fuel items `loading_kg`, case-specific speeds |
 | `mass_breakdown` | empty mass, mass items (position, inertia, carrying component, category); section "Mass breakdown" |
 | `aerodynamics` | fuselage neutral-point shift [% MAC] (absent: calculated), `slender_body`: the fuselage in the lattice ("Fuselage in the lattice"), downwash parameter (LSTB), lift-coefficient limits `cl_max_clean`, `cl_max_flaps`, `cl_min` (stall speeds); with a canard the upwash factor `canard_upwash_factor` = 1 + dε_u/dα (optional, ≥ 1; absent: from the vortex lattice) and its source `canard_upwash_note`; `lattice`: number of panels ("Vortex lattice"); `drag {zero_lift, oswald_factor}`: drag polar of the flight modes (optional); `drag_penalty {fraction, landing_gear_area_m2, other_area_m2, note}`: empirical drag of what the computed drag leaves out ("Drag polar") |
-| `performance` | propeller efficiency, specific fuel consumption [kg/kWh], power lapse (`naturally_aspirated` or `{"density_power": n}`), cruise altitude [m], optional reserve [min] and `runway` (take-off and landing distance) and `propeller` (blade data), `note` ("Performance") |
+| `performance` | propeller efficiency, specific fuel consumption [kg/kWh], power lapse (`naturally_aspirated`, `{"density_power": n}` or `{"flat_rated": {"up_to_altitude_m": h, "density_power": n}}`: constant up to h, σⁿ over that altitude above), cruise altitude [m], optional reserve [min] and `runway` (take-off and landing distance) and `propeller` (blade data), `note` ("Performance") |
 | `materials` | the material library (SCHI) of smeared materials; force unit N or kgf |
-| `laminates` | ply materials, core materials and named stacks (section "Lay-up"); the components refer to them by `layup_zones` |
+| `laminates` | ply materials, core materials, named stacks and named cap profiles (sections "Lay-up", "Sill longerons"); the components refer to them by `layup_zones` |
 | `environments` | environments of the substantiation: material data set per zone, load cases (section "Material data per condition"); absent: the base values "rt_dry" alone |
 | `stiffness_targets` | maximum tip deflection, minimum GJ (section "Lay-up") |
 | `strength` | safety factor and RF/MoS (applied to every deck) |
 | `components.wing`, `components.horizontal_tail` | deck name, title, placement (root LE x/z, incidence, dihedral), planform (UMR), lift slope, NP chord fraction, mass, station step, fuel tanks, control surfaces (section "Control surfaces"), named alpha distributions, structure (PROF, LIVT, SCHA, STEG, EINT, STRT, BIEG) |
 | `components.vertical_tail` | placement, root/tip chord, height, tip LE offset, `control_surfaces` (the rudder; replaces the superseded `rudder_chord_pct`), ribs; optionally the fin structure model: `deck_name`, `title`, `lift_slope_fraction_of_2pi`, `neutral_point_chord_fraction`, `mass_kg` (incl. rudder), `output_station_step_m`, `shear_center_chord_fraction`, `structure`, `layup_zones` (all but the profile NP and the mass required together; section "Vertical tail (fin deck)") |
-| `components.fuselage` | outline: half width a(x), axis z(x) and half heights b, b'(x), optionally the RUMP shape factors per station of the side outline (`height[].upper_shape_factor`, `lower_shape_factor`, 0.8 … 1.4, linear between the stations; a station without an entry takes the factor of its structure range or segment); `structure` over the whole length (x ranges with RUMP shape factors, shells and lay-up zones; the two cantilever segments are derived, section "Fuselage: one structure, derived segments") or, as before, manual `segments` (x range, RUMP shape factors, sections, structure) |
+| `components.fuselage` | outline: half width a(x), axis z(x) and half heights b, b'(x), or for a, b and b' a named cross section per station (`cross_sections[]`, `height[].cross_section`; section "Named cross sections"), optionally the RUMP shape factors per station of the side outline (`height[].upper_shape_factor`, `lower_shape_factor`, 0.8 … 1.4, linear between the stations; a station without an entry takes the factor of its structure range or segment); `structure` over the whole length (x ranges with RUMP shape factors, shells and lay-up zones; the two cantilever segments are derived, section "Fuselage: one structure, derived segments") or, as before, manual `segments` (x range, RUMP shape factors, sections, structure) |
 | `load_cases` | `source: "explicit"`: wing cases (mass case, load factor, speed, distributions), tail cases (mass case, speed, tail load, elevator angle), fuselage cases (segment, forces, moment, load positions as numbers or point names); or `source: "regulation"` with the generator input `regulation` (section "Load generation") |
 
 ### Centre-of-gravity limits
@@ -155,16 +155,18 @@ Starship forward wing 0.474 → 0.504, Legacy within 2 %.
 
 ## Commands
 
+    mulabit project new --template <name> --name <airplane> --span <m> --mass <kg> [options] <new.json>
     mulabit project build <project.json> --out <dir>
     mulabit project run   [--format listing|json] [--output <file>] <project.json>
     mulabit project check <project.json>
     mulabit project optimize [--apply] [--json] <project.json>
-    mulabit project sections [--apply] <project.json>
+    mulabit project sections [--apply [--keep <value>]...] <project.json>
     mulabit project stall <project.json>
     mulabit project stability [--mass-case <name>] <project.json>
     mulabit schema --project | --project-run | --library
     mulabit library list | show <name> | import <project.json> <name>...
 
+* `new` creates a project file from a template ("New project" below).
 * `build` writes one `.dat` and one `.json` per component deck. Each file
   starts with a "GENERATED from project ... DO NOT EDIT" header; you edit
   the project, not the decks. Warnings and errors from the checks go to
@@ -213,6 +215,53 @@ and every message names the field path and its unit. Unknown speed,
 load-factor or point names are errors, and so are steps that are not
 allowed in a component's structure.
 
+### New project
+
+    mulabit project new --template legacy --name "Tourer" --span 8.5 --mass 1100 tourer.json
+
+`project::new_project` scales one of three examples to the span and the
+take-off mass (largest mass of the mass cases) of the new airplane; the MCP
+tool `project_new` (docs/MCP.md) and the start form of the GUI (*File → New
+project…*) do the same.
+
+| template | airplane |
+|---|---|
+| `legacy` | low wing, conventional tail, tractor propeller |
+| `vtail4` | four seats, V-tail, tractor propeller |
+| `varieze` | canard, fins at the wing tips, pusher propeller |
+
+* With s = ratio of the spans and m = ratio of the masses, lengths grow with s,
+  loads with m, speeds with √(m/s²) (same lift coefficients), power with
+  m √(m/s²). Angles, ratios, plies and materials stay.
+* Occupants are people: they keep the masses of the template. Empty mass and its
+  items, baggage and fuel all grow with one other ratio, so that the mass case
+  that reaches the take-off mass first is exactly there; every mass case is the
+  sum of its parts, so others can stay below it. If nothing is left beside the
+  occupants, or less than the scaled parts and the finish weigh, the take-off
+  mass is refused. Because the occupants do not scale, the centre of gravity
+  moves in relation to the wing: a mass case can leave the limits of the
+  template (reported as info `cg_in_limits`).
+* Options replace a scaled start value: `--power` (kW, maximum continuous),
+  `--vc`, `--vd`, `--vf` (km/h EAS, `--vf` only for a template with flaps),
+  `--n-positive`, `--n-negative`. Numbers have a decimal point. The load
+  factors must reach the least ones of CS 23.337. Without `--n-negative` that
+  of the template grows to the least one for the positive.
+* VA is not an option: it follows the span, the mass of the mass case and the
+  positive load factor.
+* The deck names begin with the file name. The notes of scaled values say that
+  they are assumptions: replace them.
+* **The plies are not verified for the new size:** the ply counts are those of
+  the template. Compute the project and size the lay-up (`optimize`).
+* In the GUI the scaled start values change after a click. The file is asked for
+  last and written once the project has been computed. Name and description are
+  changed later on the page *Aircraft*, "Name and description"; the titles of the
+  decks are entries of their own. Masses, speeds and engine are replaced in the
+  "Input tables", the shape on the pages *Grundriss* and *Rumpf*.
+* The start values and the warnings and errors of the consistency checks are
+  printed. A size far from the template can give errors: the file is written,
+  exit code 3. An existing file is never replaced (exit code 1), nor is a file
+  written if a start value is wrong or the loads cannot be generated.
+
 ## Consistency checks
 
 Each diagnostic has a severity (Hinweis/info, Warnung/warning, Fehler/error),
@@ -254,19 +303,23 @@ diagnostics.
 | `environments` | info/warning | the environments with their data sets per zone (without `environments`: only `rt_dry` is evaluated); components without a load case in an environment (info); load cases no environment covers, and shells of smeared `materials.items`, which have no data sets (warnings) |
 | `library_entry` | info | (`check`/`run` and GUI) a project entry with `source = library:<file>#<name>` differs from that library entry, or the entry is no longer in the library (only loaded libraries are checked) |
 | `layup_balance` | info | a stack is not balanced (A16, A26 ≠ 0): the section analysis smears every ply group as ±θ |
+| `distribution_range` | error | (`project run`) a thickness distribution (LIVT) of a stack does not cover the computed stations and the two evaluations use different thicknesses there: beyond the table the section analysis goes straight on with the last interval, the lay-up (buckling, ply check, damage tolerance) keeps the end value. The margins at these stations do not hold; extend the table to the last station (a constant last interval gives the same value in both). Not seen by `project check`, which computes no sections; tables of explicit `shell` steps are not checked |
 | `rib_range` | error | a rib outside 0 … b/2 (fin: height) |
 | `load_introduction_on_rib` | warning | where ribs are given: a hinge or actuator more than 30 mm from a rib |
 | `frame_range` | error | a frame outside the fuselage outline |
 | `load_introduction_on_frame` | warning/info | a wing, HT or fin web at the root (spar attachment) or a gear point more than 30 mm from a frame (main gear inside the wing root chord is carried by the wing); an engine without a `firewall`/`engine_mount` frame; info when a frame `carries` the point |
+| `frame_rings` (mass_breakdown) | info | number and mass of the frames with a profile; they reduce the derived fuselage structure ("Frame profiles") |
+| `frame_stiffness` (fuselage, run) | warning/info | per frame with a profile: its bending stiffness below (warning) / above (info) the guide value after Shanley, or why it is not checked; no margin ("Frame profiles") |
 | `frames` | info | no frames given: nothing checked, long fuselage panels |
 | `stiffness_target` | warning/info | (`project run`) a target missed or not evaluated (warning) / fulfilled (info) |
-| `buckling` | warning/info | (`project run`) per zone the smallest buckling margin: criterion not met (warning) / met or no compression and shear (info); `buckling_convergence` (info) panels whose Ritz series changed by > 2 % (docs/BUCKLING.md) |
+| `buckling` | warning/info | (`project run`) per zone the smallest buckling margin: criterion not met (warning) / met or no compression and shear (info); `buckling_convergence` (warning if one of them is insufficient, else info) panels whose Ritz series still changes by > 2 % and that count with a conservative value from below; `buckling_narrow` (info) one per zone with strips too narrow for a plate, and what is checked there; `buckling_bays` (info) the bays between ribs or frames without a computed station, or with one only at the less loaded end, where the largest load is not checked (docs/BUCKLING.md) |
 | `ply_strength` | warning/info | (`project run`) per owner the smallest per-ply margin (first-ply failure, section "Lay-up"): not sufficient (warning) / sufficient (info) |
 | `surface_strength` | warning/info | smallest RF of the surface section stations < 1 (warning); no `structure` (info) |
 | `surface_section` | error | the section analysis of a surface station failed |
 | `mass_balance` | info | static mass balance in % of the surface moment about the hinge line |
 | `flap_slipstream` | info | flap with 23.345 cases: slipstream of the take-off case (T, η, V_s/V, q_s/q, radius, overlap), or no `engine.propeller` (cases without slipstream) |
 | `outline`, `fuselage_width_at_root` | info | fuselage extent, width at the root |
+| `cross_section_between` | info | an entered `half_width` point between two neighbouring stations with the same cross section makes the fuselage more than 1 mm wider or narrower there |
 | `mass_sum` (mass_breakdown) | error | per mass case: empty + payload + fuel ≠ `mass_kg` beyond 0.05 kg (nothing is filled in) |
 | `fuselage_structure` (mass_breakdown) | error/warning/info | derived fuselage structure negative (error), below 10 % of the empty mass (warning); reports it and the empty CG |
 | `finish` (mass_breakdown) | error/info | exterior finish per component: area and mass, in the component mass (error if not smaller than it) or a modelled fuselage row |
@@ -274,12 +327,14 @@ diagnostics.
 | `loading` (mass_breakdown) | warning | a loaded item above its `mass_kg` (largest loadable mass) |
 | `item_position` (mass_breakdown) | error | an item's point is unknown (CG n.a.) |
 | `item_outside_fuselage` (mass_breakdown) | warning | an item attached to the fuselage lies laterally outside the local fuselage half width, \|y\| > a(x) + 0.02 m (`OUTLINE_TOLERANCE_M`): its mass is carried by the fuselage line mass although it lies outside the shell (e.g. strake/glove fuel, pods) |
+| `item_on_horizontal_tail` (mass_breakdown) | warning | a payload or fuel item is attached to the horizontal surface: its inertia is in no load of the tail and the fuselage (only empty items count there) |
 | `empty_cg` (mass_breakdown) | warning/info | the entered empty CG cannot be reached by the fuselage-structure ramp (warning) / reports the structure CG (info) |
 | `wing_carry_through` (fuselage) | info | the carry-through segment between the spar frames (section "Wing carry-through") |
 | `canopy_cutout` (fuselage) | error/info | per cutout: its range and sill, the open carry-through and cantilever stations and the sill longerons; x_end ≤ x_start (also of the longerons) or a width ≤ 0 is an error (section "Canopy cutout") |
 | `cutout_bay` (fuselage, run) | info | per cutout bay: the largest side-wall couple force F = T/b with station, load case and deck, reacted ±F at both bounding frames, wall moment F L/2 (section "Torsion in the cutout bay") |
 | `side_opening` (fuselage) | error/info | per side opening: range, edges and side, the station range of its row, openings that differ between left and right (computed on both sides); an upper edge not above the lower one is an error (section "Side openings with a carrying roof") |
 | `window_posts` (fuselage, run) | warning | per post: largest x force per side with load case and deck, end moment, line load and edge strain; contained in no reserve factor (same section) |
+| `flange_stack` (fuselage) | error | the `flange_stack` of a sill longeron profile does not exist or has a thickness distribution over the span; the profile then does not count in the section (section "Sill longerons") |
 | `fuselage_line_mass` (fuselage) | error/info | per mass case: the fuselage line mass (structure, fuselage and fin items) against the fuselage and fin rows of the breakdown (error beyond 0.05 kg); the split forward cantilever / wing carry-through / rear cantilever (section "Fuselage line mass") |
 
 ## GUI: view "Flugzeug"
@@ -326,6 +381,240 @@ Screenshots:
 
     cargo run --release -p mulabit-gui --example screenshots -- <dir> --project examples/legacy/LEGACY_PROJECT.json
 
+**Fuselage page** (deck of a fuselage segment): the drawing shows the segment
+and the outline beside it up to the next segment or the end of the fuselage; the
+engine compartment (cowling) is coloured. The outline points of all of it can be
+clicked and dragged. The table *Ausschnitte* lists the cutouts, adds a canopy or
+a side opening in the longest free frame bay of the segment outside the
+engine cowling, or the next one where it fits (without sill
+longerons) and removes one together with its sill longerons
+(`project::geometry_rows`).
+
+## Named definitions
+
+Stacks, airfoils, ply and core materials, fuselage cross sections, cap
+profiles, mass cases and items, points, speeds, load factors and load cases
+stand once in the project and are referred to by name.
+`project::definition_edit` knows every field that holds such a name and does
+the work for the GUI and the MCP tool `definitions` (docs/MCP.md):
+
+| definition | referred to by |
+|---|---|
+| stack | `layup_zones[]` of the surfaces, control surfaces and fuselage ranges (or entered segments), `carry_through.floor_stack`, `window_posts`, `stack` of a pressure bulkhead, `flange_stack` of a cap profile (at the sill longeron or named), `stack` of a named profile |
+| airfoil | `airfoil_stations[]`, `section` of a control surface, `fowler_flap` of another airfoil |
+| ply and core material | layers of the stacks |
+| fuselage cross section | `components.fuselage.height[].cross_section` ("Named cross sections" below) |
+| cap or frame profile | `profile_name` of a sill longeron ("Sill longerons") or a frame ("Frame profiles") |
+| frame (listed only) | `frame` of a pressure bulkhead |
+| crippling curve (listed only) | `crippling_curve` of a cap profile (at the sill longeron or named) |
+| mass case | `mass_case` of the entered wing and tail load cases and of `optimizer.frequency_limits` |
+| mass item (without `mass_breakdown` a concentrated mass) | keys of `mass_cases[].loading_kg`, `engine.mass`, `engine.propeller.mass` and `nose_gear.main_gear_mass` of the load generator |
+| reference point | `at` of mass items and concentrated masses, `frames[].carries`, `nose_gear.wheel` and `.main_gear`, load points of the entered fuselage load cases |
+| speed | `speed` of the entered wing and tail load cases; `mass_cases[].speeds_kmh` where it overrides a speed of the aircraft. A speed only mass cases have (VA) is defined there |
+| load factor | `load_factor` of the entered wing load cases |
+| title of an entered load case (rename only) | `environments[].load_cases` (paragraphs and titles of generated cases are no references), `load_case` of a stiffness target |
+| alpha distribution of the wing (listed only) | `distributions` of the entered wing load cases, `load_cases.regulation.wing` |
+| fuselage segment (listed only) | `segment` of the entered fuselage load cases |
+
+* **Copy**: under a free name (`<name>_2`, `<name>_3`, …) at the end of the
+  list. Nothing refers to the copy yet. The optimizer can choose every core of
+  the project, so also the copy of one.
+* **Rename**: every reference follows. The name must be free within its kind;
+  a ply material has at most 28 characters, a core material at most 35, the
+  title of a load case 26 (fuselage: 35). The names the program itself reads
+  or derives are fixed: the speeds VA, VB, VC, VD, VF and VMC, the load factors
+  `maneuver_positive`, `maneuver_negative` and `flaps_positive`, the derived
+  points. The titles of generated load cases contain the name of the mass
+  case; an environment or stiffness target with such a title does not follow.
+* **Delete**: only what nothing refers to.
+
+Data sets (`conditions[]`) are renamed on their own page ("Material data per
+condition").
+
+GUI: *PROJEKT → Definitionen* lists the definitions of a kind with the number
+of their uses and, for the selected one, the places in words. A new stack
+starts with one ply of a material the project has; new airfoils come from the
+NACA formula or a file ("Airfoils"), materials from the library. The page also
+shows the contour of an airfoil and the layers of a stack to be edited, also of
+one that no zone uses. *Profile* has the same list of airfoils. Every action is
+one step to undo; the file changes with *Projekt speichern*. Mass cases, items,
+points, speeds, load factors and load cases are not on this page: they are rows
+of the "Input tables".
+
+**Change of a stack that several places use.** In *Lagenaufbau* a change is
+made at one zone, but the stack may serve others. After the entry (mouse button
+released, field left) a dialog names the other places and asks:
+
+* **for all n places**: the stack itself changes;
+* **only here**: the zone gets a copy of the stack under a free name and the
+  copy changes; everything else keeps the old stack;
+* **cancel** (also Esc): nothing changes.
+
+Until the answer the page shows a preview and the project stays as it is. The
+change with its copy is one step to undo. The answer holds while the same zone
+with the same stack stays selected; another zone, or another stack for this
+zone, asks again. There is no question if nothing else uses the stack, if the
+entry leaves the value as it was, for the choice of another stack for the zone
+and for a thickness over the span (it belongs to the component, not to the
+stack). On the page *Definitionen* there is none either: the stack itself is
+edited there, a line says for how many places.
+
+**Drop-downs at the element.** Which definition a place uses is chosen where
+the element is selected; every choice is one step to undo:
+
+* *Grundriss*, control surface with a `section`: its airfoil;
+* *Rumpf*, frame: its purpose. A spar attachment moves to another frame in two
+  choices; in between the number of spar attachments is wrong and the project
+  cannot be computed. With the second choice the limits of the structure
+  ranges that lay at the old spar frame follow to the new one, as when a frame
+  is dragged. Sections, sill longerons and the engine compartment stay: the old
+  frame is still there. With a single spar attachment take the purpose from the
+  old frame first, otherwise the limits stay;
+* *Rumpf*, frame: its profile, or a new one with start values ("Frame
+  profiles");
+* *Rumpf*, cutout whose sill longeron has an angle or hat profile: the flange
+  stack, without one that of the zone;
+* *Rumpf*, collapsed section *Zuweisungen* below the tables: frame and stack of
+  the two pressure bulkheads (with `pressurization`), stack of the window posts
+  (with side openings; without a stack the posts carry nothing), stack of the
+  carry-through floor (automatic without an entry, see `floor_stack`).
+
+Stacks with a thickness over the span are not offered: the parts of the
+fuselage have no span to take it from.
+
+### Named cross sections
+
+A cross section of the fuselage that several stations share is entered once in
+`components.fuselage.cross_sections[]`; a station of the side outline
+`height[]` refers to it with `cross_section`. The cabin of
+`examples/starship`:
+
+```json
+"half_width": [ ...,
+  { "x_m": 3.073, "half_width_m": 0.838 },
+  { "x_m": 9.106, "half_width_m": 0.826 }, ... ],
+"height": [ ...,
+  { "x_m": 3.988, "axis_z_m": 0.0, "cross_section": "cabin" },
+  { "x_m": 8.23, "axis_z_m": 0.0, "cross_section": "cabin" }, ... ],
+"cross_sections": [
+  { "name": "cabin", "label": "Kabine",
+    "half_width_m": 0.889, "upper_m": 0.889, "lower_m": 0.889 } ]
+```
+
+| key | meaning |
+|---|---|
+| `cross_sections[]` | `name`, `half_width_m` (a), `upper_m` (b) and `lower_m` (b'), each above 0 and up to 5 m, optional `upper_shape_factor` and `lower_shape_factor` (0.8 … 1.4), `label`, `note` |
+| `height[].cross_section` | name of the cross section of the station |
+| `height[].width_scale`, `height_scale` | optional factors on a and on both half heights at this station (0.1 … 10, absent: 1); the result is rounded to 10⁻⁶ m. The shape factors are not scaled |
+
+A station has either a cross section or numbers of its own:
+
+| value | station with `cross_section` | station without |
+|---|---|---|
+| axis `axis_z_m` | entered at the station | entered at the station |
+| half heights b, b' | cross section × `height_scale` | `upper_m`, `lower_m` (required) |
+| half width a | cross section × `width_scale` | `half_width`, linear between its points |
+| shape factors | cross section, else the structure range or segment | the station's own, else the structure range or segment |
+
+* Both together is an input error: `upper_m`, `lower_m`, a shape factor or a
+  point of `half_width` at the x of a station with `cross_section`. A scale
+  without `cross_section` is one too.
+* Points of `half_width` *between* the stations stay valid; the width runs
+  through them. `cross_section_between` reports one that bulges a stretch with
+  the same cross section at both ends.
+* Between the stations a, the axis, b, b' and both factors run linearly in x,
+  each for itself, whether the numbers come from a cross section or not. There
+  is no loft and no tangent condition.
+* The shape factors reach the section analysis (RUMP) only. The fuselage in
+  the lattice, its free moment, drag, shell mass and paint take width and
+  heights, with the perimeter of the ellipse.
+
+**Changing a shared cross section** (`project::cross_section_edit`). A size or
+shape factor changed at a station belongs to its cross section: either all its
+stations follow, or only this one; it then gets a copy, and the copy changes.
+A size entered at a scaled station is divided by its scale; the scale stays, so
+the station goes on following the cross section. The axis and x belong to the
+station alone. Taking the cross section away writes its values to the station
+as numbers of its own and leaves the outline as it is.
+
+In the GUI, page *Rumpf* with a station of the side view selected:
+
+* the drop-down *Querschnitt* assigns a cross section or gives the station its
+  own numbers back. The station takes the size of the cross section; with *Maße
+  der Station behalten* the scales are set so that it keeps its own. If one
+  factor each for width and height cannot do that, a message says so and the
+  size of the cross section applies;
+* *Als Querschnitt anlegen …* makes a cross section from a station with its own
+  numbers;
+* the scales change only in their own two fields;
+* a grip, a dimension or a number that changes a cross section other stations
+  use too asks as for a shared stack above: for all places, only here or
+  cancel. The answer holds while the same station stays selected. Moving the
+  station or its axis asks nothing.
+
+The values of a cross section itself are edited without a question on the page
+*Definitionen* and in the list *Rumpfquerschnitte* of the page *Rumpf*. In the
+drawing, stations with a cross section have filled marks.
+
+## Input tables
+
+Masses, speeds, points and load cases are edited in tables beside the results
+they change (`project::table_edit`): button *Bearbeiten* on the pages
+*Massenaufstellung* and *V-n-Diagramm*. The mass page of the Legacy example
+(English) with a new mass case whose VA is still missing:
+
+![Input tables of the mass page: the fields of a new mass case, the missing speed VA named at its field](images/gui_input_tables.png)
+
+| page | table | block of the project file |
+|---|---|---|
+| *Massenaufstellung* | *Massenfälle* | `mass_cases` with loading and own speeds |
+| | *Leermasse* | `mass_breakdown` (empty mass and its CG) |
+| | *Posten der Massenaufstellung* | `mass_breakdown.items` |
+| | *Lackierung* | `mass_breakdown.finish` |
+| | *Schwerpunktgrenzen* | `cg_limits`: none, one pair or pairs by mass |
+| | *Bezugspunkte* | `reference_points` |
+| *V-n-Diagramm* | *Herkunft der Lastfälle* | `load_cases.source` |
+| | *Geschwindigkeiten*, *Lastvielfache* | `speeds_kmh`, `load_factors` |
+| | *Lastfallerzeugung*, *Triebwerk*, *Propeller*, *Bugfahrwerk* | `load_cases.regulation` with `engine`, `engine.propeller`, `nose_gear` |
+| | *Einzelmassen* | `load_cases.regulation.concentrated_masses`; only without a mass breakdown |
+| | *Lastfälle Flügel*, *Höhenleitwerk*, *Rumpf* | `load_cases.wing`, `horizontal_tail`, `fuselage` |
+
+The tables of the load generator are shown once its input exists, those of the
+entered load cases with `source: "explicit"` or while there are any. Every field
+of these blocks can be edited; the mouse over a label shows its key in the file.
+Values have the units of the project file, whatever the unit switch says.
+
+* A click on a heading opens a table, a click on a row its fields, a click on a
+  number makes it a field. References and choices are drop-downs. A field that
+  is absent shows its default or *nicht angegeben*; *✖* removes an optional entry.
+* *Neu*, *Kopieren* (rows with a name), *Löschen* and, where the order is free,
+  the arrows change the rows. A new name in the name field takes all references along ("Named
+  definitions"). What something else uses cannot be deleted; the button names
+  the places. A block goes after the tables below it: *Leermasse* after items and
+  finish, the engine after the propeller.
+* A new row starts without effect where that is possible: an item without mass,
+  a load case in level flight or without load. A new mass case has the empty mass
+  and no loading; with generated load cases it needs a VA if the aircraft has
+  none. A new *Leermasse* is an assumption (largest mass of the mass cases without
+  fuel), its note says so. A new engine has no power and speed and one cylinder,
+  a new propeller no diameter: enter them before computing. Without power the
+  loads lack the engine torque; a message at the field says so.
+* Below the mass of a mass case stand the sum of its parts and, if they differ,
+  *Summe übernehmen*.
+* Messages of the validation and of the last computation stand at the field they
+  name; the row and the heading turn red.
+* A speed or load factor the load generator reads says so before it is deleted:
+  it is no reference by name.
+* *Herkunft der Lastfälle*: generated load cases exclude entered ones. The change
+  asks first, names the number of entered cases and where their titles are used,
+  then removes them in one step to undo. The way back does not copy the generated
+  cases; the input of the generator stays in the file.
+
+Every change is one step to undo. The results stay those of the last computation
+until *Neu rechnen*, the file changes with *Projekt speichern*. While the
+optimizer runs or its result waits, the tables are locked. Alpha distributions
+can be chosen here, their values change in the project file only.
+
 ## Lay-up
 
 `laminates` holds the ply materials, the core materials and named
@@ -340,14 +629,15 @@ into the project (`source` notes the origin).
 | key | meaning |
 |---|---|
 | `ply_materials[]` | `name` (≤ 28 characters), `form` (`unidirectional`/`fabric`/`solid_wood`/`plywood`), `e1_mpa`, `e2_mpa`, `g12_mpa`, `nu12`, `density_g_per_cm3`, `ply_thickness_mm` (cured), `strength` (`tension_1_mpa`, `compression_1_mpa`, `tension_2_mpa`, `compression_2_mpa`, `shear_12_mpa`: design values without j), `label`, `source` |
-| `core_materials[]` | `name`, `kind` (`foam`/`honeycomb`), `density_kg_per_m3`, `adhesive_kg_per_m2` (optional, per side: "Adhesive" below), `shear_modulus_xz_mpa`, `shear_modulus_yz_mpa`, `e_in_plane_mpa`, `g_in_plane_mpa` (default 0), `shear_strength_yz_mpa` + `compressive_strength_mpa` (optional, together), `shear_strength_xz_mpa` (optional; moduli and strengths of a honeycomb: xz = along the ribbon, L, yz = across it, W; absent: the W value, so a foam or a known weaker value is enough; the former single `shear_strength_mpa` is read as W), `shear_strength_thickness_factors[]` (optional: `thickness_mm` of one core layer, `factor` on both shear strengths; linear between, constant beyond the entries; absent: 1), `e_through_thickness_mpa` (optional: face wrinkling; foam default 2 (1 + ⅓) G), `cell_size_mm` (optional: honeycomb dimpling) |
-| `stacks[]` | `name`, `layers` from the outside to the inside: `{ply, angle_deg, count}`, `{ply, angle_deg, thickness_distribution}` (thickness in mm from the component's LIVT n, e.g. a tapered spar cap) or `{core, thickness_mm}` with an optional `angle_deg`: the direction of the honeycomb ribbon (absent: 0° = span, fuselage: axis); a stack with a core is a **sandwich**, otherwise a **solid laminate**. `fixed: true` on a layer: the optimizer leaves it as it is ("Fixed plies" below) |
+| `core_materials[]` | `name`, `kind` (`foam`/`honeycomb`), `density_kg_per_m3`, `adhesive_kg_per_m2` (optional, per side: "Adhesive" below), `shear_modulus_xz_mpa`, `shear_modulus_yz_mpa`, `e_in_plane_mpa`, `g_in_plane_mpa` (default 0), `shear_strength_yz_mpa` + `compressive_strength_mpa` (together; optional for a core without in-plane stiffness, required (input error) for a core of a stack with `e_in_plane_mpa` or `g_in_plane_mpa` > 0: it carries part of the wall load, and without strengths the smeared section check would leave out the whole wall), `shear_strength_xz_mpa` (optional; moduli and strengths of a honeycomb: xz = along the ribbon, L, yz = across it, W; absent: the W value, so a foam or a known weaker value is enough; the former single `shear_strength_mpa` is read as W), `shear_strength_thickness_factors[]` (optional: `thickness_mm` of one core layer, `factor` on both shear strengths; linear between, constant beyond the entries; absent: 1), `e_through_thickness_mpa` (optional: face wrinkling; foam default 2 (1 + ⅓) G), `cell_size_mm` (optional: honeycomb dimpling) |
+| `stacks[]` | `name`, `layers` from the outside to the inside: `{ply, angle_deg, count}`, `{ply, angle_deg, thickness_distribution}` (thickness in mm from the component's LIVT n, e.g. a tapered spar cap; the table in rising or falling order of y) or `{core, thickness_mm}` with an optional `angle_deg`: the direction of the honeycomb ribbon (absent: 0° = span, fuselage: axis); a stack with a core is a **sandwich**, otherwise a **solid laminate**. `fixed: true` on a layer: the optimizer leaves it as it is ("Fixed plies" below) |
+| `profiles[]` | named cap profiles: `name`, `profile` ("Sill longerons"), `label`, `note` |
 | `layup_zones[]` | `name`, `label`, `shell` (1 … 20), `stack` |
 | `components.*.ribs[]` | `y_m` (fin: height above the root), `label` |
-| `components.fuselage.frames[]` | `name`, `x_m`, `purpose` (`firewall`, `engine_mount`, `spar_attachment`, `gear`, `tail_attachment`, `other`), `carries` (point names introduced through this frame although off its station, e.g. the nose wheel of a leg on the firewall), `label` |
+| `components.fuselage.frames[]` | `name`, `x_m`, `purpose` (`firewall`, `engine_mount`, `spar_attachment`, `gear`, `tail_attachment`, `other`), `carries` (point names introduced through this frame although off its station, e.g. the nose wheel of a leg on the firewall), `label`, optional `profile_name` ("Frame profiles") |
 | `components.fuselage.engine_compartment` | optional `{x_start_m, x_end_m}`: the x range without distributed fuselage structure (engine group only); must reach the nose or the tail; absent: firewall to the fuselage end on the engine's side ("Fuselage structure" below) |
 | `components.fuselage.pressurization` | optional cabin pressure: `max_differential_kpa`, `forward_bulkhead` and `aft_bulkhead` (`frame`, optional `stack` and `dome_radius_m`), `pressure_only_factor` (1.33), `source` ("Cabin pressure" above) |
-| `optimizer` | lay-up optimizer settings (docs/OPTIMIZER.md): `rules` (`symmetric`, `balanced`, `max_consecutive_plies`, `max_ply_drop`, `min_thickness_mm`; all off by default), `core_thickness_step_mm` (1), `core_thickness_min_mm` (2), `core_thickness_max_mm` (30), `max_plies_per_group` (20), `max_iterations` (25), `max_search_iterations` (100) and `max_evaluations` (1500) per component, `subproblem` ("dual" or "interior_point") (reached without convergence: message, the search can go on), `fixed_zones` ("<component>/<zone>"), `inactive_variables` (ids of design variables kept at their input value, e.g. "wing/spar_cap/plies/1", "wing/web/2"; absent = all active; grammar in docs/OPTIMIZER.md, "Selection of the design variables"), `excluded_checks` (failure modes that are no constraints of the optimization, e.g. "crippling"; names in docs/OPTIMIZER.md, "Checks left out"), `move_webs`, `change_topology`, `taper` (master switches) |
+| `optimizer` | lay-up optimizer settings (docs/OPTIMIZER.md): `rules` (`symmetric`, `balanced`, `max_consecutive_plies`, `max_ply_drop`, `min_thickness_mm`; all off by default), `core_thickness_step_mm` (1), `core_thickness_min_mm` (2), `core_thickness_max_mm` (30), `max_plies_per_group` (20), `max_iterations` (25), `max_search_iterations` (100) and `max_evaluations` (1500) per component, `subproblem` ("dual" or "interior_point") (reached without convergence: message, the search can go on), `confirm_all_neighbours` (false: a component has converged when no neighbour is lighter that the model of the search does not put clearly outside the constraints; true: every neighbour is evaluated at the end, slower; docs/OPTIMIZER.md, "Convergence and limits"), `fixed_zones` ("<component>/<zone>"), `core_allowed_zones` (solid zones that may get a core, "<component>/<zone>"; default none: a solid zone stays solid; docs/OPTIMIZER.md, "Core in a solid zone"), `inactive_variables` (ids of design variables kept at their input value, e.g. "wing/spar_cap/plies/1", "wing/web/2"; absent = all active; grammar in docs/OPTIMIZER.md, "Selection of the design variables"), `excluded_checks` (failure modes that are no constraints of the optimization, e.g. "crippling"; names in docs/OPTIMIZER.md, "Checks left out"), `move_webs`, `change_topology`, `taper` (master switches) |
 | `polar_cache` | not input: section polars computed so far, written on saving (see "Kept polars"); may be deleted |
 | `stiffness_targets[]` | `name`, `component` (`wing`, `horizontal_tail` or a segment name), `kind`: `tip_deflection` (`max_deflection_m`, optional `load_case` title; needs a `deflection` step) or `torsional_stiffness` (`station_m`, `min_torsional_stiffness_n_m2`); `reason` |
 
@@ -396,9 +686,79 @@ zone the plies, the construction, thickness, mass per area, A/B/D, the
 smeared moduli and the coupling ratios, at the root
 (control surface: its inner end) for variable ply groups.
 
-**Panel boundaries** (`frames::panel_boundaries`, per zone owner): the
-ends of the component (segment, surface span) and every rib or frame in
-between, for the buckling analysis.
+**Frame profiles** (`project::frame_rings`). A frame takes a cross-section from
+`laminates.profiles[]` by `profile_name`. The profile needs two values there
+that a sill longeron has itself: `width_m`, the width on the skin, and `stack`,
+the lay-up on the skin with 0° around the fuselage (without `flange_stack` also
+of the other elements):
+
+```json
+"laminates": { "profiles": [
+  { "name": "ring", "width_m": 0.03, "stack": "ring_plies",
+    "profile": { "shape": "hat", "flange_width_m": 0.025 } } ] }
+...
+"frames": [ { "name": "baggage", "x_m": 3.581, "purpose": "other", "profile_name": "ring" } ]
+```
+
+An unknown profile, one without `width_m` or `stack`, and a stack with a
+thickness distribution are input errors at the frame. A frame without a profile
+changes nothing: no mass, no check. There are no profiles for ribs.
+
+* **Mass**: areal mass times the widths of the elements times the perimeter of
+  the fuselage (ellipse, as for the shell). One row per ring (`<frame>_ring`,
+  kind `frame`) at its station; the derived fuselage structure gets smaller by
+  the same mass, the empty mass stays. The ring is a point mass of the fuselage
+  line mass and an item with the inertia of a thin ring in the stick model.
+  **Double counting**: the program cannot tell whether a mass item already
+  contains frames; take them out of that item first.
+* **Bending stiffness**: the buckling checks take every frame as a rigid
+  support. As a hint whether that is justified, E I of the profile about its
+  centroid (without skin) is compared with the criterion of Shanley,
+  E I ≥ C_f M D²/L with C_f = 1/16000 (H. Becker, NACA TN 3786, p. 24, eq. 14
+  and 15, after F. R. Shanley 1949). M: largest bending moment there at ultimate
+  load (limit load times safety factor, vertical and horizontal combined,
+  linear between the computed stations); D: the larger one of width and height;
+  L: mean of both neighbouring bays, at the first and last frame the one bay.
+  The use of ultimate load, of D for a section that is not round and of the mean
+  bay are choices of this program.
+
+Limits: C_f is the cutoff of tests in pure bending with small metal cylinders
+with stringers and frames; a sandwich shell without stringers may need less, and
+nothing shows that it holds there. In a light aircraft the guide value is small (a
+few N m² in the Legacy example), so nearly every real profile exceeds it: that is
+no proof that the frame is stiff enough for its fittings. The formula assumes equal bays: a frame
+beside a very short bay (two fittings close together) gets a large guide value.
+The result is a diagnostic, no margin, and not known to the optimizer. The full
+perimeter counts also under a canopy, where the ring is too heavy. A plate in
+the ring (firewall, bulkhead) is not included. Frames stay rigid in the stick
+model and in the cutout bay; their strength (fittings, gear, cutout-bay forces
+±F, cabin pressure) is not checked.
+
+In the GUI, page *Rumpf* with a frame selected: drop-down *Spantprofil*, *Neues
+Spantprofil …* (a hat with start values, labelled as such in its `note`), ring
+mass, stiffness, sketch and values. A value of a profile that is used elsewhere
+too asks as for a shared stack.
+
+**Panel boundaries** (`frames::panel_boundaries`, per zone owner), for the
+buckling analysis (plates and the columns of caps and sills): every rib or
+frame of the owner. What holds the skin where none stands at an end:
+
+* **Symmetry plane** of the wing and of a tail or canard with a continuous
+  skin: nothing. The first bay reaches from the first rib to its mirror
+  image, twice the distance of the rib from the middle. A root rib or
+  carry-through fitting that holds the skin is entered as a rib at
+  `y_m: 0`. (With the middle as a support the bay of the largest loads had
+  half its length: k = 6.25 instead of 4 in compression and 9.34 instead of
+  6.34 in shear for a flat bay of a/b = 0.5 and 1.)
+* **Kink** in the middle of a V-tail, **root of the fin** (attached to the
+  fuselage) and the **tips**: assumed to be supports.
+* **Fuselage segment**: the frames of the whole fuselage; a segment that
+  starts or ends between two frames gets the whole bay. Nose and tail end
+  are assumed to be supports.
+* **Control surface**: a structure of its own, the ribs of the wing or tail
+  do not hold its skin. Its supports are both ends (assumed end ribs), a rib
+  at every hinge, and the optional `control_surfaces[].ribs` (`y_m`, span
+  stations of the parent as for the hinges).
 
 **Buckling** (`project::buckling`, docs/BUCKLING.md): every skin and
 web panel of the zones (runs of one shell between web junctions and
@@ -409,6 +769,7 @@ including B and D16/D26, curvature, sandwich core shear) plus face
 wrinkling, dimpling and crimping. Sandwich: no buckling up to ultimate,
 RF = λ/j; solid laminates: up to limit, RF = λ. Top-level
 `buckling.edges` (`simply_supported` default, `clamped`); optional
+`buckling.honeycomb_wrinkling_coefficient` (0.60, wrinkling on a honeycomb),
 `buckling.cap_crippling_zones` (spar-cap zones checked as columns on the
 web's elastic foundation, docs/BUCKLING.md). Run JSON
 `buckling` (`zones[]` governing panel per zone, `panels[]`), listing
@@ -422,9 +783,15 @@ does not see the interaction of normal and shear load inside a ply, nor
 the different stresses of the +θ and −θ plies of a group under combined
 load. The project run therefore checks every lamina in its material
 axes: at every computed station, every contour segment of a lay-up zone,
-both segment ends, every load case: membrane load N_x = σ t (bending
-stresses), N_xy = q_Q + q_T, N_y = 0 (as in the section analysis; with cabin pressure
-see below), LIMIT;
+its ends and the contour points between them (a skin from crown to belly has
+no shear flow at its ends, but V/(πR) at the side; a web and a short cap have
+only their ends, so the small rise of the shear flow over the height of a web
+is not seen), every load case: membrane load N_x = σ t from the
+bending stresses, beside a canopy cutout and in a window row also from the
+side-wall couple of the torsion (section "Torsion in the cutout bay"), in a
+window row also from the shear force; N_xy = q_Q + q_T, N_y = 0 (as in the
+section analysis; with cabin pressure see below), LIMIT. The damage tolerance
+uses the same loads;
 mid-plane strains ε = A⁻¹ N of the whole stack (B neglected), ply
 stresses in the material axes, failure index of the criterion of the
 smeared allowables (Tsai-Hill with the tension or compression strengths
@@ -433,13 +800,15 @@ allowables X_t, X_c, Y_t, Y_c, S of the material library). λ = 1/index
 (first-ply failure at λ times the limit load), RF = λ/j against ultimate
 like the section RF. The sign of the ply angle against the contour
 direction is not defined by the deck geometry, so both shear
-directions are checked (equal for balanced stacks). Cores carry no ply
-allowables and are not checked here. Only in the project evaluation: the
+directions are checked (equal for balanced stacks). A ply group whose
+thickness table is 0 at the station has run out and is not checked. Cores
+carry no ply allowables and are not checked here. Only in the project evaluation: the
 card-format deck listings stay unchanged. Run JSON `ply_strength`
 (`criterion`, `stations[]` per owner and station the governing ply with
 layer, material, angle, load case, N_x/N_xy, λ, margin and the smeared
-`section_margin` of the same station; `zones[]` governing station per
-zone), listing block "Per-ply strength", diagnostics `ply_strength`
+`section_margin` of the same station; `zones[]` per zone its governing
+station, over all stations of the zone, also those where another zone governs;
+null only if no ply of the zone is loaded), listing block "Per-ply strength", diagnostics `ply_strength`
 (per owner the smallest ply margin; warning if not sufficient), GUI
 *PROJEKT → Lagenaufbau* (line "Lagenfestigkeit" of the selected zone).
 
@@ -472,9 +841,14 @@ optimizer. Section strength and buckling use the cases without pressure: the
 pressure pulls on the shell, which only raises the buckling load.
 
 A bulkhead with a `stack` is checked under the pressure alone: domed
-(`dome_radius_m`) as a sphere, N = p R/2; flat as a simply supported round
+(`dome_radius_m`) as a sphere in tension, N = p R/2; flat as a simply supported round
 plate with the radius of the fuselage, M = (3 + ν) p a²/16, Q = p a/2, i.e.
-plies, wrinkling of the faces and shear of the core. A honeycomb thicker than
+plies, wrinkling of the faces, their dimpling into the cells of a honeycomb
+(docs/BUCKLING.md; either face may be the compressed one, and the middle is
+compressed in every direction, so the smallest value of all counts) and shear of the core. Without `e_through_thickness_mpa` or
+`cell_size_mm` of a honeycomb, or the shear strengths of a core, the check is left out and named in a diagnostic
+`cabin_pressure`. Crimping needs a membrane load, which the flat plate does not
+have. A honeycomb thicker than
 the tested one carries less shear stress
 (`shear_strength_thickness_factors`; Hexcel, *HexWeb Honeycomb Attributes and
 Properties*, p. 15); a flat bulkhead may therefore have several cores with plies
@@ -485,7 +859,13 @@ know one. The margins stand in
 `critical_margins[]` as `fuselage/<frame>`, the mass of the lay-up in the
 diagnostic `cabin_pressure`. The bulkheads are not variables of the optimizer.
 
+The dome is assumed to curve **away from the cabin** (pressure on its hollow
+side); the input does not state the direction. A dome that curves into the cabin
+is in compression with the same N and can buckle: not checked, an info
+diagnostic `cabin_pressure` names the assumption.
+
 Not covered: bending of the shell at frames, bulkheads, windows and doors;
+buckling of a dome that curves into the cabin;
 bending of a section that is not round (warning); pressure on the floor of the
 carry-through; the joint of the bulkheads and the ring at the edge of a dome.
 
@@ -618,8 +998,13 @@ Smeared materials (`materials.items`) have no data sets: their values hold
 in every environment (warning if shells use them).
 
 GUI: the aircraft page shows the governing environment in brackets behind
-the check and a table of the environments; *Werkstoffe & Laminate* and the
-library preview show the data sets (read-only).
+the check and a table of the environments. *Werkstoffe & Laminate →
+Datensätze und Umgebungen* edits both (`project::condition_edit`): the lists
+show names only, a click on a data set (also `rt_dry`, the base values) or on an
+environment shows its values, the messages of the validation at the field they
+name. A new data set is a copy of the base values, and its source says so: enter
+the values of the condition. The environments follow a renamed condition once no
+material has the old name. The library preview shows the data sets read-only.
 
 ## Material library
 
@@ -660,9 +1045,11 @@ preview shows the coupling |B|/(|A| h).
   which case the project's entry is used.
 - Importing the same entries again changes nothing.
 
-The CLI and the GUI validate the project before writing. They write the
-canonical JSON through a temporary file and keep the previous file as
-`<file>.bak` (`project::save`).
+The CLI validates the project and writes the canonical JSON through a
+temporary file; the previous file is kept as `<file>.bak` (`project::save`). In
+the GUI the import is a change of the opened project like any other: it can be
+undone, *Projekt speichern* writes it the same way. It is not possible while an
+optimizer run or its result is open.
 
 **Library changed**: `project check|run --library <file>...` and the GUI
 (on project open) compare each entry with a `library:` source with its
@@ -684,7 +1071,7 @@ GUI: *EINGABE → Werkstoffbibliothek*. The page has:
   table, smeared moduli, A/B/D, coupling, areal mass and zone;
 - "Zum Projekt hinzufügen (n)", with an option to skip on a name clash.
 
-*Datei → Projekt speichern* writes the opened project the same way.
+*Datei → Projekt speichern* writes the project with the imported entries.
 
 ## The Legacy example
 
@@ -845,9 +1232,8 @@ Rules (`project/masses.rs`):
   step: +18 % on the 0.1 m gear block). Without wing items the deck is
   unchanged (fuel BALL only).
 * **Landing gear**: the item position is the retracted (flight)
-  position. The ground cases of the load generator (23.499(c) nose-gear
-  case of the forward segment, 23.473(g) landing inertia of the rear
-  segment) take the segment masses with every item at its
+  position. The ground cases of the load generator (nose wheel 23.499 and
+  23.479(a)(2)(i), landing inertia 23.473(g), main gear on the fuselage) take the segment masses with every item at its
   `extended_position` where it has one. The wheel contact points of these
   cases (reference points `nose_wheel`, `main_gear`) are a different
   quantity (ground reaction, not the mass centre of leg and wheel) and
@@ -860,7 +1246,7 @@ Run JSON `mass_breakdown` (rows per case with category, carrying
 component, mass, CG, note; sums, difference, CG in % MAC, entered CG and
 deviation), listing block "Mass breakdown", GUI *PROJEKT →
 Massenaufstellung* (table per mass case, sums, CG bar against the
-limits, diagnostics).
+limits, diagnostics; *Bearbeiten*: "Input tables").
 
 ### The Legacy breakdown
 
@@ -1049,7 +1435,8 @@ paragraphs and gives the gust formulas in SI units.
 ### Input (`load_cases.regulation`)
 
 Geometry, masses, CG limits, speeds and load factors come from the
-project. The generator input holds only what the code needs beyond them:
+project. The generator input holds only what the code needs beyond them. In the
+GUI it is edited on the page *V-n-Diagramm* ("Input tables"):
 
 | field | meaning (Legacy value) |
 |---|---|
@@ -1064,11 +1451,12 @@ project. The generator input holds only what the code needs beyond them:
 | `fin_aspect_ratio_factor` | effective VT aspect ratio / (h²/S_V): end plates formed by fuselage and HT (1.55) |
 | `downwash_factor` | optional override of the wash factor at the horizontal surface (gust increments, elevator angles): aft tail 1 − dε/dα in (0, 1], canard 1 + dε_u/dα ≥ 1; absent: from the vortex lattice (Legacy 0.756), for a canard `aerodynamics.canard_upwash_factor` if entered |
 | `vertical_tail_center_of_pressure_height_m` | optional override of the VT centre-of-pressure height above the fuselage axis [m] (torsion lever of 441/443); absent: from the VT geometry (0.523 m) |
-| `concentrated_masses` | masses carried by the fuselage segments: name, kg, point. Only without `mass_breakdown` (an error with it): then the concentrated masses are the `empty` items attached to the fuselage or the vertical tail (Legacy: engine group 227 kg, propeller 25 kg, nose gear 12 kg, firewall 6 kg, fin/rudder/tail cone 10 kg) |
+| `concentrated_masses` | masses carried by the fuselage segments: name, kg, point. Only without `mass_breakdown` (an error with it): then the concentrated masses are the `empty` items attached to the fuselage or the vertical tail and the fin with rudder and mass balances (Legacy: engine group 227 kg, propeller 25 kg, nose gear 12 kg, firewall 6 kg, fin/rudder/tail cone 10 kg) |
 | `engine` | concentrated mass (with a breakdown: an empty item on the fuselage, or a mirrored one on the wing = one engine per side), maximum continuous power `power_kw` and its propeller rpm, cylinders (231.167 kW = 310 hp, 2700 1/min, 6); optional `takeoff_power_kw` / `takeoff_propeller_rpm` (absent: the maximum continuous values; the power must not be lower): torque of 23.361(a)(1) and slipstream of 23.345(d)(2). Legacy: IO-550-N, take-off = maximum continuous, not entered. Optional `stoppage_torque_n_m` (23.361(b), turbine) and `axis_toe_deg` (engines on the wing, aft end inboard positive). Section "Engine loads" |
 | `engine.propeller` | optional: `diameter_m`, `blades` (for `performance.propeller`), `efficiency` η (absent: ideal actuator disc, conservative), `disc_x_m` (absent: fuselage nose), `axis_z_m` (absent: fuselage axis at the disc), `mass` (mass item of the propeller: polar inertia for 23.371), `windmilling_drag_thrust_ratio` (23.367, engines on the wing). Single tractor engine with the thrust line at y = 0: flap slipstream cases 23.345(d) (Legacy: MTV-9-D/183-109, 3 blades, 1.829 m) |
-| `nose_gear` | points of the nose-wheel ground contact and of the main gear (`nose_wheel`, `main_gear`; the main-gear point gives the ground z of the wing landing cases) |
-| `landing_inertia_load_factor` | optional limit inertia load factor of the wing landing cases and the rear-fuselage landing case, ≥ 2.67 (23.473(g)); absent: 2.67 |
+| `nose_gear` | points of the nose-wheel ground contact and of the main gear (`wheel`, `main_gear`; the main-gear point gives the ground z of the wing landing cases) and optionally `main_gear_mass`, the mass item of the main gear: needed when that item is attached to the fuselage, its landing loads then enter the fuselage at the item ("Main gear on the fuselage"). Absent: the main gear is on the wing |
+| `landing_inertia_load_factor` | optional limit inertia load factor of the landing cases of wing, fuselage and nose wheel, ≥ 2.67 (23.473(g)); absent: 2.67 |
+| `landing_mass_kg` | optional design landing mass: 23.479, 23.481 and 23.483 only for the mass cases up to it ("Wing landing cases"); a mass case within 1 % below it is required; absent: every mass case lands |
 
 The two overrides allow a deliberately conservative calculation: they
 replace the derived value after stage 1 (the stage-1 wing deck is not
@@ -1078,7 +1466,11 @@ diagnostic (`load_cases/regulation_override`),
 0.605 statt abgeleitet 0.529“. `downwash_factor` must lie in (0, 1]
 (canard: ≥ 1); the VT override needs a vertical tail.
 
-Speeds: VA (per mass case), VC, VD and VF (needed with flaps).
+Speeds: VA (per mass case), VC, VD and VF (needed with flaps). VC, VD, VF,
+VB and VMC hold for the whole aircraft: entered in a mass case they are an
+error (`mass_cases[i].speeds_kmh.VC`). A speed that falls with the mass would
+need its own V-n corner per mass case, which the generator does not have; enter
+the largest one.
 Load factors: `maneuver_positive`, `maneuver_negative` and
 `flaps_positive`. The generator checks them against the minima of 23.337
 (utility n+ ≥ 4.4; n− ≤ −0.4 n+) and 23.345 (2.0). A value below a
@@ -1151,7 +1543,9 @@ of the hand selection. Load factors on the card have 2 decimals.
 
 For a tricycle airplane with a retractable main gear on the wing: the
 wing items of the mass breakdown with an `extended_position` are the main
-gear. Without such items there are no landing cases. Per mass case
+gear. Without such items there are no landing cases of the wing; a main
+gear on the fuselage loads the fuselage ("Main gear on the fuselage"), and
+with neither the check `landing_gear_loads` warns. Per mass case
 (weight W = M g, M the mass case mass), per side:
 
 | case | n | wing lift | ground reaction per side | § |
@@ -1162,10 +1556,21 @@ gear. Without such items there are no landing cases. Per mass case
 | `493 Bremsen` | 1.33 | 0 | V = 1.33 W/2, D = 0.8 V aft | 23.493(b) |
 
 * n_L = `landing_inertia_load_factor` (optional input; at least 2.67,
-  23.473(g); absent: 2.67; also the factor of the rear-fuselage case
-  23.473(g)).
+  23.473(g); absent: 2.67; also the factor of the fuselage cases
+  23.473(g) and 23.479).
   The one-wheel landing 23.483 is the level
   landing on one side (same per-side loads on the symmetric deck).
+* **Design landing mass** (`landing_mass_kg`, optional): 23.473(a) allows a
+  landing mass below the largest mass for 23.479, 23.481 and 23.483. Mass cases
+  above it get none of these three (wing, main gear on the fuselage,
+  nose-wheel share); 23.485, 23.493 and 23.499 stay for every mass case. Nothing
+  is scaled: enter a mass case with the loading at the landing mass (an error
+  without one within 1 % below it). The fuselage case 23.473(g) keeps the
+  largest loading of all mass cases (conservative). Paragraphs (b), (c) limit how low the
+  mass may be; the program does not check the conditions, only an info
+  (`landing_gear_loads`) appears below 95 % of the largest mass. Which
+  paragraphs belong to (a) and the 95 % are from memory, not checked against
+  the text of the regulation. Absent: every mass case lands (conservative).
 * K = 0.25 for W ≤ 3000 lb, 0.33 for W ≥ 6000 lb, linear between (App. C).
 * All main-gear reaction acts on the main wheels: the level landing
   with the nose wheel just clear of the ground (14 CFR 23.479(a)(2)(ii),
@@ -1173,8 +1578,8 @@ gear. Without such items there are no landing cases. Per mass case
   reactions (23.479(a)(2)(i)), shares V and D between main and nose
   wheels by the same factor a′/d′ ≤ 1 for the mains (App. C: V_r =
   (n − L) W a′/d′, D_r = K n W a′/d′), so it never exceeds the nose-clear
-  case on the wing and is not generated; its nose-wheel share would load
-  the nose gear and the forward fuselage (open; there 23.499 applies).
+  case on the wing and is not generated there; its nose-wheel share loads
+  the fuselage ("Nose wheel" under "Fuselage segments").
 * Wing lift ≤ 2/3 W (23.473): the deck's lift-shaped net load is
   λ W − n m_wing g. The LADA of the ground cases carries
   G = M − B_ground and G_ntr = λ M / n − m_wing − B_ground (negative
@@ -1187,7 +1592,8 @@ gear. Without such items there are no landing cases. Per mass case
   M_y = (z_ground − z_wing) D, the side load the bending moment
   M_x = −(z_ground − z_wing) S. Chordwise bending (D) and the lateral
   inertia are not in the deck.
-* Speed: VS0 (cl_max_flaps, else VS1 with cl_max_clean) for the profile
+* Speed: VS0 (cl_max_flaps, else VS1 with cl_max_clean, else VA/√n₊ as in the
+  V-n diagram, with the info `landing_gear_loads`) for the profile
   moments; the CA in the listing of these cases has no physical meaning.
   No tail correction. The deck is symmetric: both sides carry the loads
   of the case (the side-load cases conservatively on both sides).
@@ -1311,7 +1717,15 @@ Every condition is evaluated for each mass case × CG limit (forward,
 aft). Two cases are kept: the **largest download** (if any value is
 negative) and the **largest upload** (if any is positive). Title:
 `<condition> <mass case> vorn|hinten`. The deck load is the net load
-L_H − n m_H g.
+L_H − n m_H g. m_H is everything on the horizontal surface, both sides
+(`masses::horizontal_tail_mass_kg`): structure with the control surfaces, their
+mass balances and the empty items attached to `horizontal_tail`; without a
+breakdown `mass_kg` plus the mass balances. The deck spreads all of it like the
+structure, a concentrated mass (trim drive, balance) too; the transfer set of
+the elevator then moves the balance to its station (self-equilibrated, no mass
+is counted twice). Payload or fuel items attached to the horizontal surface are
+in no tail load and not in the fuselage loads (warning
+`item_on_horizontal_tail`).
 
 The quantities used:
 
@@ -1328,9 +1742,10 @@ The quantities used:
 
 The elevator angle of each case (one ALS per case) is
 
-τδ = L_H/(q S_H a_H) − [(1 − dε/dα) α_W − Δα_H] − Δα_gust,
+τδ = L_H/(q S_H a_H) − [(1 − dε/dα) α_W − Δα_H],
 
-with α_W = (nW − L_H)/(q S a). Gusts change α_H, not δ.
+with α_W = (nW − L_H)/(q S a). Gusts change α_H, not δ: for 23.425 the angle
+is that of the level flight before the gust (n = 1, L_H = L_bal(1)), the same for the up and the down gust.
 
 **Slipstream** (checked against 14 CFR 23.421–23.427 before Amdt. 23-64
 = CS 23.421–23.427): the HT and elevator cases are evaluated without
@@ -1884,7 +2299,8 @@ the corners of the openings need a check of their own.
 column buckling of the cap; absent: `clamped`), `profile` (cross-section
 of the cap: `shape` `rectangle`/`angle`/`hat`, `flange_width_m`,
 `crown_width_m`, `flange_stack`, `effective_wall_height_m`,
-`crippling_curve`; docs/BUCKLING.md "Sill longerons"), `note` (source of
+`crippling_curve`; docs/BUCKLING.md "Sill longerons") or instead of it
+`profile_name` (a named profile, below), `note` (source of
 the cap geometry and the edge support; estimates labelled).
 `laminates.crippling_curves[]`: `name`, `source`, `one_edge_free` /
 `no_edge_free` {`alpha`, `beta`, `x_min`, `x_max`} (MIL-HDBK-17-3F
@@ -1894,6 +2310,34 @@ nearly vertical there), in every derived section with x_start ≤ x ≤
 x_end (open or closed). The zone must exist in every structure range (or
 explicit segment) with a section in the range (else an input error); its
 stack may differ per range and is sized by the optimizer like any zone.
+
+A profile that several sill longerons share stands once in
+`laminates.profiles[]` with the same fields under `profile`:
+
+```json
+"laminates": { "profiles": [
+  { "name": "sill_angle", "profile":
+    { "shape": "angle", "flange_width_m": 0.025, "crippling_curve": "mil_hdbk_17_3f" } } ] }
+...
+"sill_longeron": { "zone": "sill", "width_m": 0.04, "profile_name": "sill_angle", ... }
+```
+
+`width_m` and the zone, so the lay-up of the element in the wall, stay at the
+sill longeron. The results are those of the same `profile` entered there.
+`profile` and `profile_name` together, an unknown name and, in a named profile,
+an unknown stack or crippling curve or an `angle` or `hat` without
+`flange_width_m` are input errors. Without `flange_stack` the outside elements
+have the stack of the zone they are used in. A named profile is changed for all
+its places or, with a copy, for one (`project::profile_edit`).
+
+In the GUI, page *Rumpf* with a cutout with a sill longeron selected: sketch and
+values of its profile. The drop-down *Gurtprofil* assigns a named profile or
+writes its values back to the sill longeron; *Als Gurtprofil anlegen …* makes a
+named one from the values there. That button is locked, with the reason, while
+the values would be input errors in a named profile. A value of a named profile
+that other sill longerons use too asks as for a shared stack ("Named
+definitions"). The page *Definitionen* edits the profile for all its places
+without a question. Creating a sill longeron is not possible in the GUI.
 
 * **Sections**: the caps enter the partition before the floor and the
   opening (they keep the shells around them), so the stiffness of the
@@ -1947,19 +2391,20 @@ relative to the wing root leading edge). The points: the horizontal
 surface at its neutral point (tail cases, 23.427), the fin at its centre
 of pressure (fin cases; their n = 1 balancing load of the horizontal
 surface only when it is on the same cantilever), the engine at its mass
-item (23.361, 23.363), the nose wheel (23.499(c)). The landing inertia
-case 23.473(g) stays on the rear cantilevers (with the horizontal-surface
-mass only when it is there). A conventional aft-tail tractor gets the
-tables below unchanged (tail cases rear, engine and gear forward); a
-canard pusher gets the canard cases and the nose gear forward, the
-engine cases rear. Each case also carries the inertia of the masses
+item (23.361, 23.363), the nose wheel (23.499, 23.479(a)(2)(i)), a main
+gear on the fuselage at its mass item. **Every** cantilever gets the
+landing inertia 23.473(g) (with the horizontal-surface mass where it is),
+and every cantilever without the horizontal surface the flight load
+factors of its masses. A conventional aft-tail tractor gets the tail cases
+rear, engine and nose gear forward; a canard pusher the canard cases and
+the nose gear forward, the engine cases rear. Each case also carries the inertia of the masses
 beyond the free end (`cs23::cantilever_fuselage_loads`); through the
 carry-through every cantilever case is reacted at the spar frames as
 described there. A load point **inside** the cantilever (a canard
 between the nose sections and the spar frame; the nose wheel when there
 is no firewall and the sections begin ahead of it) is not part of the
 RULA resultant, which acts on every cut: its net load (and the 23.427
-torsion, the side load of 23.499) becomes a RUPL point load at the
+torsion, the reaction of a wheel) becomes a RUPL point load at the
 neutral point or at the wheel, which loads
 only the cuts between it and the clamp; the RULA resultant keeps the
 masses beyond the free end. An engine inside the rear cantilever (pusher):
@@ -1977,17 +2422,27 @@ of this kind, at 42 % of the fin MAC (`VERTICAL_TAIL_MASS_CENTER_CHORD_FRACTION`
 and the height of the MAC. Each mass group acts at its centre of gravity, and forces at
 different x are combined into a resultant that keeps the moment.
 
+**Selection.** The tail cases, 23.427, the lateral conditions of a V-tail,
+the flight load factors and the wheel reactions exist for every mass case
+and centre of gravity. Which one is critical depends on the masses of its
+own loading (baggage, passengers), so each candidate is evaluated at every
+section with the line mass of its mass case and only those that are extreme
+at some section enter the deck: the largest and the smallest shear force
+and bending moment; with side load or torsion the largest resultant shear
+force, resultant bending moment and torsion (V-tail: per condition).
+The tail deck keeps its own selection by the net tail load, so the fuselage
+can show a mass case that the tail deck does not have.
+
 Rear segment:
 
 | case | F_V | F_H, M_D | § |
 |---|---|---|---|
-| every tail case that gives the largest or smallest force for some fuselage weight c g beyond the cut, F = L_H,net − n (Σm + c) g with c ≥ 0 (the line masses are not part of Σm) | L_H,net − n Σm g | – | 23.421–425 |
-| unsymmetrical | (1+p)/2 L_H − n m_H g − n Σm g of the largest tail load; p = min(0.8, 1 − 0.1(n+ − 1)) | M_D = (1−p)/2 · \|L_H\| · 4/(3π) · b_H/2 | 23.427(b) |
+| tail cases (selection above) | L_H,net − n Σm g | – | 23.421–425 |
+| unsymmetrical | (1+p)/2 L_H − n m_H g − n Σm g of the tail cases (selection above); p = min(0.8, 1 − 0.1(n+ − 1)) | M_D = (1−p)/2 · \|L_H\| · 4/(3π) · b_H/2 | 23.427(b) |
 | fin gust | n = 1 balancing load of that mass case/CG − Σm g | F_H = L_vt at the VT centre of pressure; M_D = F_H · (z_cp − axis z at x_cp), z_cp from the fin deck if there is one | 23.443 |
 | fin manoeuvre | n = 1 balancing load (VA, CG of the largest download) | as above | 23.441 |
 | full rudder | as the fin manoeuvre | as above (same centre of pressure) | 23.441(a)(1) |
 | full rudder + overswing | as the fin manoeuvre | as above | 23.441(a)(2) |
-| landing | −n_L (m_H + Σm) g, n_L = `landing_inertia_load_factor` (absent: 2.67) | – | 23.473(g) |
 
 Forward segment:
 
@@ -1997,7 +2452,66 @@ Forward segment:
 | 0.75 n+ and 0.75 n− with take-off torque (only when its torque exceeds the maximum continuous one; else covered by (a)(2)) | F_V = −0.75 n m_eng g; M_D = f_c · P_TO/ω_TO | 23.333, 23.361(a)(1), (c) |
 | engine side load | F_H = k m_eng g, k = max(1.33, n+/3), with 1 g vertical (assumption) | 23.363 |
 | gyroscopic loads, thrust, propeller control, stoppage | section "Engine loads" | 23.371, 23.361(a)(3), (b) |
-| nose gear | R_stat = m_max g (x_main − x_cg,fwd)/(x_main − x_nose); vertical 2.25 R_stat at the wheel, plus −2.25 m_eng g (resultant); F_H = 0.7 · 2.25 R_stat; M_D = F_H · (axis z − ground z) | 23.499(c) |
+| nose gear | "Nose wheel" below | 23.499, 23.479(a)(2)(i) |
+
+Both segments:
+
+| case | loads | § |
+|---|---|---|
+| `341 Boe n=…`, `337 Abfang n=…`: flight load factors, on a cantilever without the horizontal surface, per mass case | −n Σm g with the largest and the smallest of n+, n− and the gust factors 1 ± Δn at VC and VD (with the altitude and, for a canard, the airplane lift slope, as the wing cases); loading of the mass case. Also beside the engine cases: 23.361(a)(2) combines the torque with n+ and n− only | 23.333, 23.337, 23.341 |
+| `473 Landung`: landing inertia | −n_L (m_H + Σm) g, gear extended, largest loading; no ground reaction and no lift of a canard on this cantilever (its landing lift would relieve the nose masses) | 23.473(g) |
+
+Limit of all ground cases: the masses get the load factor of the centre of
+gravity. In a landing on the main wheels alone the reaction behind and below
+the centre of gravity (lever e = b + K h) also turns the airplane nose down;
+with the radius of gyration i this changes the load factor at the distance l
+by about n_L e l/i²: less load ahead of the centre of gravity (left out, on
+the safe side for the nose-down moment), **more behind it** (left out, not on
+the safe side for the masses of a long rear fuselage).
+
+**Nose wheel** (forward cantilever; ground cases, gear extended). All
+moments are taken about the fuselage axis at the wheel; a = lever of the
+wheel ahead of the section, h_a = axis z − ground z.
+
+| case | reaction at the wheel | n of the masses | § |
+|---|---|---|---|
+| `479 Bugrad L=2/3`, `L=0`: level landing with inclined reactions, every mass case at its forward centre of gravity | V = (n_L − λ) W s up, D = K n_L W s aft, s = (x_main − x_cg + h K n_L/(n_L − λ))/(x_main − x_nose), h = z_cg − z_ground from the mass breakdown (without one the wing root z, info) | n_L | 23.479(a)(2)(i), App. C |
+| `499 … hinten` | V = 2.25 R_stat, 0.8 V aft | 2.25 | 23.499(a) |
+| `499 … vorn` | V, 0.4 V forward | 2.25 | 23.499(b) |
+| `499 … seitl.` | V, F_H = 0.7 V, M_D = F_H h_a | 2.25 | 23.499(c) |
+
+R_stat = m g (x_main − x_cg,fwd)/(x_main − x_nose), the largest over the
+mass cases. A horizontal force F adds the moment F h_a: forward nose up (same
+sense as V a), aft nose down. s follows from the moments about the centre of
+gravity with both contacts at the same height. λ = 0 gives more bending than
+λ = 2/3 as long as the lift does not act on this cantilever; the lift of a
+canard does, so with a canard the case λ = 2/3 carries its balancing load at
+2/3 W and the stalling speed. The factors 0.8 and 0.4 are from memory of the
+paragraph and still to be checked against its text. **Limits**: the axial
+force itself is not in the deck, only its moment; 23.499(a) and (b) act at
+the axle, whose height is not an input: the ground contact makes the moment
+too large, which is on the safe side for (b) and for the nose-down moment
+of (a); no springback or spin-up loads. The masses get 2.25 g in 23.499
+(the whole static state times 2.25), which relieves the nose-up moment more
+than 1 g would. A main gear on the same cantilever ("Main gear on the
+fuselage") carries the rest of the reactions in these cases: 479
+V = (n_L − λ) W (1 − s) with its drag, 499 V = 2.25 (W − R_stat).
+
+**Main gear on the fuselage** (`nose_gear.main_gear_mass` names an item
+attached to the fuselage; the cantilever whose free side contains it). The
+conditions of "Wing landing cases" with both wheels together: V, D and S of
+both sides at the x of the item, the moments −D h_a and that of V about the
+item (contact point ahead or behind) as a couple, the masses with n; 23.485
+with 0.5 W + 0.33 W to one side and the torsion S h_a; in addition `483
+Hauptrad einseitig`: V and D of one side only (λ = 0), n = n_L/2, torsion
+V y and yawing moment D y with y of the item (extended position, if it has
+one) as the half track: enter the wheel there, the mass centre of a gear leg
+lies further inboard. Limits: no relief of the
+torsion by the rolling inertia; no lift of a canard in these cases; the
+local introduction into frames and gear attachment is not checked; the
+inertia of the wing in this landing has no wing case (info
+`landing_gear_loads`). A main gear between the spar frames is on no
+cantilever: warning, not calculated.
 
 ### Engine loads
 
@@ -2020,7 +2534,8 @@ at the span station of the engine). Power, speed and torque are per engine.
   ideal thrust of the actuator disc. It acts at `axis_z_m`; its moment is
   taken about the fuselage axis or the chord plane of the wing.
 * **Moments**: on the wing M_x and M_y of a PKTL card. In the fuselage
-  decks a couple of two RUPL forces 0.1 m apart beyond the engine, which
+  decks a couple of two RUPL forces at the engine and at most 0.1 m beyond
+  it (closer when a section follows there: none lies between them), which
   gives every cut behind it the exact moment and no shear force.
 * **Torque and side load** have one sign, the one that adds to the
   bending; the sections are symmetric.
@@ -2064,14 +2579,14 @@ side, not only those beyond the free-end section
   items with their loading; mirrored items as a pair at y = 0. It sums to
   the fuselage and fin rows of the breakdown per mass case (check
   `fuselage_line_mass`).
-* **Loading of a case**: the cases with a mass case (tail, 427, fin) take
-  its loading; the cases without (engine 333/361/363, 473(g) landing)
+* **Loading of a case**: the cases with a mass case (tail, 427, fin, 337/341,
+  479) take its loading; the cases without (engine 333/361/363, 473(g) landing)
   take per payload/fuel item the largest loading of all mass cases
-  (conservative); 499(c) takes the heaviest mass case. The ground cases
-  (473(g), 499(c)) put items at their `extended_position`.
+  (conservative); 499 takes the mass case of the largest static reaction. The
+  ground cases (473(g), 479, 499) put items at their `extended_position`.
 * **Inertia load factor**: the vertical factor of the case's resultant
   masses: the tail case's n (23.421–425, 427), 1 (fin cases, 363), n+ /
-  n− (333/361(a)(2)), 0.75 n (361(a)(1)), n_L (473(g)), 2.25 (499(c)).
+  n− (333/361(a)(2)), 0.75 n (361(a)(1)), n_L (473(g), 479), 2.25 (499).
   Inertia F = −n g m (down for n > 0). Lateral inertia of the fuselage
   masses is not applied (fin cases: the side load is reacted at the
   clamp without inertia relief, conservative; 363 is the engine-mount
@@ -2085,9 +2600,12 @@ side, not only those beyond the free-end section
   point mass at a section belongs to that section's cut (free side). The
   torsion of off-centre masses (not mirrored, y ≠ 0) is the moment about
   the x axis −n g Σ m y, added to the horizontal case of the pair.
-* **Resultant unchanged**: the concentrated masses at or beyond the
-  free-end section (empty fuselage/fin items and the fin component mass,
-  as before) stay in the RULA resultant; the RUPL loads carry everything
+* **Resultant**: the concentrated masses at or beyond the
+  free-end section (empty fuselage/fin items, structure, rudder and rudder
+  mass balances of a fin on the fuselage) are in the RULA resultant, taken
+  from the same parts as the lumps (`FuselageLineMass::concentrated`), so none
+  is lost between the two; the horizontal surface with its balances and items
+  is in its net load; the RUPL loads carry everything
   else on the free side: the fuselage structure (also beyond the free
   end: the tail-cone shell behind the tail frame; ahead of the firewall
   there is none), the items inside the segment and payload/fuel items.
@@ -2363,7 +2881,9 @@ cross-section station whose contour differs from the one before.
 The GUI page "Airfoils" shows the contour at a station, with a deflected
 plain flap if one is set (turned about the camber line at the hinge, for
 display). There the airfoil of the station, its thickness and place are
-changed, and stations are added or removed. New airfoils come from
+changed, and stations are added or removed. The airfoils of the project are
+copied and deleted there or on the page "Definitionen", which also renames them
+("Named definitions"). New airfoils come from
 
 * the NACA four-digit formula (NACA Report 824), with the
   closed trailing edge (coefficient −0.1036);
@@ -2535,7 +3055,17 @@ the contours of wing, horizontal surface and fin
 (`project/section_values.rs`, section solver `aero/polar/`, RustFoil: panel
 method with boundary layer). The load calculation only reads what is entered;
 `--apply` enters the computed values and notes solver, Reynolds number and
-reliability in `section_values` of the surface.
+reliability in `section_values` of the surface. The GUI page "Airfoils" has the
+same as a button (*Werte aus der Kontur …*): computed in the background, entered
+and computed values side by side, taken over after a confirmation as one step of
+the undo. For agents: the MCP tool `section_values` (docs/MCP.md).
+
+An entered value can be an estimate made on purpose, e.g. the wing moment of the
+Starship. So each value can stay as entered: a tick per row in the GUI (not set
+where a value is unreliable or far from the entered one: more than 0.03 for a
+moment coefficient, 25 % otherwise), `--keep wing/profile_cm_half` on the command
+line, which warns of such differences, `keep` in the MCP tool. The surface lists
+them in `section_values.kept`.
 
 | Input | Computed from |
 |---|---|
@@ -2592,8 +3122,14 @@ of 2°, and end where the lift no longer rises. The twist is that of
 
 Limits:
 
-* RustFoil (45af0de) gives the maximum lift of NACA sections at Re 6 million 8
-  to 25 % too high. The result is an upper estimate, not a design value.
+* The result is an estimate, not a design value, and may be too high or too low.
+  RustFoil (057aff5) was aligned to measured lift curves: on sections kept out
+  of the fit the maximum lift is off by -0.7 % on average and 4.6 % RMS, at most
+  11 %. From Re 6 million NACA 23012, 23015 and GA(W)-1 come out 5 to 9 % too low.
+* The minimum lift of cambered sections is still 17 to 63 % too large in magnitude.
+* The section of the VariEze canard, GU25-5(11)8, loses its lift in the solver at
+  about 6° at Re 0.8 million; with the former constants of RustFoil it does not.
+  Not held against measurements; the result is marked as uncertain.
 * If the solver has no reliable state before the maximum, the curve ends there
   and the result is marked as uncertain.
 * Inverted, strongly cambered sections (Legacy wing, VariEze canard) separate in
@@ -2604,12 +3140,12 @@ Limits:
 
 | Example | CL_max entered | computed | CL_min entered | computed | first stall upright |
 |---|---|---|---|---|---|
-| Legacy wing | 1.50 | 1.63 | −0.90 | not found | 22 % of the half span |
-| V-tail example, wing | 1.40 | 1.48 | −0.85 | −1.33 | 24 % |
-| VariEze wing | 1.33 | 1.71 | −0.80 | −1.27, uncertain | 64 % |
-| VariEze canard | – | 1.16 | – | not found | 15 % |
-| Starship wing | 1.07 | 0.90, uncertain | −0.80 | −1.16, uncertain | 54 % |
-| Starship forward wing | – | 1.40 | – | −1.38 | 26 % |
+| Legacy wing | 1.50 | 1.46 | −0.90 | not found | 18 % of the half span |
+| V-tail example, wing | 1.40 | 1.29 | −0.85 | −1.16 | 24 % |
+| VariEze wing | 1.33 | 1.49 | −0.80 | −0.67, uncertain | 15 % |
+| VariEze canard | – | 0.65, uncertain | – | not found | 15 % |
+| Starship wing | 1.07 | 0.77 | −0.80 | −1.07 | 54 % |
+| Starship forward wing | – | 1.26 | – | −1.15 | 26 % |
 
 The VariEze canard stalls long before the wing and limits the lift of the
 airplane; the entered 1.33 is therefore no contradiction to 1.71.
@@ -2702,7 +3238,7 @@ Dutch roll but two real roots, one of them growing.
 
 | Example | short period ω0 / ζ | phugoid period / ζ | Dutch roll ω0 / ζ without fuselage | roll T½ | spiral without fuselage T½ |
 |---|---|---|---|---|---|
-| Legacy | 6.4 1/s / 0.51 | 64 s / 0.09 | 4.6 1/s / 0.06 | 0.04 s | 83 s |
+| Legacy | 6.4 1/s / 0.51 | 64 s / 0.11 | 4.6 1/s / 0.06 | 0.04 s | 83 s |
 | V-tail example | 5.9 1/s / 0.76 | 53 s / 0.09 | 3.0 1/s / 0.00 | 0.09 s | 1100 s |
 | VariEze | 7.7 1/s / 0.41 | 43 s / 0.08 | 3.8 1/s / 0.07 | 0.05 s | neutral |
 | Starship | 3.6 1/s / 0.39 | 99 s / 0.05 | 3.0 1/s / 0.07 | 0.17 s | 700 s |
@@ -2736,23 +3272,58 @@ roughness, interference. They enter as the empirical penalty
 
 | Field | Meaning |
 |---|---|
-| `fraction` | share of the computed parasite drag (sections, fins, fuselage) at every C_L added for interference, cooling, gaps, leakage and protuberances |
+| `fraction` | share of the computed parasite drag (sections, fins, fuselage) at every C_L added for interference, cooling, gaps, leakage, protuberances and turbulent flow (the sections are computed with free transition on a smooth surface) |
+| `induced_fraction` | optional: share of the computed induced drag added for what grows with the lift: trim, interference between wing and fuselage, separation |
 | `landing_gear_area_m2` | drag area D/q of the landing gear in flight, 0 when retracted. Complete fixed gears of a 1360 kg (3000 lb) airplane had 13 to 98 lb at 100 mph, D/q 0.05 to 0.36 m², fittings and interference about 44 % of it (NACA Report 485, abstract) |
 | `other_area_m2` | drag area of anything else |
+
+#### Penalty from measured points
+
+`mulabit project drag-fit [--apply] p.json`, or the section "Zuschlag aus
+Messpunkten" of the page "Flugleistungen", finds both shares from measured
+points (`project/drag_fit.rs`). The points are entered in
+`aerodynamics.drag_measurements`, of the airplane itself or of a similar one:
+
+| Field | Meaning |
+|---|---|
+| `polar` | points C_L, C_D of a measured polar, with `reference_area_m2` (absent: wing area) |
+| `flights` | steady level flights: pressure altitude, true airspeed, mass, shaft power of all engines, optional temperature; C_L = 2 m g/(ρ V² S), C_D = 2 η P/(ρ V³ S) with `propeller_efficiency` (absent: that of `performance`) |
+| `known_area_m2` | drag area measured too but known by itself, such as a fixed gear: taken off first |
+| `speed_kmh` | speed for the Reynolds numbers of the computed drag (wind tunnel); absent: VC |
+
+Least squares of C_D = (1 + `fraction`) C_D,parasite + (1 + `induced_fraction`)
+C_D,induced + known area / S. Two shares need three points and a largest C_L of
+at least 1.5 times the smallest one; otherwise the induced share stays as
+entered. A negative share is set to zero. The program changes the penalty only
+with `--apply` or the button; landing gear and other areas stay.
+
+| Example | Points | `fraction` | `induced_fraction` | Mean deviation |
+|---|---|---|---|---|
+| Legacy | 44 cruise points of the handbook in 11 means | 0.544 | 0.789 | 1.6 % (4.4 % of the single points) |
+| VariEze | NASA wind tunnel, full-scale airplane | 0.379 | 0.469 | 3.4 % |
+| Starship | 10 values of the cruise tables | 1.415 | 0 | 1.3 % |
+| V-tail example | 9 cruise points of the Bonanza E33A | 1.100 | 0.485 | 2.7 % |
+
+**For a new design without measured points** 40 to 110 % on the parasite and
+50 to 80 % on the induced drag is the range of these single-engine airplanes;
+the wind-tunnel model at the lower end had neither propeller nor cooling air.
+The Starship lies above it because its nacelles are not computed. The shares
+are no physical split: they also take up errors of the computed drag, of the
+assumed propeller efficiency and of the power.
 
 Without the penalty the result is a lower bound. The horizontal surface
 carries the load of the angle of attack and the twist, not that of the trim.
 
 | Example | C_L at VC | wing | horizontal / canard | fin | fuselage | induced (e) | total |
 |---|---|---|---|---|---|---|---|
-| Legacy | 0.141 | 0.0059 | 0.0008 | 0.0005 | 0.0050 | 0.0012 (0.65) | 0.0134 |
-| V-tail example | 0.204 | 0.0050 | 0.0011 | – | 0.0032 | 0.0031 (0.69) | 0.0124 |
-| VariEze | 0.248 | 0.0046 | 0.0022 | 0.0005 | 0.0044 | 0.0023 (0.94) | 0.0139 |
-| Starship | 0.143 | 0.0033 | 0.0006 | 0.0006 | 0.0032 | 0.0016 (0.61) | 0.0092 |
+| Legacy | 0.141 | 0.0058 | 0.0008 | 0.0004 | 0.0050 | 0.0012 (0.65) | 0.0133 |
+| V-tail example | 0.204 | 0.0049 | 0.0011 | – | 0.0032 | 0.0031 (0.69) | 0.0123 |
+| VariEze | 0.248 | 0.0045 | 0.0021 | 0.0005 | 0.0044 | 0.0023 (0.94) | 0.0138 |
+| Starship | 0.143 | 0.0033 | 0.0006 | 0.0006 | 0.0032 | 0.0016 (0.61) | 0.0091 |
 
 The Oswald factor is lower at the small C_L of VC: the washout of the wing
 gives induced drag of its own. The Legacy has L/D 10.5 at VC (C_L 0.14) and
-21 at C_L 0.5 (e 0.85): at VC the drag of profiles and fuselage dominates. The V-tail is counted as horizontal surface.
+21 at C_L 0.5 (e 0.85), both without the penalty: at VC the drag of profiles and fuselage dominates. The V-tail is counted as horizontal surface.
 Run time 8 to 28 s.
 
 ### Performance
@@ -2837,32 +3408,51 @@ Limits: section drag at the Reynolds numbers of VC for every speed; η constant
 without blade data; no compressibility (the Starship flies at Mach 0.6); horizontal surface
 untrimmed.
 
-Examples, with assumed values (`performance.note`, `drag_penalty.note`): a
-penalty of 25 % of the computed parasite drag for all, landing gear 0.15 m²
-for the fixed gear of the V-tail example, 0.05 m² for the VariEze, none for
-the retractable gears. Not tuned to known speeds.
+Examples, with the penalties of "Penalty from measured points" and assumed
+engine and propeller data (`performance.note`). Values not used for the fit:
+
+| | published | computed |
+|---|---|---|
+| **Legacy**, 998 kg: best L/D | about 12 (handbook, glide 2 NM per 1000 ft) | 12.8 |
+| speed at 2400 m | 444 km/h "typical cruise" (data sheet) | 446 km/h with full throttle |
+| largest speed | 475 km/h (altitude not stated) | 459 km/h at sea level |
+| climb at sea level | 10.2 to 11.2 m/s (data sheets) | 13.6 m/s |
+| take-off roll / landing roll | 244 to 259 m / 274 m | 240 m / 217 m |
+| service ceiling | 5490 m | 7730 m |
+| **VariEze**, 476 kg: climb at sea level | 8.1 m/s (designer's data sheet) | 8.8 m/s |
+| speed at 2400 m, 75 % power, or full throttle at 900 m | 313 / 320 km/h (designer's newsletter) | 288 km/h full throttle with the chosen 30° blade, 324 km/h with 34° |
+| **Starship**, 6758 kg: climb at sea level | 14.0 m/s (flight manual) | 15.5 m/s |
+| largest speed | 620 km/h at 6700 m (5670 kg, 9 % less power) | 657 km/h at 7000 m |
+| service ceiling | 10 900 m | above 11 000 m |
+| best glide | 10.3 at 240 km/h, propellers feathered | 14.3 without the propellers |
+| **V-tail example** beside the Bonanza (retracted gear): climb at sea level | 6.1 m/s (E33A, 1497 kg) | 5.8 m/s (fixed gear, 1542 kg) |
+| best glide | 10.6 (E33A, propeller windmilling) | 10.5 (fixed gear, without propeller) |
+| service ceiling | 5330 to 5440 m (V35B) | 4750 m |
+
+The climb of the Legacy is still 20 to 35 % too good: the computed propeller
+and the engine have no losses for the installation at low speed (cooling air
+in the climb).
 
 | Example (mass case) | best L/D | V max at cruise altitude | service ceiling | range at best L/D, 45 min reserve | take-off to 15 m (roll) | landing from 15 m (roll) | constant η: V max, take-off to 15 m | without drag penalty: V max, best L/D |
 |---|---|---|---|---|---|---|---|---|
-| Legacy (B, 998 kg) | 19.4 | 488 km/h at 2400 m | 9750 m | 3110 km | 350 m (240) | 660 m (220) | 475 km/h, 340 m | 524 km/h, 21.3 |
-| V-tail example (A, 1542 kg) | 13.8 | 317 km/h at 2400 m | 6420 m | 1730 km | 430 m (270) | 650 m (210) | 310 km/h, 450 m | 414 km/h, 20.3 |
-| VariEze (A, 476 kg) | 17.0 | 286 km/h at 2400 m | 8300 m | 2290 km | 600 m (440) | 930 m (290) | 317 km/h, 390 m | 317 km/h, 25.8 |
-| Starship (A, 6758 kg) | 20.4 | 670 km/h at 7600 m | above 11 km | 4530 km | 720 m (550) | 1160 m (430) | 649 km/h, 630 m | 722 km/h, 22.9 |
+| Legacy (B, 998 kg) | 12.8 | 446 km/h at 2400 m | 7730 m | 2140 km | 370 m (240) | 600 m (220) | 433 km/h, 370 m | 526 km/h, 21.4 |
+| V-tail example (A, 1542 kg) | 10.5 | 290 km/h at 2400 m | 4750 m | 1330 km | 480 m (270) | 600 m (210) | 283 km/h, 505 m | 415 km/h, 20.4 |
+| VariEze (A, 476 kg) | 15.2 | 288 km/h at 2400 m | 7560 m | 2050 km | 610 m (440) | 870 m (290) | 324 km/h, 395 m | 317 km/h, 26.0 |
+| Starship (A, 6758 kg) | 14.3 | 653 km/h at 7600 m | above 11 km | 2790 km | 740 m (560) | 1090 m (430) | 635 km/h, 655 m | 879 km/h, 23.0 |
 
 A fixed propeller is a compromise between take-off and cruise. For it the
 performance also lists eight neighbouring blade angles in steps of 2°. VariEze example:
 
 | Blade angle | V max at 2400 m | climb at sea level | take-off to 15 m |
 |---|---|---|---|
-| 26° | 251 km/h | 7.0 m/s | 550 m |
-| 28° | 268 km/h | 8.3 m/s | 550 m |
-| **30°** (chosen) | 286 km/h | 9.0 m/s | 600 m |
-| 32° | 303 km/h | 8.1 m/s | 640 m |
-| 34° | 320 km/h | 7.3 m/s | 680 m |
+| 26° | 250 km/h | 6.6 m/s | 560 m |
+| 28° | 269 km/h | 7.9 m/s | 560 m |
+| **30°** (chosen) | 288 km/h | 8.8 m/s | 610 m |
+| 32° | 306 km/h | 8.0 m/s | 650 m |
+| 34° | 324 km/h | 7.2 m/s | 690 m |
 
-Without the drag penalty the VariEze would reach 317 km/h: the fixed gear, the
-cooling and the interference are what the computed drag lacks. Run time 8 to
-26 s.
+At 30° the speed limit of the propeller, not the drag, sets the speed of the
+VariEze. Run time 8 to 26 s.
 
 ### Fuselage in the lattice
 
@@ -3019,6 +3609,7 @@ symmetric = flap, wing antisymmetric = aileron.
 | `nested` | wing flap only (default false): the retracted flap lies under the wing ahead of the rear web (Fowler or slotted flap on tracks). Its leading edge takes the place of the hinge line, `hinge_behind_web` does not apply. The travel aft is taken from a split airfoil in the middle of the flap span ("Split airfoils", info `fowler_travel`); without one it is not modelled (info `nested_flap`) |
 | `motion`, `cm_slope` | symmetric/antisymmetric; moment slope (wing deck, as before) |
 | `hinges` | two or more supports `{"y_m", "support", "stiffness_n_per_m", "rotation_stiffness_n_m_per_rad"}`, overhangs on both sides allowed. `support`: `"hinge"` (default, forces only) or `"track"` (front and rear roller of a flap on tracks: force normal to the surface and moment about the span axis); one kind per surface. The stiffnesses are those of the fitting (bracket, rib, bearing); **absent: rigid**. Two hinges are statically determinate, everything else see "More than two supports" |
+| `ribs` | ribs of the surface besides those at its hinges (`y_m`, `label`), for the panels of its skin; absent: ribs at the hinges and at both ends only ("Panel boundaries") |
 | `actuator` | optional `{"y_m", "horn_arm_m"}`; `y_m` defaults to the **inner support**; without `horn_arm_m` the actuator load is reported as a moment. On tracks only the station of the drive: the tracks take the moment, the force along the track is not computed |
 | `deflection_limits_deg` | `trailing_edge_down_deg`, `trailing_edge_up_deg` (flap: down = landing position) |
 | `mass` | `mass_kg`, `cg_chord_fraction` (of the surface chord aft of the hinge line) |
@@ -3045,7 +3636,7 @@ viscous reduction):
 | aileron | 23.455(a)(1) neutral at VA, VD (n_max) and VC (n_min), per mass case; 23.455(a)(2)(i) full deflection at VA, (ii) δ·VA/VC at VC, (iii) δ/3 at VD (conservative), each up and down, with 2/3 n_max (23.349) |
 | flap | 23.345(a) at VF with n_flaps (`flap_load_factor`) and full deflection; ±25 ft/s gust at VF (23.345(a)(2)); head-on gust 25 ft/s without slipstream (reference); with `engine.propeller` the slipstream cases 23.345(d)(1) head-on gust + slipstream of 75 % maximum continuous power and 23.345(d)(2) slipstream of the take-off power (see "Propeller slipstream on the flaps"); 23.457 designs the flaps for these |
 | elevator | every generated HT case (23.421–23.425): the tail angle from the tail lift, the deflection from the elevator angle of the case |
-| rudder | 23.441(a)(1) full deflection at VA both sides; 23.441(a)(2) the same with the 22.5° overswing sideslip against it (in the thin-airfoil c_n it lowers the rudder load, so (a)(1) governs the rudder); 23.441(a)(3) 15° sideslip with the rudder neutral; 23.443 fin gust at VC (the fin deck carries the same fin loads) |
+| rudder | 23.441(a)(1) full deflection at VA both sides; 23.441(a)(2) the same with the 22.5° overswing sideslip against it (in the thin-airfoil c_n it lowers the rudder load, so (a)(1) governs the rudder); 23.441(a)(3) 15° sideslip with the rudder neutral; 23.443 fin gust at VC (the fin deck carries the same fin loads); 23.367 engine failure (engines on the wing): the state at the largest fin load, sideslip (with the yawing velocity) and trimming rudder in the same direction. Only that state: a slower speed with a larger rudder angle but a smaller fin load is no case of its own |
 | all with `mass` | 23.393(b): K·W parallel to the hinge line (K = 24 vertical, 12 horizontal surfaces) |
 
 Distribution: chordwise the parabola of App. A A23.11(c)(1)(v) (3w̄ at
@@ -3189,8 +3780,16 @@ hinge moment of each case. Legacy (assumption: dual sticks and pedals):
 **Strength.** With `structure` the surface section is analysed at the
 supports, the actuator and the largest moment in every bay between two
 supports (section tables from the cards, `section::solve_station`,
-`strength::evaluate`): loads LIMIT, j only in the RF/MoS. Torsion is
-applied about the hinge line, not the section shear centre.
+`strength::evaluate`): loads LIMIT, j only in the RF/MoS. The beam counts its
+torsion T about the hinge line, the section analysis lets the shear force act
+at the shear centre of the section. The torsion of the section is therefore
+T_sc = T − Q x_sc (T positive for an upward force behind the axis, Q positive
+up, x_sc behind the hinge line), on both sides of a support with the Q of that
+side; the larger amount counts. x_sc comes from a solution of the same section
+under a unit shear force (`control_surfaces[].stations[].shear_centre_x_m`).
+Hinge reactions act on the hinge line, so they are moved in the same way.
+Limit: the beam on more than two supports keeps its elastic axis on the hinge
+line.
 
 **Feedback to the parent.** Per case and hinge the surface beam gives
 the reactions R1, R2 (normal to the surface) and the hinge moment H,
@@ -3229,7 +3828,7 @@ the trailing edge is nose-down, M_y = −H). Forces to 0.1 N, moments to
 | flap 23.345(a)(1) at VF, n_flaps; 23.345(a)(2) gusts at VF | wing `Klappen VF`; wing `Klappen VF Boe`, same sign |
 | elevator, every HT case | the HT case of the same title |
 | rudder 23.441(a)(1) full deflection, (a)(2) with overswing | fin deck `441 SLW Ruder voll VA` / `441 SLW Ruder+Schieben VA`: the deflection whose sign equals the fin case's τδ |
-| rudder 23.441(a)(3) sideslip, 23.443 gust | fin deck `441 SLW 15 Grad Schieben VA`, `443 SLW-Boe VC …` |
+| rudder 23.441(a)(3) sideslip, 23.443 gust, 23.367 engine failure | fin deck `441 SLW 15 Grad Schieben VA`, `443 SLW-Boe VC …`, `367 …` (same title) |
 
 Not combined (the parent has no case with these conditions; their
 reactions stay reported only): aileron rolling at VC (23.455(a)(2)(ii))

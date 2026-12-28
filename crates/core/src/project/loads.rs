@@ -155,6 +155,24 @@ pub struct ResolvedLoads {
     pub report: Option<RegulationReport>,
 }
 
+impl ResolvedLoads {
+    /// The first case of the wing (of the first mass case, whose sections come
+    /// first in the deck) and of every tail, no others: enough where only the
+    /// sections count, not their stresses.
+    pub(crate) fn first_cases(&self) -> ResolvedLoads {
+        // the first of equal minima
+        let wing = self.wing.iter().min_by_key(|c| c.mass_case);
+        ResolvedLoads {
+            wing: wing.cloned().into_iter().collect(),
+            horizontal_tail: self.horizontal_tail.iter().take(1).cloned().collect(),
+            vertical_tail: self.vertical_tail.iter().take(1).cloned().collect(),
+            fuselage: Vec::new(),
+            control_surfaces: Vec::new(),
+            report: None,
+        }
+    }
+}
+
 /// One generated load case, for the report (GUI table, listing).
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeneratedCase {

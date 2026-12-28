@@ -10,6 +10,10 @@ is sheet metal.
 Project view of the GUI with `VTAIL4_PROJECT.json`: RF at limit loads with the
 factor 1.5 in the evaluation, smallest value of strength and stability.
 
+Zone mass of the sized lay-ups 94.2 kg for both halves. Smallest RF 1.001
+(panel buckling, spar cap of the V-tail); damage tolerance 1.015 (spar cap of
+the wing). Details: `SOURCES.md`, "Tested materials and present lay-ups".
+
 > **Not manufacturer data, not a strength substantiation.** The example only
 > demonstrates the program. Do not use it for certification, construction,
 > repair or operation of an aircraft. "Beechcraft" and "Bonanza" are names of

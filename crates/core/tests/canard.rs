@@ -61,6 +61,7 @@ fn canard_aircraft(role: HorizontalSurfaceRole) -> Aircraft {
         engine_failure: None,
         canard_wash: Default::default(),
         gust_altitude: None,
+        landing_mass_kg: None,
     }
 }
 
@@ -156,7 +157,7 @@ fn canard_gust_and_elevator_use_the_upwash() {
     let alpha_wing = wing_lift / (q * 5.0 * 4.7);
     let alpha_c = 1.06 * alpha_wing + 1.0f64.to_radians();
     let tau_delta = (balance / (q * 1.2 * 5.25) - alpha_c).to_degrees();
-    assert!((ac.elevator_effective_deg(balance, wing_lift, 280.0, 0.0) - tau_delta).abs() < 1e-9);
+    assert!((ac.elevator_effective_deg(balance, wing_lift, 280.0) - tau_delta).abs() < 1e-9);
 }
 
 #[test]
@@ -201,9 +202,11 @@ fn surface_loads_go_to_the_cantilever_of_their_point() {
         3.0,
     );
     assert!(rear.iter().all(|l| !l.title.starts_with("Canard")));
-    // rear: only the landing inertia, without the canard mass
-    assert_eq!(rear.len(), 1);
-    assert_eq!(rear[0].vertical_force_n, 0.0);
+    // rear: only the inertia at the largest and smallest flight load factor
+    // and at the landing, without the canard mass (no other mass here)
+    let titles: Vec<&str> = rear.iter().map(|l| l.paragraph).collect();
+    assert_eq!(titles, ["23.333, 23.341", "23.333, 23.341", "23.473(g)"]);
+    assert!(rear.iter().all(|l| l.vertical_force_n == 0.0));
     let down = forward
         .iter()
         .find(|l| l.title.starts_with("Canard "))
@@ -248,15 +251,16 @@ fn varieze_canard_loads_are_routed_by_position() {
     // canard cases: forward cantilever (and through the carry-through from
     // the forward side), never on the rear cantilever
     assert!(on("forward", "Canard ") >= 1);
-    assert!(on("forward", "427 ") == 1);
+    assert!(on("forward", "427(b) ") >= 1);
     assert_eq!(on("rear", "Canard "), 0);
-    assert_eq!(on("rear", "427 "), 0);
+    assert_eq!(on("rear", "427(b) "), 0);
     assert_eq!(on("rear", "HLW "), 0);
     // pusher engine: rear cantilever
     assert!(on("rear", "333/361") == 2 && on("rear", "363 ") == 1);
     assert_eq!(on("forward", "333/361"), 0);
-    // nose gear: forward
-    assert_eq!(on("forward", "499 "), 1);
+    // nose gear: forward, aft, forward and side load
+    assert_eq!(on("forward", "499 "), 3);
+    assert_eq!(on("rear", "499 "), 0);
     for case in fuselage
         .iter()
         .filter(|c| name(c.segment) == "carry_through")
@@ -291,7 +295,11 @@ fn varieze_routed_cases_are_in_equilibrium() {
         .filter(|c| segments[c.segment].name == "forward" && c.title.starts_with("Canard "))
     {
         let title = case.title.trim_start_matches("Canard ");
-        let tail = tails.iter().find(|t| t.title == title).unwrap();
+        // the fuselage also takes mass cases that are not extreme for the
+        // canard deck
+        let Some(tail) = tails.iter().find(|t| t.title == title) else {
+            continue;
+        };
         assert_eq!(case.vertical_force_n, 0.0, "{}", case.title);
         let surface: Vec<_> = case
             .point_loads
@@ -354,7 +362,9 @@ fn nose_wheel_reaction_loads_only_the_sections_behind_the_wheel() {
         .loads
         .fuselage
         .iter()
-        .find(|c| segments[c.segment].name == "forward" && c.title.starts_with("499 "))
+        .find(|c| {
+            segments[c.segment].name == "forward" && c.title == "499 Bugrad 2.25-fach + seitl."
+        })
         .unwrap();
     let wheel = built
         .project

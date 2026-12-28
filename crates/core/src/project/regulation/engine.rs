@@ -24,7 +24,7 @@
 //! pitch velocity) are listed in docs/PROJECT.md "Engine loads".
 
 use super::cs23::{
-    mean_engine_torque_n_m, Aircraft, EngineMoments, FinLoad, FuselageLoad, SurfacePoint,
+    mean_engine_torque_n_m, Aircraft, FinLoad, FreeMoments, FuselageLoad, SurfacePoint,
     ENGINE_SIDE_LOAD_FACTOR, ENGINE_SIDE_LOAD_FACTOR_FRACTION, ENGINE_SIDE_LOAD_VERTICAL_FACTOR,
     LEVEL_FLIGHT_LOAD_FACTOR, TAKEOFF_TORQUE_FLIGHT_LOAD_FRACTION,
 };
@@ -265,7 +265,7 @@ pub fn fuselage_cases(
         .map(|c| {
             let side_force = c.side * side_kg * G0;
             let nose_up = c.gyroscopic_n_m[0] - if c.thrust { thrust_moment } else { 0.0 };
-            let moments = EngineMoments {
+            let moments = FreeMoments {
                 x_m: engine_x_m,
                 nose_up_n_m: nose_up,
                 yawing_n_m: c.gyroscopic_n_m[1],
@@ -281,14 +281,18 @@ pub fn fuselage_cases(
                 inertia_load_factor: c.load_factor,
                 mass_case: None,
                 ground: false,
-                surface_point: (c.side != 0.0 && inside_kg > 0.0).then_some(SurfacePoint {
-                    x_m: side_x_m,
-                    vertical_force_n: 0.0,
-                    horizontal_force_n: side_force,
-                    torsion_moment_n_m: 0.0,
-                }),
-                engine_moments: (moments.nose_up_n_m != 0.0 || moments.yawing_n_m != 0.0)
-                    .then_some(moments),
+                surface_points: Vec::from_iter((c.side != 0.0 && inside_kg > 0.0).then_some(
+                    SurfacePoint {
+                        x_m: side_x_m,
+                        vertical_force_n: 0.0,
+                        horizontal_force_n: side_force,
+                        torsion_moment_n_m: 0.0,
+                    },
+                )),
+                alternatives: None,
+                free_moments: Vec::from_iter(
+                    (moments.nose_up_n_m != 0.0 || moments.yawing_n_m != 0.0).then_some(moments),
+                ),
             }
         })
         .collect()
@@ -483,9 +487,10 @@ pub fn failure_load(ac: &Aircraft) -> Option<FinLoad> {
         for m in 0..ac.masses.len() {
             for (c, cg) in ac.cgs.iter().enumerate() {
                 let x = cg.at_mass(m);
+                let force_slope_n = q * fin.area_m2 * ac.aero.fin_lift_slope_per_rad;
                 let Some(peak) = failure_peak(
                     failure.yawing_moment_n_m(ac.rho0, speed, x),
-                    q * fin.area_m2 * ac.aero.fin_lift_slope_per_rad,
+                    force_slope_n,
                     fin.center_of_pressure_x_m - x,
                     speed / KMH_PER_MS,
                     ac.masses[m].mass_kg * ac.yaw_radius_m().powi(2),
@@ -507,6 +512,7 @@ pub fn failure_load(ac: &Aircraft) -> Option<FinLoad> {
                         mass_ratio: None,
                         alleviation: None,
                         rudder_effective_deg: peak.rudder_rad / failure.rudder_share / DEG_TO_RAD,
+                        sideslip_rad: peak.side_force_n / force_slope_n - peak.rudder_rad,
                     });
                 }
             }

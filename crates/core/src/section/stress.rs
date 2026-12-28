@@ -636,6 +636,23 @@ pub(crate) fn gauss(m: &mut [Vec<f64>], b: &mut [Vec<f64>]) -> Result<(), WalkEr
     Ok(())
 }
 
+/// Stresses at a contour point between the ends of a segment: a segment of
+/// a curved wall is long (a fuselage skin from crown to belly), and its loads
+/// are not linear between the ends. Not in the original program.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SegmentPoint {
+    /// Arc length from the segment start [cm]
+    pub arc_length_cm: f64,
+    /// Point of the outer contour [cm]
+    pub x_cm: f64,
+    pub y_cm: f64,
+    /// As the values of the same name at the ends of [`Segment`]
+    pub sigma_n_per_cm2: f64,
+    pub shear_flow_n_per_cm: f64,
+    pub sigma_torsion_n_per_cm2: f64,
+    pub sigma_shear_n_per_cm2: f64,
+}
+
 /// One contour segment (row of the segment table, or a connector).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Segment {
@@ -691,6 +708,18 @@ pub struct Segment {
     pub load_case_start: usize,
     pub utilization_end: Option<f64>,
     pub load_case_end: usize,
+    /// Largest J at the contour points between the ends and its load case,
+    /// where it exceeds that of both ends; else None and 0. In a skin from
+    /// crown to belly both ends are free of shear and the largest shear flow
+    /// lies between them. Not in the original program.
+    pub utilization_between: Option<f64>,
+    pub load_case_between: usize,
+    /// Contour points between the ends, in contour order (web segments and
+    /// connectors: none).
+    pub path: Vec<SegmentPoint>,
+    /// Arc length on the outer contour, on which the end points lie [cm]
+    /// (web segments and connectors: 0)
+    pub contour_arc_cm: f64,
 }
 
 /// Cell (listing `ZELLE k  A QCM`).
@@ -722,7 +751,7 @@ pub struct TorsionDetail {
 }
 
 /// Row of the DESIGN LOADCASE table.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DesignLoadCase {
     pub load_case: usize,
     /// Utilization J and its normal (JN) and shear (JT) parts
@@ -731,8 +760,21 @@ pub struct DesignLoadCase {
     pub utilization_shear: f64,
 }
 
-/// Stress ratios of a segment row, see [`StressReport::row_stress_ratios`].
-pub type RowRatios = [f64; 6];
+/// Stress ratios at one point of a segment: stress per unit load and
+/// allowable stress [1/(N m), 1/N, 1/N].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PointRatios {
+    /// Normal stress per MX.
+    pub normal_of_moment: f64,
+    /// Shear stress per Q.
+    pub shear_of_force: f64,
+    /// Normal stress per Q (window row, else 0).
+    pub normal_of_force: f64,
+}
+
+/// Stress ratios of a segment row at its start, at the contour points of its
+/// path and at its end, see [`StressReport::row_stress_ratios`].
+pub type RowRatios = Vec<PointRatios>;
 
 /// Stress result of a station.
 #[derive(Clone, Debug, PartialEq)]
@@ -751,9 +793,18 @@ pub struct StressReport {
     pub cells: Vec<Cell>,
     /// All segments in stream order (including connectors)
     pub segments: Vec<Segment>,
+    /// Design load cases of the segment ends, the table of the listing.
     pub design_load_cases: Vec<DesignLoadCase>,
-    /// MAXIMUM SAFETY FACTOR (= largest utilization) and its load case.
-    /// None = not evaluated: no segment has allowable stresses.
+    /// MAXIMUM SAFETY FACTOR of the listing: largest utilization at the
+    /// segment ends and its load case, as in the original program. None = not
+    /// evaluated.
+    pub end_max_utilization: Option<f64>,
+    pub end_max_utilization_load_case: usize,
+    /// Largest utilization at the ends and the contour points between them
+    /// with its stress ratios; the strength evaluation takes it. None = not
+    /// evaluated: no segment has allowable stresses.
+    pub governing: Option<DesignLoadCase>,
+    /// Utilization and load case of `governing`.
     pub max_utilization: Option<f64>,
     pub max_utilization_load_case: usize,
     /// The original would stop (> 60 rows or > 10 design load cases)
@@ -763,11 +814,9 @@ pub struct StressReport {
     pub zero_allowable_segments: usize,
     /// Twist, GJ, mass per length (Bredt part)
     pub torsion: TorsionDetail,
-    /// Ratios per printed segment row (index 0 = row 1): SIGMA1, SIGMA2 per
-    /// MX and allowable stress, TAU1, TAU2 per Q and allowable stress (None:
-    /// segment without allowables). The fuselage's vertical run stores them,
-    /// the horizontal run superposes them per load-case pair. The last two:
-    /// SIGMA1, SIGMA2 per Q (window row, else 0).
+    /// Ratios per printed segment row (index 0 = row 1; None: segment without
+    /// allowables). The fuselage's vertical run stores them, the horizontal
+    /// run superposes them per load-case pair.
     pub row_stress_ratios: Vec<Option<RowRatios>>,
     /// Bending stress at the extreme fibres: [largest, smallest distance v
     /// from the neutral axis], with the reference modulus [N/cm^2]; columns
@@ -1455,6 +1504,7 @@ pub fn section_stress(
     // ---- segment table ----
     let mut segments = Vec::new();
     let mut design: Vec<DesignLoadCase> = Vec::new();
+    let mut governing_design: Option<DesignLoadCase> = None;
     let mut limit = false;
     let (mut max_j, mut max_lc) = (None::<f64>, 0usize);
     let (mut pos, mut cell, mut zone, mut cell_first_zone) = (0usize, 0usize, 0usize, 0usize);
@@ -1507,6 +1557,8 @@ pub fn section_stress(
         };
         let window_segment = window.as_ref().map(|w| (w, w.segments[stream_index]));
         let on_roof = window_segment.is_some_and(|(_, segment)| segment.chord == 1);
+        let path = walk.segment_paths.get(stream_index);
+        let contour_arc_cm = path.map_or(0.0, |p| p.contour_arc_cm);
         stream_index += 1;
         if g.laminate == OPENING_LAMINATE {
             // no wall: not a row of the table; the flow runs on (zero
@@ -1562,6 +1614,38 @@ pub fn section_stress(
         let (flow1, flow2) = (flow_at_start, flow_at_end);
         flow_at_start = flow_at_end;
         let lower_walls = walls.as_ref().filter(|_| !on_roof);
+        let path: Vec<SegmentPoint> = path
+            .iter()
+            .flat_map(|p| &p.points)
+            .map(|p| {
+                let distance = (p.y_cm * na_cos - p.x_cm * na_sin) - d_na;
+                let mut sigma =
+                    -(modulus * distance * eref_curvature * CM_PER_M / tab.e_ref_n_per_cm2);
+                let mut flow = (p.ea_y * coefs.y - p.ea_x * coefs.x - p.ea * coefs.constant)
+                    * neg_inv_det
+                    + zone_start_flow;
+                let mut sigma_shear = 0.0;
+                if let Some((w, segment)) = &window_segment {
+                    // the flow of a chord is known at the segment ends only
+                    flow = flow1 + (flow2 - flow1) * p.arc_length_cm / g.arc_length_cm;
+                    if input.mode != SectionMode::Horizontal {
+                        let per_load = w.solution.sigma_per_load(segment.chord, modulus, p.y_cm);
+                        sigma = mx * per_load[0];
+                        sigma_shear = q * per_load[1];
+                    }
+                }
+                SegmentPoint {
+                    arc_length_cm: p.arc_length_cm,
+                    x_cm: p.x_cm,
+                    y_cm: p.y_cm,
+                    sigma_n_per_cm2: sigma,
+                    shear_flow_n_per_cm: flow,
+                    sigma_torsion_n_per_cm2: lower_walls
+                        .map_or(0.0, |w| mt * w.sigma_per_torque(modulus, p.x_cm, p.y_cm)),
+                    sigma_shear_n_per_cm2: sigma_shear,
+                }
+            })
+            .collect();
         let mut seg = Segment {
             cell,
             zone,
@@ -1593,6 +1677,10 @@ pub fn section_stress(
             load_case_start: 0,
             utilization_end: None,
             load_case_end: 0,
+            utilization_between: None,
+            load_case_between: 0,
+            path,
+            contour_arc_cm,
         };
         if seg.connector {
             segments.push(seg);
@@ -1603,7 +1691,11 @@ pub fn section_stress(
         let tau_allow = tab.laminates.tau_allow_n_per_cm2[lam_index];
         // horizontal fuselage run: ratios of the same row from the vertical
         // run (both runs walk the same contour, so the rows correspond)
-        let vertical_ratios = vertical.get(row_ratios.len()).copied().flatten();
+        let points = seg.path.len() + 2;
+        let vertical_ratios = vertical
+            .get(row_ratios.len())
+            .and_then(Option::as_ref)
+            .filter(|row| row.len() == points);
         let pair_without_vertical =
             input.mode == SectionMode::Horizontal && vertical_ratios.is_none();
         if sigma_allow == 0.0 || tau_allow == 0.0 || pair_without_vertical {
@@ -1617,87 +1709,119 @@ pub fn section_stress(
             }
             continue;
         }
-        let vertical_ratios = vertical_ratios.unwrap_or_default();
         // reference: MX/Q envelope before the fuselage reordering
-        let r_sigma1 = per_unit_load(sig1, input.moment_x_ref_n_m) / sigma_allow;
-        let r_sigma2 = per_unit_load(sig2, input.moment_x_ref_n_m) / sigma_allow;
-        let r_tau1 = per_unit_load(tau1, input.shear_force_ref_n) / tau_allow;
-        let r_tau2 = per_unit_load(tau2, input.shear_force_ref_n) / tau_allow;
-        // side-wall couple per unit torque: normal stress at both ends
-        // (wall bending) and wall shear; it replaces the torsion ratio
-        let [r_shear1, r_shear2] =
-            sigma_shear.map(|s| per_unit_load(s, input.shear_force_ref_n) / sigma_allow);
-        let (r_torsion, couple_sigma) = match lower_walls {
-            Some(w) => (
-                w.tau_per_torque(&g) / tau_allow,
-                [
-                    w.sigma_per_torque(modulus, g.x1_cm, g.y1_cm) / sigma_allow,
-                    w.sigma_per_torque(modulus, g.x2_cm, g.y2_cm) / sigma_allow,
-                ],
-            ),
-            None => (
-                per_unit_load(tau_t, input.torsion_moment_n_m) / tau_allow,
-                [0.0; 2],
-            ),
+        let ratios = |sigma: f64, tau: f64, sigma_shear: f64| PointRatios {
+            normal_of_moment: per_unit_load(sigma, input.moment_x_ref_n_m) / sigma_allow,
+            shear_of_force: per_unit_load(tau, input.shear_force_ref_n) / tau_allow,
+            normal_of_force: per_unit_load(sigma_shear, input.shear_force_ref_n) / sigma_allow,
         };
-        row_ratios.push(Some([
-            r_sigma1, r_sigma2, r_tau1, r_tau2, r_shear1, r_shear2,
-        ]));
-        let (mut j1, mut j2) = (0.0f64, 0.0f64);
-        let (mut ld1, mut ld2) = (0usize, 0usize);
-        let (mut jn1, mut jt1, mut jn2, mut jt2) = (0.0, 0.0, 0.0, 0.0);
+        let mut row = Vec::with_capacity(points);
+        row.push(ratios(sig1, tau1, sigma_shear[0]));
+        row.extend(seg.path.iter().map(|p| {
+            ratios(
+                p.sigma_n_per_cm2,
+                p.shear_flow_n_per_cm / thickness_cm,
+                p.sigma_shear_n_per_cm2,
+            )
+        }));
+        row.push(ratios(sig2, tau2, sigma_shear[1]));
+        // side-wall couple per unit torque: normal stress at the points
+        // (wall bending) and wall shear; it replaces the torsion ratio
+        let r_torsion = match lower_walls {
+            Some(w) => w.tau_per_torque(&g) / tau_allow,
+            None => per_unit_load(tau_t, input.torsion_moment_n_m) / tau_allow,
+        };
+        let couple_sigma = |point: usize| {
+            lower_walls.map_or(0.0, |w| {
+                let (x, y) = if point == 0 {
+                    (g.x1_cm, g.y1_cm)
+                } else {
+                    seg.path
+                        .get(point - 1)
+                        .map_or((g.x2_cm, g.y2_cm), |p| (p.x_cm, p.y_cm))
+                };
+                w.sigma_per_torque(modulus, x, y) / sigma_allow
+            })
+        };
         // vertical fuselage run: no load-case loop
         let nlc = if input.mode == SectionMode::Vertical {
             0
         } else {
             input.lc_shear_force_n.len().saturating_sub(1)
         };
-        // vertical loads (MX, Q) of the pair partner
-        let (mut vertical_mx, mut vertical_q) = (0.0f64, 0.0f64);
-        for lc in 1..=nlc {
-            let (qlc, mxlc, mtlc) = (
-                input.lc_shear_force_n[lc],
-                input.lc_moment_x_n_m[lc],
-                -input.lc_torsion_moment_n_m[lc],
-            );
-            let pair = input.mode == SectionMode::Horizontal;
-            if pair && lc % 2 == 1 {
-                // odd load case (vertical) of the pair: only remember it
-                (vertical_mx, vertical_q) = (mxlc, qlc);
-                continue;
+        // the governing load case of a point
+        let governing = |point: usize| -> DesignLoadCase {
+            let ratio = row[point];
+            let couple = couple_sigma(point);
+            let vertical_ratio = vertical_ratios.map_or(PointRatios::default(), |v| v[point]);
+            let mut best = DesignLoadCase {
+                load_case: 0,
+                utilization: 0.0,
+                utilization_normal: 0.0,
+                utilization_shear: 0.0,
+            };
+            let mut best_squared = 0.0;
+            // vertical loads (MX, Q) of the pair partner
+            let (mut vertical_mx, mut vertical_q) = (0.0f64, 0.0f64);
+            for lc in 1..=nlc {
+                let (qlc, mxlc, mtlc) = (
+                    input.lc_shear_force_n[lc],
+                    input.lc_moment_x_n_m[lc],
+                    -input.lc_torsion_moment_n_m[lc],
+                );
+                let pair = input.mode == SectionMode::Horizontal;
+                if pair && lc % 2 == 1 {
+                    // odd load case (vertical) of the pair: only remember it
+                    (vertical_mx, vertical_q) = (mxlc, qlc);
+                    continue;
+                }
+                let mut normal =
+                    mxlc * ratio.normal_of_moment + qlc * ratio.normal_of_force + mtlc * couple;
+                let mut shear = qlc * ratio.shear_of_force + mtlc * r_torsion;
+                if pair {
+                    normal += vertical_ratio.normal_of_moment * vertical_mx
+                        + vertical_ratio.normal_of_force * vertical_q;
+                    shear += vertical_ratio.shear_of_force * vertical_q;
+                }
+                let squared = normal * normal + shear * shear;
+                if best_squared < squared {
+                    best_squared = squared;
+                    best = DesignLoadCase {
+                        load_case: lc,
+                        utilization: 0.0,
+                        utilization_normal: normal,
+                        utilization_shear: shear,
+                    };
+                }
             }
-            let mut normal = mxlc * r_sigma1 + qlc * r_shear1 + mtlc * couple_sigma[0];
-            let mut shear = qlc * r_tau1 + mtlc * r_torsion;
-            if pair {
-                normal += vertical_ratios[0] * vertical_mx + vertical_ratios[4] * vertical_q;
-                shear += vertical_ratios[2] * vertical_q;
-            }
-            let utilization_sq = normal * normal + shear * shear;
-            if j1 < utilization_sq {
-                (j1, ld1, jn1, jt1) = (utilization_sq, lc, normal, shear);
-            }
-            let mut shear = qlc * r_tau2 + mtlc * r_torsion;
-            let mut normal = mxlc * r_sigma2 + qlc * r_shear2 + mtlc * couple_sigma[1];
-            if pair {
-                shear += vertical_ratios[3] * vertical_q;
-                normal += vertical_ratios[1] * vertical_mx + vertical_ratios[5] * vertical_q;
-            }
-            let utilization_sq = normal * normal + shear * shear;
-            if j2 < utilization_sq {
-                (j2, ld2, jn2, jt2) = (utilization_sq, lc, normal, shear);
+            best.utilization = best_squared.sqrt();
+            best
+        };
+        let ends = [governing(0), governing(points - 1)];
+        // the largest utilization between the ends, if it exceeds both
+        let between = (1..points - 1)
+            .map(governing)
+            .filter(|p| ends.iter().all(|end| p.utilization > end.utilization))
+            .reduce(|a, b| if b.utilization > a.utilization { b } else { a });
+        (seg.utilization_start, seg.load_case_start) =
+            (Some(ends[0].utilization), ends[0].load_case);
+        (seg.utilization_end, seg.load_case_end) = (Some(ends[1].utilization), ends[1].load_case);
+        if let Some(p) = &between {
+            (seg.utilization_between, seg.load_case_between) = (Some(p.utilization), p.load_case);
+        }
+        for entry in ends.into_iter().chain(between) {
+            if governing_design.is_none_or(|max| max.utilization < entry.utilization) {
+                governing_design = Some(entry);
             }
         }
-        let (j1, j2) = (j1.sqrt(), j2.sqrt());
-        for (ld, j, jn, jt) in [(ld1, j1, jn1, jt1), (ld2, j2, jn2, jt2)] {
-            let entry = DesignLoadCase {
-                load_case: ld,
-                utilization: j,
-                utilization_normal: jn,
-                utilization_shear: jt,
-            };
-            if let Some(i) = design.iter().position(|d| d.load_case == ld) {
-                if j - design[i].utilization > 0.0 {
-                    design[i] = entry;
+        for entry in ends {
+            if max_j.is_none_or(|max| max < entry.utilization) {
+                max_j = Some(entry.utilization);
+                max_lc = entry.load_case;
+            }
+            if let Some(known) = design.iter_mut().find(|d| d.load_case == entry.load_case) {
+                if entry.utilization - known.utilization > 0.0 {
+                    *known = entry;
                 }
             } else {
                 if design.len() >= MAX_DESIGN_LOAD_CASES {
@@ -1706,18 +1830,7 @@ pub fn section_stress(
                 design.push(entry);
             }
         }
-        for (j, ld) in [(j1, ld1), (j2, ld2)] {
-            if max_j.is_none_or(|max| max < j) {
-                max_j = Some(j);
-                max_lc = ld;
-            }
-        }
-        (
-            seg.utilization_start,
-            seg.load_case_start,
-            seg.utilization_end,
-            seg.load_case_end,
-        ) = (Some(j1), ld1, Some(j2), ld2);
+        row_ratios.push(Some(row));
         segments.push(seg);
         rows += 1;
         if rows > MAX_SEGMENT_ROWS {
@@ -1795,8 +1908,11 @@ pub fn section_stress(
         cells,
         segments,
         design_load_cases: design,
-        max_utilization: max_j,
-        max_utilization_load_case: max_lc,
+        end_max_utilization: max_j,
+        end_max_utilization_load_case: max_lc,
+        governing: governing_design,
+        max_utilization: governing_design.map(|g| g.utilization),
+        max_utilization_load_case: governing_design.map_or(0, |g| g.load_case),
         limit_exceeded: limit,
         zero_allowable_segments: zero_allowable,
         torsion,

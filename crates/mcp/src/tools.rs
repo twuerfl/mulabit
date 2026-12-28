@@ -12,8 +12,10 @@ use mulabit_core::aero::cards::RunOptions;
 use mulabit_core::input::json::{self as input_json, InputErrors};
 use mulabit_core::output::json as output_json;
 use mulabit_core::project::checks::{CheckDiagnostic, CheckSeverity};
+use mulabit_core::project::definition_edit::{self, DefinitionError, DefinitionKind};
 use mulabit_core::project::library::{self, ClashPolicy, EntryKind, LoadedLibrary};
-use mulabit_core::project::{self, modes, optimizer, summary, Built, Project};
+use mulabit_core::project::new_project::{self, EnteredValues, StartValues, Template};
+use mulabit_core::project::{self, modes, optimizer, section_values, summary, Built, Project};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -33,7 +35,8 @@ pub struct Answer {
 pub struct ToolError {
     /// Machine-readable code (`invalid_arguments`, `io_error`,
     /// `invalid_project`, `build_failed`, `invalid_deck`, `not_found`,
-    /// `invalid_library`, `infeasible`, `modes_failed`).
+    /// `in_use`, `already_exists`, `invalid_library`, `infeasible`, `modes_failed`,
+    /// `sections_failed`).
     pub code: &'static str,
     pub message: String,
     /// Where: argument (`arguments.<name>`), project field path or file.
@@ -158,6 +161,31 @@ fn full_output_prop(what: &str) -> Value {
     )
 }
 
+/// Actions of the tool `definitions` (default: the first).
+const DEFINITION_ACTIONS: [&str; 4] = ["list", "copy", "rename", "delete"];
+
+/// The kinds of the tool `definitions` with their names in its arguments and
+/// answers; ply, core and stack as in the library tools. The last four are
+/// only listed.
+const DEFINITION_KINDS: [(&str, DefinitionKind); 16] = [
+    ("stack", DefinitionKind::Stack),
+    ("airfoil", DefinitionKind::Airfoil),
+    ("ply", DefinitionKind::Ply),
+    ("core", DefinitionKind::Core),
+    ("cross_section", DefinitionKind::CrossSection),
+    ("section_profile", DefinitionKind::SectionProfile),
+    ("mass_case", DefinitionKind::MassCase),
+    ("mass_item", DefinitionKind::MassItem),
+    ("point", DefinitionKind::Point),
+    ("speed", DefinitionKind::Speed),
+    ("load_factor", DefinitionKind::LoadFactor),
+    ("load_case", DefinitionKind::LoadCaseTitle),
+    ("frame", DefinitionKind::Frame),
+    ("crippling_curve", DefinitionKind::CripplingCurve),
+    ("alpha_distribution", DefinitionKind::AlphaDistribution),
+    ("fuselage_segment", DefinitionKind::FuselageSegment),
+];
+
 /// The tool list of `tools/list`.
 pub fn definitions() -> Vec<Value> {
     vec![
@@ -204,6 +232,36 @@ pub fn definitions() -> Vec<Value> {
             &["project"],
         ),
         tool(
+            "project_new",
+            "Create a project file from a template: an example airplane scaled to the span and take-off mass of the new one. The other start values follow from the scale (returned in `values`) unless given. Every dimension, mass, speed and stiffness is then an assumption to replace; occupants keep the masses of the template, all other masses take the difference; ply counts stay those of the template and are not verified for the new size. Dry run unless write: true; an existing file is never replaced.",
+            json!({ "project": prop("string", "Path of the new project file (its directory must exist), relative to the server's working directory. The deck names begin with the file name."),
+                    "template": { "type": "string", "enum": Template::ALL.map(Template::key),
+                                  "description": "legacy: low wing, conventional tail, tractor propeller. vtail4: four seats, V-tail, tractor propeller. varieze: canard, fins at the wing tips, pusher propeller." },
+                    "name": prop("string", "Name of the airplane."),
+                    "span_m": prop("number", "Wing span [m]."),
+                    "take_off_mass_kg": prop("number", "Take-off mass [kg]."),
+                    "power_kw": prop("number", "Maximum continuous power [kW]."),
+                    "vc_kmh": prop("number", "Design cruising speed VC [km/h EAS]."),
+                    "vd_kmh": prop("number", "Design diving speed VD [km/h EAS]."),
+                    "vf_kmh": prop("number", "Design flap speed VF [km/h EAS]; only for a template with flaps."),
+                    "n_positive": prop("number", "Positive limit manoeuvring load factor."),
+                    "n_negative": prop("number", "Negative limit manoeuvring load factor (below 0)."),
+                    "write": prop("boolean", "Write the file (default false: dry run).") }),
+            &["project", "template", "name", "span_m", "take_off_mass_kg"],
+        ),
+        tool(
+            "definitions",
+            "Named definitions of a project (stacks, airfoils, ply and core materials, fuselage cross sections, cap and frame profiles, mass cases and items, points, speeds, load factors, load cases) and what refers to them. list: every definition with the field paths that use it (used_by) and fixed: true if the program itself reads the name (then never renamed, and needed also without used_by). copy: under new_name or a free name. rename: every reference follows, which project_set cannot do. delete: only if nothing uses it. Changes are a dry run unless write: true.",
+            json!({ "project": project_prop(),
+                    "action": { "type": "string", "enum": DEFINITION_ACTIONS, "description": "Default: list." },
+                    "kind": { "type": "string", "enum": DEFINITION_KINDS.map(|(key, _)| key),
+                              "description": "Kind of definition; required for copy, rename and delete. section_profile: cap or frame profile; load_case: title of entered load cases, rename only; frame, crippling_curve, alpha_distribution and fuselage_segment: list only. list: only this kind." },
+                    "name": prop("string", "The definition; required for copy, rename and delete. list: only this one."),
+                    "new_name": prop("string", "rename: the new name (required). copy: name of the copy (default: <name>_2, ...)."),
+                    "write": write_prop("the project") }),
+            &["project"],
+        ),
+        tool(
             "library_list",
             "List the material library entries (ply materials, cores, stacks, wood records) of the shipped library and user libraries.",
             json!({ "libraries": libraries_prop(),
@@ -228,9 +286,20 @@ pub fn definitions() -> Vec<Value> {
             &["project", "names"],
         ),
         tool(
+            "section_values",
+            "Aerodynamic section values from the contours of the project (lift slope, zero-lift moment, control surface moments, values of an extended Fowler flap) beside the entered ones. Takes some seconds, with an extended Fowler flap up to minutes. Changes nothing unless apply: true, which enters them.",
+            json!({ "project": project_prop(),
+                    "apply": prop("boolean", "Enter the computed values into the project (default false). The previous file is kept as <file>.bak."),
+                    "keep": json!({ "type": "array", "items": { "type": "string" },
+                        "description": "With apply: ids of values (from the preview) that stay as entered. Check those with differs_strongly: the entered value may be a deliberate estimate." }) }),
+            &["project"],
+        ),
+        tool(
             "optimize",
             "Lay-up optimizer: proposes ply counts, core thicknesses and web positions per zone for minimum mass under strength, buckling and stiffness constraints; layers with fixed: true stay (settings in the project's `optimizer`). Can take minutes (progress notifications). Returns the proposal; apply: true writes it (only a feasible design).",
             json!({ "project": project_prop(),
+                    "core_allowed_zones": { "type": "array", "items": { "type": "string" },
+                        "description": "Solid zones (<component>/<zone>) that may get a core in this run, beside optimizer.core_allowed_zones of the project. Default: a solid zone stays solid. Only when the user wants it." },
                     "apply": prop("boolean", "Write the optimized project if feasible (default false). The previous file is kept as <file>.bak."),
                     "full_output": full_output_prop("optimization report (mulabit-project-optimization)") }),
             &["project"],
@@ -299,9 +368,12 @@ pub fn call(name: &str, arguments: &Value, progress: &mut dyn FnMut(String)) -> 
         "project_build" => project_build(&args),
         "project_get" => project_get(&args),
         "project_set" => project_set(&args),
+        "project_new" => project_new(&args),
+        "definitions" => named_definitions(&args),
         "library_list" => library_list(&args),
         "library_show" => library_show(&args),
         "library_import" => library_import(&args),
+        "section_values" => section_values_tool(&args),
         "optimize" => optimize(&args, progress),
         "optimize_list_variables" => optimize_list_variables(&args),
         "set_inactive_variables" => set_inactive_variables(&args),
@@ -1149,6 +1221,277 @@ fn project_set(args: &Args) -> ToolResult {
 }
 
 // ---------------------------------------------------------------------
+// new project
+// ---------------------------------------------------------------------
+
+/// The argument of `project_new` that holds a field of the start values.
+fn start_value_argument(field: &str) -> Option<&str> {
+    match field {
+        "file_stem" => Some("project"),
+        "name" | "span_m" | "take_off_mass_kg" | "power_kw" | "vc_kmh" | "vd_kmh" | "vf_kmh"
+        | "n_positive" | "n_negative" => Some(field),
+        _ => None,
+    }
+}
+
+/// Errors of a new project: a wrong start value is a wrong argument,
+/// anything else a rule the scaled project breaks.
+fn new_project_error(errors: &InputErrors) -> ToolError {
+    let first = errors.0.first();
+    match first.and_then(|e| Some((start_value_argument(&e.path)?, e))) {
+        Some((argument, e)) => ToolError::invalid(argument, e.message.clone())
+            .with(json!({ "errors": input_errors(errors) })),
+        None => ToolError::input("invalid_value", "the scaled project is invalid", errors),
+    }
+}
+
+fn project_new(args: &Args) -> ToolResult {
+    let path = args.required_path("project")?;
+    args.required_str("template")?;
+    let key = args.choice("template", &Template::ALL.map(Template::key))?;
+    let template = (Template::ALL.into_iter())
+        .find(|t| t.key() == key)
+        .expect("the choices are the keys");
+    let required = |name: &str| {
+        args.number(name)?
+            .ok_or_else(|| ToolError::invalid(name, "is required".into()))
+    };
+    let mut values =
+        StartValues::preset(template, required("span_m")?, required("take_off_mass_kg")?)
+            .with_entered(&EnteredValues {
+                power_kw: args.number("power_kw")?,
+                vc_kmh: args.number("vc_kmh")?,
+                vd_kmh: args.number("vd_kmh")?,
+                vf_kmh: args.number("vf_kmh")?,
+                n_positive: args.number("n_positive")?,
+                n_negative: args.number("n_negative")?,
+            });
+    values.name = args.required_str("name")?.into();
+    values.file_stem = (path.file_stem()).map_or(String::new(), |s| s.to_string_lossy().into());
+    let write = args.bool("write")?;
+    if path.exists() {
+        return Err(ToolError::new(
+            "already_exists",
+            format!("{} exists and is not replaced", path.display()),
+        )
+        .at("arguments.project"));
+    }
+    let project = new_project::create(&values).map_err(|e| new_project_error(&e))?;
+    let built = build(&project, &path)?;
+    let counts = severity_counts(&built.diagnostics);
+    if write {
+        save(&project, &path)?;
+    }
+    answer(
+        format!(
+            "{} from template {key}; {} check error(s), {} warning(s); {}",
+            project.name,
+            counts["error"],
+            counts["warning"],
+            if write {
+                format!("written to {}", path.display())
+            } else {
+                "not written (write: true to save)".into()
+            }
+        ),
+        json!({ "name": project.name,
+                "template": { "key": key, "span_m": template.span_m(),
+                              "take_off_mass_kg": template.take_off_mass_kg() },
+                "values": { "span_m": values.span_m, "take_off_mass_kg": values.take_off_mass_kg,
+                            "power_kw": values.power_kw, "vc_kmh": values.vc_kmh,
+                            "vd_kmh": values.vd_kmh, "vf_kmh": values.vf_kmh,
+                            "n_positive": values.n_positive, "n_negative": values.n_negative },
+                "written": write, "counts": counts,
+                "diagnostics": check_list(&built.diagnostics, false) }),
+    )
+}
+
+// ---------------------------------------------------------------------
+// named definitions
+// ---------------------------------------------------------------------
+
+/// Field paths that use a definition.
+fn use_paths(project: &Project, kind: DefinitionKind, name: &str) -> Vec<String> {
+    let uses = definition_edit::used_by(project, kind, name);
+    uses.into_iter().map(|r| r.path).collect()
+}
+
+/// Why the definition `name` was not changed.
+fn definition_error(error: &DefinitionError, name: &str) -> ToolError {
+    let (code, argument) = match error {
+        DefinitionError::Unknown { .. } => ("not_found", "name"),
+        DefinitionError::InUse { .. } => ("in_use", "name"),
+        DefinitionError::NotManaged { .. } => ("invalid_arguments", "kind"),
+        // given up, not taken
+        DefinitionError::FixedName { name: fixed } if fixed == name => {
+            ("invalid_arguments", "name")
+        }
+        DefinitionError::MissingName
+        | DefinitionError::NameTaken { .. }
+        | DefinitionError::FixedName { .. }
+        | DefinitionError::NameTooLong { .. } => ("invalid_arguments", "new_name"),
+    };
+    let result =
+        ToolError::new(code, format!("{argument}: {error}")).at(format!("arguments.{argument}"));
+    match error {
+        DefinitionError::InUse { uses } => {
+            let paths: Vec<&str> = uses.iter().map(|r| r.path.as_str()).collect();
+            result.with(json!({ "used_by": paths }))
+        }
+        _ => result,
+    }
+}
+
+fn named_definitions(args: &Args) -> ToolResult {
+    let path = args.required_path("project")?;
+    let action = args.choice("action", &DEFINITION_ACTIONS)?;
+    let kind = match args.str("kind")? {
+        None => None,
+        Some(_) => {
+            let key = args.choice("kind", &DEFINITION_KINDS.map(|(key, _)| key))?;
+            DEFINITION_KINDS.into_iter().find(|(k, _)| *k == key)
+        }
+    };
+    if action == "list" {
+        return list_definitions(&read_project(&path)?, kind, args.str("name")?);
+    }
+    let (kind_key, kind) =
+        kind.ok_or_else(|| ToolError::invalid("kind", format!("is required for {action}")))?;
+    let name = args.required_str("name")?;
+    let new_name = args.str("new_name")?;
+    if action == "delete" && new_name.is_some() {
+        return Err(ToolError::invalid(
+            "new_name",
+            "only for copy and rename".into(),
+        ));
+    }
+    if kind == DefinitionKind::LoadCaseTitle && action != "rename" {
+        let message = "load_case can only be renamed: several load cases can share a title";
+        return Err(ToolError::invalid("kind", message.into()));
+    }
+    let write = args.bool("write")?;
+    let mut project = read_project(&path)?;
+    let before = project.clone();
+    let result_name = match action {
+        "copy" => copy_definition(&mut project, kind, name, new_name).map(Some),
+        "rename" => {
+            let new = args.required_str("new_name")?;
+            definition_edit::rename(&mut project, kind, name, new)
+                .map(|()| Some(new.trim().to_string()))
+        }
+        _ => definition_edit::remove(&mut project, kind, name).map(|()| None),
+    }
+    .map_err(|e| definition_error(&e, name))?;
+    let errors = project::validate(&project);
+    if !errors.is_empty() {
+        return Err(ToolError::input(
+            "invalid_value",
+            "the changed project is invalid",
+            &InputErrors(errors),
+        ));
+    }
+    let used_by = match &result_name {
+        Some(new) => use_paths(&project, kind, new),
+        None => Vec::new(),
+    };
+    let changed = project != before;
+    if changed {
+        // e.g. a speed the load generator reads by name, or a mass case whose
+        // new name makes the titles of its load cases too long
+        if let Err(error) = build(&project, &path) {
+            // one that could not be built before can still be changed
+            if build(&before, &path).is_ok() {
+                return Err(error);
+            }
+        }
+    }
+    let (written, backup) = if write && changed {
+        (true, save(&project, &path)?)
+    } else {
+        (false, None)
+    };
+    // without VB or VMC the load generator leaves out their load cases
+    let fixed = definition_edit::fixed_names(&before, kind).contains(&name);
+    let new = result_name.as_ref();
+    let arrow = new.map_or(String::new(), |new| format!(" -> {new}"));
+    answer(
+        format!(
+            "{action} {kind_key} {name}{arrow}: used by {} field(s); {}",
+            used_by.len(),
+            if written {
+                format!("written to {}", path.display())
+            } else if !changed {
+                "project unchanged".into()
+            } else {
+                "not written (write: true to save)".into()
+            }
+        ),
+        json!({ "action": action, "kind": kind_key, "name": name, "new_name": result_name,
+                "fixed": fixed, "used_by": used_by, "changed": changed, "written": written, "backup": backup }),
+    )
+}
+
+/// Copies a definition; the name of the copy (`new_name` or a free one).
+fn copy_definition(
+    project: &mut Project,
+    kind: DefinitionKind,
+    name: &str,
+    new_name: Option<&str>,
+) -> Result<String, DefinitionError> {
+    if !kind.is_managed() {
+        return Err(DefinitionError::NotManaged { kind });
+    }
+    let copy = definition_edit::copy(project, kind, name)
+        .ok_or_else(|| DefinitionError::Unknown { name: name.into() })?;
+    match new_name {
+        None => Ok(copy),
+        Some(new) => {
+            definition_edit::rename(project, kind, &copy, new)?;
+            Ok(new.trim().to_string())
+        }
+    }
+}
+
+/// The definitions of one kind or all, or the one called `name`.
+fn list_definitions(
+    project: &Project,
+    only_kind: Option<(&str, DefinitionKind)>,
+    only_name: Option<&str>,
+) -> ToolResult {
+    let mut entries = Vec::new();
+    let mut unused = 0;
+    for (key, kind) in DEFINITION_KINDS {
+        if only_kind.is_some_and(|(_, only)| only != kind) {
+            continue;
+        }
+        let fixed = definition_edit::fixed_names(project, kind);
+        for name in definition_edit::names(project, kind) {
+            if only_name.is_some_and(|only| only != name) {
+                continue;
+            }
+            let used_by = use_paths(project, kind, name);
+            unused += usize::from(used_by.is_empty());
+            let mut entry = json!({ "kind": key, "name": name, "used_by": used_by });
+            if fixed.contains(&name) {
+                entry["fixed"] = json!(true);
+            }
+            entries.push(entry);
+        }
+    }
+    if let (true, Some(name)) = (entries.is_empty(), only_name) {
+        let unknown = DefinitionError::Unknown { name: name.into() };
+        return Err(definition_error(&unknown, name));
+    }
+    answer(
+        format!(
+            "{} definition(s), {unused} without a reference",
+            entries.len()
+        ),
+        json!({ "definitions": entries }),
+    )
+}
+
+// ---------------------------------------------------------------------
 // library
 // ---------------------------------------------------------------------
 
@@ -1293,7 +1636,19 @@ fn optimize(args: &Args, progress: &mut dyn FnMut(String)) -> ToolResult {
     let path = args.required_path("project")?;
     let apply = args.bool("apply")?;
     let full_output = args.path("full_output")?;
-    let project = read_project(&path)?;
+    let mut project = read_project(&path)?;
+    let cored = args.strings("core_allowed_zones")?;
+    if !cored.is_empty() {
+        optimizer::allow_cores(&mut project, &cored);
+        let errors = project::validate(&project);
+        if !errors.is_empty() {
+            return Err(ToolError::input(
+                "invalid_value",
+                "core_allowed_zones",
+                &InputErrors(errors),
+            ));
+        }
+    }
     let mut last = String::new();
     let mut observer = |p: &optimizer::Progress| {
         if p.component != last {
@@ -1363,7 +1718,7 @@ fn optimize(args: &Args, progress: &mut dyn FnMut(String)) -> ToolResult {
             "component", "count", "mass_initial_kg", "mass_optimized_kg", "strength_margin_initial",
             "strength_margin_optimized", "converged", "continuous_stop", "discrete_stop"])).collect::<Vec<_>>(),
         "zones": zones, "moved_webs": webs, "tapers": r["tapers"].as_array().map_or(0, Vec::len),
-        "excluded_checks": report.excluded_checks,
+        "excluded_checks": report.excluded_checks, "added_cores": report.added_cores,
         "notes": r["notes"], "applied": false, "backup": null, "full_output": full,
     });
     let summary = format!(
@@ -1421,6 +1776,73 @@ fn optimize_list_variables(args: &Args) -> ToolResult {
     answer(
         format!("{} design variables, {active} active", variables.len()),
         json!({ "variables": variables, "active": active }),
+    )
+}
+
+fn section_values_tool(args: &Args) -> ToolResult {
+    let path = args.required_path("project")?;
+    let apply = args.bool("apply")?;
+    let mut project = read_project(&path)?;
+    let results = section_values::compute(&project)
+        .map_err(|e| ToolError::new("sections_failed", e).at(path.display().to_string()))?;
+    let changes = section_values::changes(&results);
+    let keep = args.strings("keep")?;
+    for (i, id) in keep.iter().enumerate() {
+        if !changes.iter().any(|c| c.id() == *id) {
+            return Err(ToolError::new(
+                "not_found",
+                format!("unknown value {id} (see the ids of the preview)"),
+            )
+            .at(format!("arguments.keep[{i}]")));
+        }
+    }
+    let unreliable = changes.iter().filter(|c| !c.reliable).count();
+    let (applied, backup) = if apply && !results.is_empty() {
+        section_values::apply_except(&mut project, &results, &keep);
+        (true, save(&project, &path)?)
+    } else {
+        (false, None)
+    };
+    let values: Vec<Value> = changes
+        .iter()
+        .map(|c| {
+            json!({
+                "id": c.id(),
+                "component": c.component.key(),
+                "part": c.part,
+                "field": c.quantity.key(),
+                "entered": c.entered,
+                "computed": c.computed,
+                "reliable": c.reliable,
+                "differs_strongly": c.differs_strongly(),
+                "entered_by_apply": c.applied && !keep.contains(&c.id()),
+            })
+        })
+        .collect();
+    let sections: Vec<Value> = results
+        .iter()
+        .flat_map(|r| r.sections.iter().map(move |s| (r.component, s)))
+        .map(|(component, s)| {
+            json!({
+                "component": component.key(),
+                "airfoil": s.name,
+                "y_m": s.y_m,
+                "reynolds": s.reynolds,
+                "reliable": s.polar.reliable,
+            })
+        })
+        .collect();
+    answer(
+        format!(
+            "{} section value(s), {unreliable} not reliable; {}",
+            values.len(),
+            if applied {
+                "entered into the project"
+            } else {
+                "project unchanged (apply: true to enter them)"
+            }
+        ),
+        json!({ "values": values, "sections": sections, "applied": applied, "backup": backup }),
     )
 }
 

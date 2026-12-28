@@ -217,7 +217,10 @@ fn loads_supported_on_the_spar_frames() {
         .iter()
         .filter(|c| c.segment == index)
         .collect();
-    assert_eq!(cases.len(), 17);
+    // from the rear 14: tail cases 5, unsymmetrical 4 (the extremes of all
+    // mass cases at the sections), fin 4, landing 1; from the front 15: engine
+    // 5, flight load factors 3, nose wheel 23.479 3 and 23.499 3, landing 1
+    assert_eq!(cases.len(), 29);
     for case in cases {
         let reaction = case.point_loads.last().unwrap();
         let forward = case.title.ends_with("[v]");

@@ -176,7 +176,7 @@ pub fn derive_segments(
         return Err(errors);
     }
     let widths: Vec<f64> = fuselage
-        .half_width
+        .half_width_table()
         .iter()
         .filter(|p| p.half_width_m > 0.0)
         .map(|p| p.x_m)

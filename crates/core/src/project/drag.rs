@@ -22,7 +22,7 @@
 
 use super::airfoils;
 use super::airplane_lattice::{AirplaneLattice, Surface};
-use super::derive::{derive, SurfaceGeometry};
+use super::derive::{derive, extrapolate, SurfaceGeometry};
 use super::model::{DragPenalty, Project};
 use super::section_values::{contour, contours, picked, reynolds_at};
 use crate::aero::lattice::Symmetry;
@@ -89,12 +89,19 @@ impl DragCurve {
         (points.len() >= 2).then_some(DragCurve(points))
     }
 
-    /// c_d at c_l, straight on at both ends.
+    /// c_d at c_l. Beyond the last solved point the drag goes straight on, but
+    /// never below that point: a curve that ends on a falling piece would
+    /// give a negative drag.
     fn drag(&self, lift: f64) -> f64 {
-        let p = &self.0;
-        let k = p.partition_point(|q| q.0 < lift).clamp(1, p.len() - 1);
-        let ((x0, y0), (x1, y1)) = (p[k - 1], p[k]);
-        y0 + (lift - x0) * (y1 - y0) / (x1 - x0)
+        let value = extrapolate(&self.0, lift);
+        let (first, last) = (self.0[0], self.0[self.0.len() - 1]);
+        if lift < first.0 {
+            value.max(first.1)
+        } else if lift > last.0 {
+            value.max(last.1)
+        } else {
+            value
+        }
     }
 }
 
@@ -298,10 +305,6 @@ impl DragModel {
     /// The drag polar at the lift coefficient `lift_coefficient`.
     pub fn polar(&self, lift_coefficient: f64) -> DragPolar {
         let (items_at, induced) = self.state(lift_coefficient);
-        let (higher, higher_induced) = self.state(lift_coefficient + LIFT_STEP);
-        let profile = |list: &[DragItem]| list.iter().map(|i| i.coefficient).sum::<f64>();
-        // fins at zero lift and fuselage do not change with the lift
-        let slope = (profile(&higher) + higher_induced - profile(&items_at) - induced) / LIFT_STEP;
         let mut items: Vec<DragItem> = items_at;
         items.push(DragItem {
             name: "Seitenleitwerk",
@@ -316,7 +319,7 @@ impl DragModel {
         let parasite: f64 = items.iter().map(|i| i.coefficient).sum();
         items.push(DragItem {
             name: ADDED,
-            coefficient: self.penalty_coefficient(parasite),
+            coefficient: self.penalty_coefficient(parasite, induced),
         });
         items.retain(|i| i.coefficient != 0.0);
         let total = items.iter().map(|i| i.coefficient).sum::<f64>() + induced;
@@ -326,23 +329,38 @@ impl DragModel {
             induced,
             oswald_factor: lift_coefficient * lift_coefficient / (PI * self.aspect * induced),
             total,
-            slope_per_lift: slope,
+            slope_per_lift: (self.total(lift_coefficient + LIFT_STEP) - total) / LIFT_STEP,
             missing: self.missing.clone(),
         }
     }
 
-    /// Total drag coefficient at a lift coefficient [-].
-    pub fn total(&self, lift_coefficient: f64) -> f64 {
+    /// Wing area, the reference of all coefficients [m^2].
+    pub fn area_m2(&self) -> f64 {
+        self.area_m2
+    }
+
+    /// Computed parasite and induced drag at a lift coefficient, without the
+    /// penalty [-].
+    pub fn parts(&self, lift_coefficient: f64) -> (f64, f64) {
         let (items, induced) = self.state(lift_coefficient);
         let parasite = items.iter().map(|i| i.coefficient).sum::<f64>()
             + (self.fin_m2 + self.fuselage_m2.unwrap_or(0.0)) / self.area_m2;
-        parasite + self.penalty_coefficient(parasite) + induced
+        (parasite, induced)
     }
 
-    /// Drag coefficient of the penalty with the computed parasite drag.
-    fn penalty_coefficient(&self, parasite: f64) -> f64 {
+    /// Total drag coefficient at a lift coefficient [-].
+    pub fn total(&self, lift_coefficient: f64) -> f64 {
+        let (parasite, induced) = self.parts(lift_coefficient);
+        parasite + self.penalty_coefficient(parasite, induced) + induced
+    }
+
+    /// Drag coefficient of the penalty with the computed parasite and induced
+    /// drag.
+    fn penalty_coefficient(&self, parasite: f64, induced: f64) -> f64 {
         let p = &self.penalty;
-        p.fraction * parasite + (p.landing_gear_area_m2 + p.other_area_m2) / self.area_m2
+        p.fraction * parasite
+            + p.induced_fraction.unwrap_or(0.0) * induced
+            + (p.landing_gear_area_m2 + p.other_area_m2) / self.area_m2
     }
 
     /// Profile drag of the surfaces and induced drag at a lift coefficient
@@ -455,6 +473,39 @@ mod tests {
         let model = DragModel::build(&project, 300.0, false).unwrap();
         let oswald = model.polar(0.5).oswald_factor;
         assert!(oswald > 0.75 && oswald < 1.0, "{oswald}");
+    }
+
+    /// Beyond its ends a section curve never falls below the last solved drag.
+    #[test]
+    fn section_drag_beyond_the_curve() {
+        let curve = DragCurve(vec![(0.0, 0.006), (0.4, 0.010), (0.8, 0.008)]);
+        assert_eq!(curve.drag(2.0), 0.008);
+        assert_eq!(curve.drag(-0.4), 0.006);
+        assert!((curve.drag(0.2) - 0.008).abs() < 1e-12);
+        let rising = DragCurve(vec![(0.0, 0.006), (0.4, 0.010)]);
+        assert!((rising.drag(0.8) - 0.014).abs() < 1e-12);
+    }
+
+    /// The penalty adds its shares of the parasite and of the induced drag,
+    /// and the slope is that of the total.
+    #[test]
+    fn penalty_on_parasite_and_induced_drag() {
+        let path = "../../examples/legacy/LEGACY_PROJECT.json";
+        let project = crate::project::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+        // without section curves: fast
+        let mut model = DragModel::build(&project, 300.0, false).unwrap();
+        model.penalty = DragPenalty::default();
+        let plain = model.polar(0.5);
+        let parasite = plain.total - plain.induced;
+        model.penalty = DragPenalty {
+            fraction: 0.5,
+            induced_fraction: Some(0.8),
+            ..DragPenalty::default()
+        };
+        let with = model.polar(0.5);
+        let expected = 1.5 * parasite + 1.8 * plain.induced;
+        assert!((with.total - expected).abs() < 1e-12, "{}", with.total);
+        assert!((with.slope_per_lift / plain.slope_per_lift - 1.8).abs() < 1e-9);
     }
 
     /// The parabola has the value and the slope of the polar.

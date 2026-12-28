@@ -25,20 +25,17 @@ use std::path::PathBuf;
 /// accept a wrong sizing, smaller ones fail on the rounding.
 const HAND_ESTIMATE_PLY_SLACK: f64 = 1.5;
 
-/// Core of the control-surface skins in the tests that keep them fixed [mm].
-const CONTROL_SKIN_CORE_MM: f64 = 5.0;
-
-/// The Legacy example as shipped (with its canopy cutout: the carry-through
-/// and the sill caps are constraints of the forward fuselage, below 1 in
-/// the initial design).
+/// The Legacy base project (tests/base_projects/README.md) with its canopy
+/// cutout: the carry-through and the sill caps are constraints of the forward
+/// fuselage, below 1 in the initial design; every other component holds.
 fn legacy_with_cutout() -> Project {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/base_projects/legacy/LEGACY_PROJECT.json");
     project::from_json(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-/// The Legacy example without its canopy cutout, for the tests of the
-/// optimizer mechanics that fix every zone but a few: with the cutout the
+/// The same without the canopy cutout: every component holds. For the tests of
+/// the optimizer mechanics that fix every zone but a few: with the cutout the
 /// fixed carry-through and sill caps violate their constraints whatever
 /// the free zones do, which those tests are not about (the complete
 /// optimization runs with the cutout).
@@ -51,18 +48,7 @@ fn legacy() -> Project {
         .unwrap()
         .cutouts
         .clear();
-    hold_the_fixed_flap(&mut project);
     project
-}
-
-/// A flap that holds as it is: with the entered 3 mm core its skin buckles
-/// (RF 0.83), whatever the free zones do.
-fn hold_the_fixed_flap(project: &mut Project) {
-    let stacks = &mut project.laminates.as_mut().unwrap().stacks;
-    let skin = stacks.iter_mut().find(|s| s.name == "control_skin");
-    let layers = &mut skin.unwrap().layers;
-    let core = layers.iter_mut().find(|l| l.core.is_some()).unwrap();
-    core.thickness_mm = Some(CONTROL_SKIN_CORE_MM);
 }
 
 /// All zone keys "<component>/<zone>" of a project.
@@ -205,6 +191,8 @@ fn synthetic(n0: u32) -> Project {
         core_thickness_min_mm: 10.0,
         core_thickness_max_mm: 10.0,
         change_topology: false,
+        // default 20; the shear peak between the segment ends needs more
+        max_plies_per_group: 30,
         ..Default::default()
     };
     settings.rules.symmetric = true;
@@ -230,8 +218,7 @@ fn skin_strength_rf(project: &Project) -> f64 {
         .filter_map(|s| s.solution.as_ref())
         .flat_map(|s| s.segments.iter())
         .filter(|s| s.laminate == 1 && !s.connector)
-        .flat_map(|s| [s.utilization_start, s.utilization_end])
-        .flatten()
+        .flat_map(|s| s.utilizations().map(|(utilization, _)| utilization))
         .fold(0.0, f64::max);
     1.0 / (j * utilization)
 }
@@ -302,6 +289,21 @@ fn evaluation_limit_still_reports_the_design() {
     let skin = zone(&result, "fuselage/forward/skin");
     assert!(skin.mass_optimized_kg > 0.0, "{skin:?}");
     assert!(result.report.mass_optimized_kg > 0.0);
+    // the document fits its committed schema, also with every list that is
+    // omitted when empty left out
+    let schema_path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/schema/mulabit-project-optimization.schema.json"
+    );
+    let schema: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(schema_path).unwrap()).unwrap();
+    let document = serde_json::from_str(&optimizer::to_json(&result.report)).unwrap();
+    let errors: Vec<String> = jsonschema::validator_for(&schema)
+        .unwrap()
+        .iter_errors(&document)
+        .map(|e| format!("{}: {e}", e.instance_path()))
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
 }
 
 /// The component of the synthetic case in a result.
@@ -499,6 +501,69 @@ fn a_sandwich_becomes_solid_where_that_is_lighter() {
     assert!(core_mm(&project).0.is_some());
 }
 
+/// A solid hinge spar that may get a core: the proposal and both reports name
+/// it, the applied project has the core, loads and lists the zone no more.
+/// Wrong entries are told.
+#[test]
+fn a_new_core_is_reported_and_applied() {
+    const SPAR: &str = "vertical_tail/rudder/hinge_spar";
+    let mut project = legacy();
+    let laminates = project.laminates.as_mut().unwrap();
+    let mut thin = laminates
+        .ply_materials
+        .iter()
+        .find(|p| p.name == "glass_fabric")
+        .unwrap()
+        .clone();
+    // two plies of 0.1 mm buckle far below RF 1
+    thin.name = "thin_fabric".into();
+    thin.ply_thickness_mm = 0.1;
+    laminates.ply_materials.push(thin);
+    laminates.stacks.push(Stack {
+        name: "thin_spar".into(),
+        label: None,
+        source: None,
+        layers: vec![ply("thin_fabric", 45.0, 2)],
+    });
+    let rudder = project.components.vertical_tail.as_mut().unwrap();
+    let rudder = rudder.control_surfaces.iter_mut();
+    let mut spars = rudder.flat_map(|c| &mut c.layup_zones);
+    spars.find(|z| z.name == "hinge_spar").unwrap().stack = "thin_spar".into();
+    project.optimizer = Some(only(&project, &[SPAR], OptimizerSettings::default()));
+    optimizer::allow_cores(&mut project, &[SPAR.to_string()]);
+    let result = run(&project);
+    let [added] = &result.report.added_cores[..] else {
+        panic!("{:?}", result.report.added_cores)
+    };
+    assert_eq!(
+        (added.component.as_str(), added.zone.as_str()),
+        ("vertical_tail/rudder", "hinge_spar")
+    );
+    let line = format!("{SPAR}: {} {} mm", added.core, added.thickness_mm);
+    assert!(optimizer::report::to_listing(&result.report).contains(&line));
+    assert!(optimizer::to_json(&result.report).contains("\"added_cores\""));
+    let applied = project::from_json(&project::to_json(&result.project)).unwrap();
+    assert!(applied.optimizer.unwrap().core_allowed_zones.is_empty());
+    let stack = layup::stack(applied.laminates.as_ref().unwrap(), "thin_spar").unwrap();
+    assert!(stack.layers.iter().any(|l| l.core.is_some()));
+
+    let settings = project.optimizer.as_mut().unwrap();
+    settings.core_allowed_zones = vec!["wing/nowhere".into(), "wing/box_skin".into(), SPAR.into()];
+    settings.fixed_zones.push(SPAR.into());
+    let errors: Vec<String> = project::validate(&project)
+        .iter()
+        .map(|e| e.to_string())
+        .collect();
+    assert_eq!(errors.len(), 3, "{errors:?}");
+    for (error, text) in errors.iter().zip([
+        "unbekannte Zone",
+        "hat schon einen Kern",
+        "ist mit fixed_zones",
+    ]) {
+        assert!(error.contains(text), "{error}");
+    }
+}
+
 /// A component in `fixed_zones` stands for all its zones, not for its
 /// control surfaces.
 #[test]
@@ -568,7 +633,6 @@ fn legacy_optimization_meets_every_constraint() {
 #[test]
 fn legacy_forward_fuselage_optimization_meets_every_constraint() {
     let mut project = legacy_with_cutout();
-    hold_the_fixed_flap(&mut project);
     let free: Vec<String> = zone_keys(&project)
         .into_iter()
         .filter(|k| k.starts_with("fuselage/forward/"))
@@ -853,6 +917,11 @@ fn optimizer_settings_round_trip_through_the_project_json() {
     let mut settings = OptimizerSettings::default();
     settings.rules.balanced = true;
     settings.rules.max_ply_drop = Some(3);
+    // off unless given, and then not written
+    assert!(!settings.confirm_all_neighbours);
+    project.optimizer = Some(settings.clone());
+    assert!(!project::to_json(&project).contains("confirm_all_neighbours"));
+    settings.confirm_all_neighbours = true;
     project.optimizer = Some(settings);
     let text = project::to_json(&project);
     let back = project::from_json(&text).unwrap();
@@ -1087,10 +1156,15 @@ fn station_rf(project: &Project) -> Vec<(f64, f64)> {
             continue;
         };
         for segment in solution.segments.iter().filter(|s| !s.connector) {
-            for u in [segment.utilization_start, segment.utilization_end]
-                .into_iter()
-                .flatten()
-                .filter(|u| *u > 0.0)
+            // the check sees the ends and the largest value between them
+            for u in [
+                segment.utilization_start,
+                segment.utilization_end,
+                segment.utilization_between,
+            ]
+            .into_iter()
+            .flatten()
+            .filter(|u| *u > 0.0)
             {
                 add(section.position_m, 1.0 / (j * u));
             }

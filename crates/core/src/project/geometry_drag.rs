@@ -247,7 +247,7 @@ pub fn section_values(project: &Project, index: usize) -> Option<SectionValues> 
     let list = fields(project, &GeometryItem::Height { index });
     let get = |field| list.iter().find(|f| f.field == field).map(|f| f.value);
     let fuselage = project.components.fuselage.as_ref()?;
-    let point = fuselage.height.get(index)?;
+    let point = fuselage.outline_station(index)?;
     Some(SectionValues {
         x_m: point.x_m,
         axis_z_m: point.axis_z_m,
@@ -262,7 +262,12 @@ pub fn section_values(project: &Project, index: usize) -> Option<SectionValues> 
 /// Closed contour (y, global z) of the cross section at point `index` of
 /// the side outline, as its RUMP card describes it.
 pub fn section_contour(project: &Project, index: usize) -> Option<Vec<[f64; 2]>> {
-    let s = section_values(project, index)?;
+    contour_of(&section_values(project, index)?)
+}
+
+/// Closed contour (y, global z) of a cross section with these values; None
+/// without a width.
+pub fn contour_of(s: &SectionValues) -> Option<Vec<[f64; 2]>> {
     let a = s.half_width_m;
     if a <= 0.0 {
         return None;
@@ -539,7 +544,7 @@ fn dimensions_inner(
         }
         (GeometryItem::Height { index }, Plane::FuselageSide) => {
             let fuselage = fuselage?;
-            let p = fuselage.height.get(*index)?;
+            let p = fuselage.outline_station(*index)?;
             out.push(dimension(
                 F::Upper,
                 p.upper_m,
@@ -592,7 +597,7 @@ fn trailing_edge(planform: &Planform, y: f64) -> f64 {
 /// dimensions in the top view.
 fn largest_half_width(fuselage: &Fuselage) -> f64 {
     fuselage
-        .half_width
+        .half_width_table()
         .iter()
         .map(|p| p.half_width_m)
         .fold(0.0, f64::max)

@@ -30,9 +30,18 @@ pub enum PanelAxis {
 }
 
 /// Panel boundaries of the zones of one owner (component, control
-/// surface, fuselage segment): the ends of the owner and every rib or
-/// frame in between, ascending. Without ribs or frames only the two ends
-/// (a long panel).
+/// surface, fuselage segment), ascending: every rib or frame and, where none
+/// stands at an end, what supports the skin there (docs/PROJECT.md "Panel
+/// boundaries"):
+/// * symmetry plane of a wing or a tail with a continuous skin: nothing. The
+///   first bay reaches from the first rib to its mirror image, so the first
+///   station is negative; a rib at y = 0 closes it.
+/// * surface tip, fin root, kink of a V-tail, ends of a control surface:
+///   taken as supported.
+/// * end of a fuselage segment: the next frame beyond it; at the nose and
+///   the tail the end of the fuselage, taken as supported.
+///
+/// Without ribs or frames only the two ends (a long panel).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PanelBoundaries {
     /// Owner key as in the zone reports ("wing", "wing/aileron",
@@ -40,7 +49,7 @@ pub struct PanelBoundaries {
     pub owner: String,
     pub axis: PanelAxis,
     pub stations_m: Vec<f64>,
-    /// Both ends of the owner lie on a frame (a fuselage segment between
+    /// The first and the last station are frames (a fuselage segment between
     /// two frames is one bay even without a frame inside).
     pub ends_on_frames: bool,
 }
@@ -57,6 +66,17 @@ fn boundaries(start: f64, end: f64, inner: impl Iterator<Item = f64>) -> Vec<f64
     stations
 }
 
+/// [`boundaries`] of a wing or tail whose skin runs through the symmetry
+/// plane: without a rib at y = 0 the first bay ends at the mirrored first rib.
+fn continuous_boundaries(end: f64, ribs: &[f64]) -> Vec<f64> {
+    let mut stations = boundaries(0.0, end, ribs.iter().copied());
+    let supported = ribs.iter().any(|y| y.abs() <= DERIVED_POSITION_M);
+    if !supported && stations.len() > 2 {
+        stations[0] = -stations[1];
+    }
+    stations
+}
+
 /// Panel boundaries of every owner of lay-up zones (and of the vertical
 /// tail). Accessor for the buckling analysis (ROADMAP step 4).
 pub fn panel_boundaries(project: &Project, derived: &Derived) -> Vec<PanelBoundaries> {
@@ -67,15 +87,21 @@ pub fn panel_boundaries(project: &Project, derived: &Derived) -> Vec<PanelBounda
     out.push(PanelBoundaries {
         owner: "wing".into(),
         axis: PanelAxis::Span,
-        stations_m: boundaries(0.0, derived.wing.half_span_m, wing_ribs.iter().copied()),
+        stations_m: continuous_boundaries(derived.wing.half_span_m, &wing_ribs),
         ends_on_frames: false,
     });
     let tail_ribs = c.horizontal_tail.as_ref().map(|t| ribs(&t.ribs));
     if let (Some(tail_ribs), Some(geometry)) = (&tail_ribs, &derived.horizontal_tail) {
+        // the kink in the middle of a V-tail holds the skin like a rib
+        let kinked = project.horizontal_surface_role() == HorizontalSurfaceRole::VTail;
         out.push(PanelBoundaries {
             owner: "horizontal_tail".into(),
             axis: PanelAxis::Span,
-            stations_m: boundaries(0.0, geometry.half_span_m, tail_ribs.iter().copied()),
+            stations_m: if kinked {
+                boundaries(0.0, geometry.half_span_m, tail_ribs.iter().copied())
+            } else {
+                continuous_boundaries(geometry.half_span_m, tail_ribs)
+            },
             ends_on_frames: false,
         });
     }
@@ -89,11 +115,6 @@ pub fn panel_boundaries(project: &Project, derived: &Derived) -> Vec<PanelBounda
         });
     }
     for (parent, surfaces) in c.control_surface_lists() {
-        let parent_ribs = match parent {
-            ParentComponent::Wing => &wing_ribs,
-            ParentComponent::HorizontalTail => tail_ribs.as_ref().unwrap_or(&wing_ribs),
-            ParentComponent::VerticalTail => fin_ribs.as_ref().unwrap_or(&wing_ribs),
-        };
         for surface in surfaces {
             out.push(PanelBoundaries {
                 owner: format!("{}/{}", parent.key(), surface.name),
@@ -101,28 +122,39 @@ pub fn panel_boundaries(project: &Project, derived: &Derived) -> Vec<PanelBounda
                 stations_m: boundaries(
                     surface.y_start_m,
                     surface.y_end_m,
-                    parent_ribs.iter().copied(),
+                    surface
+                        .ribs
+                        .iter()
+                        .map(|r| r.y_m)
+                        .chain(surface.hinges.iter().map(|h| h.y_m)),
                 ),
                 ends_on_frames: false,
             });
         }
     }
     if let Some(fuselage) = &c.fuselage {
+        let frames = || fuselage.frames.iter().map(|f| f.x_m);
+        let (nose, tail) = fuselage
+            .x_range_m()
+            .unwrap_or((f64::INFINITY, f64::NEG_INFINITY));
         for segment in &fuselage.segments {
+            let (start, end) = (segment.x_start_m, segment.x_end_m);
+            // the last frame up to the start and the first from the end on
+            let before = frames()
+                .filter(|x| *x <= start + DERIVED_POSITION_M)
+                .max_by(f64::total_cmp);
+            let behind = frames()
+                .filter(|x| *x >= end - DERIVED_POSITION_M)
+                .min_by(f64::total_cmp);
             out.push(PanelBoundaries {
                 owner: format!("fuselage/{}", segment.name),
                 axis: PanelAxis::Fuselage,
                 stations_m: boundaries(
-                    segment.x_start_m,
-                    segment.x_end_m,
-                    fuselage.frames.iter().map(|f| f.x_m),
+                    before.unwrap_or(start.min(nose)),
+                    behind.unwrap_or(end.max(tail)),
+                    frames(),
                 ),
-                ends_on_frames: [segment.x_start_m, segment.x_end_m].iter().all(|x| {
-                    fuselage
-                        .frames
-                        .iter()
-                        .any(|f| (f.x_m - x).abs() <= DERIVED_POSITION_M)
-                }),
+                ends_on_frames: before.is_some() && behind.is_some(),
             });
         }
     }
@@ -336,19 +368,26 @@ pub fn check(project: &Project, derived: &Derived) -> Vec<CheckDiagnostic> {
             }
         }
     }
+    for (parent, list) in c.control_surface_lists() {
+        for surface in list {
+            let range =
+                surface.y_start_m - DERIVED_POSITION_M..=surface.y_end_m + DERIVED_POSITION_M;
+            for rib in surface.ribs.iter().filter(|r| !range.contains(&r.y_m)) {
+                add(
+                    Error,
+                    &format!("{}/{}", parent.key(), surface.name),
+                    "rib_range",
+                    format!(
+                        "Rippe bei y = {} m außerhalb {} … {} m",
+                        rib.y_m, surface.y_start_m, surface.y_end_m
+                    ),
+                );
+            }
+        }
+    }
     // hinges and actuators on ribs (only where ribs are given)
     for (parent, list) in c.control_surface_lists() {
-        let ribs: &[Rib] = match parent {
-            ParentComponent::Wing => &c.wing.ribs,
-            ParentComponent::HorizontalTail => c
-                .horizontal_tail
-                .as_ref()
-                .map_or(&[][..], |t| t.ribs.as_slice()),
-            ParentComponent::VerticalTail => c
-                .vertical_tail
-                .as_ref()
-                .map_or(&[][..], |t| t.ribs.as_slice()),
-        };
+        let ribs = super::geometry_edit::ribs(project, parent.key());
         if ribs.is_empty() {
             continue;
         }
@@ -517,6 +556,7 @@ pub fn validate(project: &Project, errors: &mut Vec<InputError>) {
             }
         }
     }
+    super::frame_rings::validate(fuselage, project.laminates.as_ref(), errors);
     validate_engine_compartment(fuselage, errors);
     super::pressurization::validate(fuselage, project.laminates.as_ref(), errors);
 }

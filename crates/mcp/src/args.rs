@@ -54,6 +54,13 @@ impl<'a> Args<'a> {
         }
     }
 
+    pub fn number(&self, name: &str) -> Result<Option<f64>, ToolError> {
+        match self.get(name) {
+            None => Ok(None),
+            Some(v) => v.as_f64().map(Some).ok_or_else(|| wrong(name, "a number")),
+        }
+    }
+
     pub fn strings(&self, name: &str) -> Result<Vec<String>, ToolError> {
         match self.get(name) {
             None => Ok(Vec::new()),

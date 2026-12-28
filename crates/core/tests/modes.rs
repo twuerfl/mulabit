@@ -464,9 +464,11 @@ const SURFACE_CG_TOLERANCE_M: f64 = 1e-4;
 /// inside it with the side-wall-couple torsion GJ_eq, sill longerons
 /// with their profile flange in the sections, stations in the planform
 /// axes of a swept beam axis, 2026-12-15; before 13.567, 15.203, 12.925,
-/// 15.004, 15.443, ...): modes 7..16 [Hz], printed to 3 decimals.
+/// 15.004, 15.443, ...): modes 7..16 [Hz], printed to 3 decimals. Since
+/// 2026-12-27 with the lay-ups that hold (box skin core 7 mm, control skins
+/// 4 mm, rear longeron solid); before 13.566, 15.192, 15.788, ...
 const RIGID_MODEL_HZ: [f64; 10] = [
-    13.566, 15.192, 15.788, 17.969, 19.397, 21.273, 23.719, 24.441, 35.584, 37.240,
+    13.559, 15.191, 15.781, 17.969, 19.410, 21.283, 23.706, 24.441, 35.601, 37.240,
 ];
 const PRINTED_HZ: f64 = 5e-4;
 /// Wing in-plane bending with hinged surfaces against the rigid masses

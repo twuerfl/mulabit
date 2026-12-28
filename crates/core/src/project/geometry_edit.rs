@@ -4,11 +4,12 @@
 //! checked by [`super::validate`] and built like the project file.
 
 use super::airfoils::HasSections;
-use super::derive::{core_planform, SHAPE_FACTOR_RANGE};
+use super::derive::{core_planform, OutlineStation, SHAPE_FACTOR_RANGE};
 use super::frames::LOAD_INTRODUCTION_TOLERANCE_M;
 use super::layup_edit::follow_derived_segments;
 use super::model::*;
 use super::optimizer::geometry::{owner_layout_mut, ATTACHED_BOUNDARY_PCT};
+use super::owner::surface_parts;
 use crate::input::json::{ChordPoint, HalfWidthPoint, LeadingEdgePoint, Step, Web};
 use crate::section::station_input::Planform;
 use std::borrow::Cow;
@@ -45,7 +46,10 @@ const NEW_TANK_END: f64 = 0.95;
 /// Stations at which the fuselage width beside the wing root is taken.
 const ROOT_WIDTH_SAMPLES: usize = 20;
 /// Largest entered half width and half height of the fuselage [m].
-const MAX_HALF_SIZE_M: f64 = 5.0;
+const MAX_HALF_SIZE_M: f64 = super::MAX_SECTION_SIZE_M;
+/// Smallest half width and half height of a named cross section [m] (1 mm,
+/// the card resolution); zero is only allowed as an own number (nose, tail).
+pub(super) const MIN_SECTION_SIZE_M: f64 = 1e-3;
 /// Shape factor of an elliptic section, shown where no structure range
 /// gives one.
 const ELLIPSE_FACTOR: f64 = 1.0;
@@ -207,7 +211,8 @@ fn round(value: f64) -> f64 {
     (value * scale).round() / scale
 }
 
-/// Chord at y from the stations (linear between them) [m].
+/// Chord at y from the stations (linear between them) [m]. Differs from
+/// [`super::derive::interpolate`] in the last bit at the tip.
 fn chord_at(stations: &[PlanformStation], y_m: f64) -> Option<f64> {
     let points: Vec<(f64, f64)> = stations
         .iter()
@@ -228,51 +233,23 @@ fn structure<'a>(project: &'a Project, component: &str) -> Option<Cow<'a, [Step]
 }
 
 fn structure_mut<'a>(project: &'a mut Project, component: &str) -> Option<&'a mut Vec<Step>> {
-    let c = &mut project.components;
-    Some(match component {
-        "wing" => &mut c.wing.structure,
-        "horizontal_tail" => &mut c.horizontal_tail.as_mut()?.structure,
-        "vertical_tail" => &mut c.vertical_tail.as_mut()?.structure,
-        _ => return None,
-    })
+    surface_parts(project, component).map(|p| p.structure)
 }
 
 /// The ribs of a lifting surface.
 pub fn ribs<'a>(project: &'a Project, component: &str) -> &'a [Rib] {
-    let c = &project.components;
-    match component {
-        "wing" => &c.wing.ribs,
-        "horizontal_tail" => c.horizontal_tail.as_ref().map_or(&[], |t| &t.ribs),
-        "vertical_tail" => c.vertical_tail.as_ref().map_or(&[], |t| &t.ribs),
-        _ => &[],
-    }
+    super::airfoils::surface(project, component).map_or(&[], |s| s.ribs())
 }
 
 fn ribs_mut<'a>(project: &'a mut Project, component: &str) -> Option<&'a mut Vec<Rib>> {
-    let c = &mut project.components;
-    match component {
-        "wing" => Some(&mut c.wing.ribs),
-        "horizontal_tail" => c.horizontal_tail.as_mut().map(|t| &mut t.ribs),
-        "vertical_tail" => c.vertical_tail.as_mut().map(|t| &mut t.ribs),
-        _ => None,
-    }
+    surface_parts(project, component).map(|p| p.ribs)
 }
 
 /// The control surfaces of a lifting surface.
 pub fn control_surfaces<'a>(project: &'a Project, component: &str) -> &'a [ControlSurface] {
-    let c = &project.components;
-    match component {
-        "wing" => &c.wing.control_surfaces,
-        "horizontal_tail" => c
-            .horizontal_tail
-            .as_ref()
-            .map_or(&[], |t| &t.control_surfaces),
-        "vertical_tail" => c
-            .vertical_tail
-            .as_ref()
-            .map_or(&[], |t| &t.control_surfaces),
-        _ => &[],
-    }
+    let lists = project.components.control_surface_lists();
+    let list = lists.into_iter().find(|(p, _)| p.key() == component);
+    list.map_or(&[], |(_, surfaces)| surfaces)
 }
 
 fn control_surface_mut<'a>(
@@ -280,14 +257,8 @@ fn control_surface_mut<'a>(
     component: &str,
     index: usize,
 ) -> Option<&'a mut ControlSurface> {
-    let c = &mut project.components;
-    match component {
-        "wing" => &mut c.wing.control_surfaces,
-        "horizontal_tail" => &mut c.horizontal_tail.as_mut()?.control_surfaces,
-        "vertical_tail" => &mut c.vertical_tail.as_mut()?.control_surfaces,
-        _ => return None,
-    }
-    .get_mut(index)
+    let surfaces = surface_parts(project, component)?.control_surfaces;
+    surfaces.get_mut(index)
 }
 
 /// Values of a control surface: both ends, limited by the neighbours and
@@ -739,7 +710,8 @@ fn fields_inner(project: &Project, item: &GeometryItem) -> Option<Vec<FieldValue
             let cutout = fuselage.cutouts.get(*index)?;
             let (first, last) = (fuselage.height.first()?.x_m, fuselage.height.last()?.x_m);
             let (start, end) = (cutout.x_start_m, cutout.x_end_m);
-            let outline = |z: fn(&FuselageHeightPoint) -> f64| fuselage.height.iter().map(z);
+            let contour = fuselage.outline_stations();
+            let outline = |z: fn(&OutlineStation) -> f64| contour.iter().map(z);
             let bottom = outline(|p| p.axis_z_m - p.lower_m).fold(f64::INFINITY, f64::min);
             let top = outline(|p| p.axis_z_m + p.upper_m).fold(f64::NEG_INFINITY, f64::max);
             let upper = cutout.z_below_m;
@@ -780,18 +752,37 @@ fn fields_inner(project: &Project, item: &GeometryItem) -> Option<Vec<FieldValue
         }
         GeometryItem::Tank { index } => tank_fields(project, *index)?,
         GeometryItem::HalfWidth { index } => {
-            let points = &fuselage?.half_width;
-            let x: Vec<f64> = points.iter().map(|p| p.x_m).collect();
-            let mut list: Vec<FieldValue> = outline_x(&x, *index).into_iter().collect();
-            let a = points.get(*index)?.half_width_m;
+            let fuselage = fuselage?;
+            let point = fuselage.half_width.get(*index)?;
+            let x = half_width_x(fuselage, point.x_m, *index);
+            let mut list: Vec<FieldValue> = x.into_iter().collect();
+            let a = point.half_width_m;
             list.push(value(GeometryField::HalfWidth, a, 0.0, MAX_HALF_SIZE_M));
             list
         }
         GeometryItem::Height { index } => {
-            let points = &fuselage?.height;
-            let x: Vec<f64> = points.iter().map(|p| p.x_m).collect();
-            let mut list: Vec<FieldValue> = outline_x(&x, *index).into_iter().collect();
-            let p = points.get(*index)?;
+            let fuselage = fuselage?;
+            let x: Vec<f64> = fuselage.height.iter().map(|p| p.x_m).collect();
+            let mut position = outline_x(&x, *index);
+            let point = fuselage.height.get(*index)?;
+            let p = fuselage.outline_station(*index)?;
+            // smallest size; largest size with a factor on it
+            let (mut least, mut width_limit, mut height_limit) =
+                (0.0, MAX_HALF_SIZE_M, MAX_HALF_SIZE_M);
+            if point.cross_section.is_some() {
+                // its width is a point of the top view: between the others
+                let width = half_width_x(fuselage, p.x_m, 0);
+                position = position.zip(width).map(|(a, b)| FieldValue {
+                    min: a.min.max(b.min),
+                    max: a.max.min(b.max),
+                    ..a
+                });
+                let limit = |scale: Option<f64>| MAX_HALF_SIZE_M * scale.unwrap_or(1.0).min(1.0);
+                least = MIN_SECTION_SIZE_M;
+                width_limit = limit(point.width_scale);
+                height_limit = limit(point.height_scale);
+            }
+            let mut list: Vec<FieldValue> = position.into_iter().collect();
             list.extend([
                 value(
                     GeometryField::AxisZ,
@@ -799,16 +790,15 @@ fn fields_inner(project: &Project, item: &GeometryItem) -> Option<Vec<FieldValue
                     -MAX_LENGTH_M,
                     MAX_LENGTH_M,
                 ),
-                value(GeometryField::Upper, p.upper_m, 0.0, MAX_HALF_SIZE_M),
-                value(GeometryField::Lower, p.lower_m, 0.0, MAX_HALF_SIZE_M),
+                value(GeometryField::Upper, p.upper_m, least, height_limit),
+                value(GeometryField::Lower, p.lower_m, least, height_limit),
             ]);
-            let fuselage = fuselage?;
             let a = fuselage.half_width_at(p.x_m)?;
             list.push(value(
                 GeometryField::HalfWidth,
                 round(a),
-                0.0,
-                MAX_HALF_SIZE_M,
+                least,
+                width_limit,
             ));
             let fallback = fuselage
                 .range_shape_factors_at(p.x_m)
@@ -822,6 +812,17 @@ fn fields_inner(project: &Project, item: &GeometryItem) -> Option<Vec<FieldValue
             list
         }
     })
+}
+
+/// Station of the point at `x` of the half width that counts, between its
+/// neighbours there (also stations with a cross section). `entered`: number
+/// of the point in the entered table, 0 for a station.
+fn half_width_x(fuselage: &Fuselage, x: f64, entered: usize) -> Option<FieldValue> {
+    let table = fuselage.half_width_table();
+    let list: Vec<f64> = table.iter().map(|p| p.x_m).collect();
+    // stations only add points: the entered one is there or behind
+    let position = list.iter().skip(entered).position(|w| same(*w, x))?;
+    outline_x(&list, entered + position)
 }
 
 /// Station of a point of the fuselage outline between its neighbours; None
@@ -884,7 +885,9 @@ fn tank_fields(project: &Project, index: usize) -> Option<Vec<FieldValue>> {
 /// Sets one value, limited to its range. What belongs to the element moves
 /// along: the contour boundaries beside a web, the attachment frame of the
 /// fuselage under a web, the structure ranges that end at a frame, the
-/// actuator and the rib at a support. False: the element or value does
+/// actuator and the rib at a support. A size of a fuselage station with a
+/// named cross section changes that cross section, so all its stations.
+/// False: the element or value does
 /// not exist or the number is not finite (the project is unchanged then).
 pub fn set(project: &mut Project, item: &GeometryItem, field: GeometryField, value: f64) -> bool {
     let list = fields(project, item);
@@ -973,6 +976,23 @@ fn set_inner(
         GeometryItem::Height { index } => {
             let fuselage = project.components.fuselage.as_mut()?;
             let x = fuselage.height.get(*index)?.x_m;
+            let shared = fuselage.height[*index].cross_section.is_some();
+            if shared && !matches!(old.field, GeometryField::X | GeometryField::AxisZ) {
+                // the size as it is: dividing it by the scale again would shift
+                // the last decimal of the definition (drag along x). A shape
+                // factor shown may be that of the structure range: entering it
+                // writes it into the definition
+                let is_size = !matches!(
+                    old.field,
+                    GeometryField::UpperShape | GeometryField::LowerShape
+                );
+                if is_size && same(old.value, value) {
+                    return Some(());
+                }
+                set_section_value(fuselage, *index, old.field, value)?;
+                follow_derived_segments(project);
+                return Some(());
+            }
             match old.field {
                 GeometryField::HalfWidth => set_half_width_at(fuselage, x, value),
                 // a point of the top view at the same station goes along
@@ -997,13 +1017,39 @@ fn set_inner(
                     *match field {
                         GeometryField::X => &mut point.x_m,
                         GeometryField::AxisZ => &mut point.axis_z_m,
-                        GeometryField::Upper => &mut point.upper_m,
-                        _ => &mut point.lower_m,
+                        GeometryField::Upper => point.upper_m.as_mut()?,
+                        _ => point.lower_m.as_mut()?,
                     } = value
                 }
             }
             follow_derived_segments(project);
         }
+    }
+    Some(())
+}
+
+/// Sets a size or shape factor of the cross section of point `index` of the
+/// side outline, so that `value` results at that station; its scales stay.
+/// All stations with the cross section follow.
+fn set_section_value(
+    fuselage: &mut Fuselage,
+    index: usize,
+    field: GeometryField,
+    value: f64,
+) -> Option<()> {
+    let point = fuselage.height.get(index)?;
+    let (width_scale, height_scale) = (point.width_scale, point.height_scale);
+    let name = point.cross_section.as_deref()?;
+    let mut sections = fuselage.cross_sections.iter_mut();
+    let section = sections.find(|s| s.name == name)?;
+    let unscaled = |scale: Option<f64>| scale.map_or(value, |s| round(value / s));
+    match field {
+        GeometryField::HalfWidth => section.half_width_m = unscaled(width_scale),
+        GeometryField::Upper => section.upper_m = unscaled(height_scale),
+        GeometryField::Lower => section.lower_m = unscaled(height_scale),
+        GeometryField::UpperShape => section.upper_shape_factor = Some(value),
+        GeometryField::LowerShape => section.lower_shape_factor = Some(value),
+        _ => return None,
     }
     Some(())
 }

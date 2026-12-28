@@ -148,19 +148,30 @@ impl FrameLines {
     }
 }
 
-/// The outline of the project in the active segment, in the coordinates of
-/// the drawing.
+/// Width of the tables at first [px]: the assignments fit, the drawing keeps
+/// about half of a small window.
+const TABLE_PANEL_WIDTH_PX: f32 = 475.0;
+
+/// A point of the outline tables in one view.
+struct OutlineMark {
+    key: FuselageKey,
+    at: [[f64; 2]; 2],
+    /// Name of the cross section the station refers to.
+    section: Option<String>,
+}
+
+/// The outline of the project in and beside the active segment, in the
+/// coordinates of the drawing.
 #[derive(Default)]
 struct OutlineLines {
     /// Both sides of the top view, upper and lower edge of the side view.
     lines: Vec<Vec<[f64; 2]>>,
-    /// Points of the tables inside the segment.
-    points: Vec<(FuselageKey, [[f64; 2]; 2])>,
+    /// Points of the tables in the drawn range.
+    points: Vec<OutlineMark>,
 }
 
 impl OutlineLines {
-    fn of(fuselage: &project::Fuselage, segment: &project::FuselageSegment, side_z0: f64) -> Self {
-        let (start, end) = (segment.x_start_m, segment.x_end_m);
+    fn of(fuselage: &project::Fuselage, (start, end): (f64, f64), side_z0: f64) -> Self {
         let inside = |x: f64| x >= start && x <= end;
         let mut out = OutlineLines::default();
         let mut x: Vec<f64> = vec![start, end];
@@ -168,17 +179,40 @@ impl OutlineLines {
             if inside(p.x_m) {
                 x.push(p.x_m);
                 let points = [[p.x_m, p.half_width_m], [p.x_m, -p.half_width_m]];
-                out.points.push((FuselageKey::HalfWidth(index), points));
+                out.points.push(OutlineMark {
+                    key: FuselageKey::HalfWidth(index),
+                    at: points,
+                    section: None,
+                });
             }
         }
-        for (index, p) in fuselage.height.iter().enumerate() {
+        for index in 0..fuselage.height.len() {
+            let Some(p) = fuselage.outline_station(index) else {
+                continue;
+            };
             if inside(p.x_m) {
                 x.push(p.x_m);
-                let points = [[p.x_m, side_z0 + p.upper_m], [p.x_m, side_z0 - p.lower_m]];
-                out.points.push((FuselageKey::Height(index), points));
+                let key = FuselageKey::Height(index);
+                let section = fuselage.height[index].cross_section.clone();
+                // its width is no point of the top view: a mark to select it
+                let width = section.as_ref().and(fuselage.half_width_at(p.x_m));
+                if let Some(a) = width {
+                    out.points.push(OutlineMark {
+                        key,
+                        at: [[p.x_m, a], [p.x_m, -a]],
+                        section: section.clone(),
+                    });
+                }
+                out.points.push(OutlineMark {
+                    key,
+                    at: [[p.x_m, side_z0 + p.upper_m], [p.x_m, side_z0 - p.lower_m]],
+                    section,
+                });
             }
         }
         x.sort_by(f64::total_cmp);
+        // repeated points break the filling of a polygon
+        x.dedup_by(|a, b| (*a - *b).abs() < SAME_POSITION_M);
         let line = |z: &dyn Fn(f64) -> Option<f64>| -> Vec<[f64; 2]> {
             x.iter().filter_map(|&x| Some([x, z(x)?])).collect()
         };
@@ -190,6 +224,30 @@ impl OutlineLines {
         ];
         out
     }
+}
+
+/// The outline drawn with the active segment as it is in `project`.
+fn drawn_outline<'a>(
+    app: &MulabitApp,
+    project: Option<&'a Project>,
+) -> Option<(&'a project::Fuselage, (f64, f64))> {
+    let project = project?;
+    let range = app.project.as_ref()?.drawn_outline_range(project)?;
+    Some((project.components.fuselage.as_ref()?, range))
+}
+
+/// The engine compartment under the cowling in the drawn range, as an x
+/// range [m]; None without a firewall or an entered compartment.
+fn cowling_range(project: &Project, (start, end): (f64, f64)) -> Option<(f64, f64)> {
+    let structure = project::masses::fuselage_structure_range(project)?;
+    let (nose, tail) = project.components.fuselage.as_ref()?.x_range_m()?;
+    let compartment = if structure.start_m > nose + SAME_POSITION_M {
+        (nose, structure.start_m)
+    } else {
+        (structure.end_m, tail)
+    };
+    let drawn = (compartment.0.max(start), compartment.1.min(end));
+    (drawn.1 > drawn.0 + SAME_POSITION_M).then_some(drawn)
 }
 
 /// The element of the project behind a key of the drawing.
@@ -385,7 +443,7 @@ pub fn case_views(fuselage: &Fuselage, cards: &[RulaCard]) -> Vec<CaseView> {
 /// Margins of the RUMP stations (one per RUMP card, the run with the smaller RF of the two
 /// section runs), in input order.
 pub fn fuselage_margins(app: &MulabitApp) -> Vec<StationMargin> {
-    mulabit_core::strength::evaluate(&app.sections, &app.run_options.params.strength)
+    mulabit_core::strength::evaluate(&app.sections, &app.strength_params())
         .into_iter()
         .filter(|m| m.axis == StationAxis::Fuselage)
         .collect()
@@ -453,7 +511,7 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
     }
     let dark = ui.visuals().dark_mode;
     let units = app.persistent.units;
-    let strength_params = app.run_options.params.strength.clone();
+    let strength_params = app.strength_params();
     let margins = fuselage_margins(app);
     let factors: Vec<Option<ReserveFactors>> = margins
         .iter()
@@ -513,12 +571,19 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
     // ---- tables on the right ----
     egui::Panel::right("rumpf_tab")
         .resizable(true)
-        .default_size(430.0)
+        .default_size(TABLE_PANEL_WIDTH_PX)
         .show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
+            // texts wrap at the width of the panel; wider tables scroll and
+            // leave the drawing its room
+            let panel_width = ui.available_width();
+            egui::ScrollArea::both().show(ui, |ui| {
+                ui.set_max_width(panel_width);
                 if let Some(component) = super::geometry_editor::editable_component(app) {
                     let item = app.view_state.fuselage_selection.and_then(|k| geometry_item(&k));
-                    super::geometry_editor::show(app, ui, &component, item.as_ref());
+                    let new = super::geometry_editor::show(app, ui, &component, item.as_ref());
+                    if matches!(new, Some(super::geometry_editor::NewSelection::Nothing)) {
+                        app.view_state.fuselage_selection = None;
+                    }
                     if let Some(chosen) = super::geometry_tables::fuselage(app, ui, item.as_ref()) {
                         app.view_state.fuselage_selection = match chosen {
                             Some(GeometryItem::HalfWidth { index }) => {
@@ -526,9 +591,12 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
                             }
                             Some(GeometryItem::Height { index }) => Some(FuselageKey::Height(index)),
                             Some(GeometryItem::Frame { index }) => Some(FuselageKey::Frame(index)),
+                            Some(GeometryItem::Cutout { index }) => Some(FuselageKey::Cutout(index)),
                             _ => None,
                         };
                     }
+                    super::cross_sections::collapsed_list(app, ui);
+                    super::geometry_editor::assignments(app, ui);
                     ui.separator();
                 }
                 let first_line = app.rula_cards.first().map_or(0, |c| c.line);
@@ -672,11 +740,28 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
     };
     let mut rump_cards: Vec<&RumpResult> = app.rump_results.iter().collect();
     rump_cards.sort_by(|a, b| a.x_m.total_cmp(&b.x_m));
-    let max_half_width = pairs.iter().map(|p| p[1]).fold(0.0, f64::max);
+    // the outline beside the segment (cowling, tail cone); of the computed
+    // project: the scale stays while a point is dragged
+    let computed_outline = drawn_outline(app, app.computed_project());
+    let outline_x = |x: f64| computed_outline.is_some_and(|(_, r)| x >= r.0 && x <= r.1);
+    let outline_half_width = computed_outline.map_or(0.0, |(fuselage, _)| {
+        let table = fuselage.half_width_table();
+        let points = table.iter().filter(|p| outline_x(p.x_m));
+        points.map(|p| p.half_width_m).fold(0.0, f64::max)
+    });
+    let outline_height = computed_outline.map_or(0.0, |(fuselage, _)| {
+        let stations = fuselage.outline_stations();
+        let points = stations.iter().filter(|p| outline_x(p.x_m));
+        points.map(|p| p.upper_m.max(p.lower_m)).fold(0.0, f64::max)
+    });
+    let max_half_width = pairs
+        .iter()
+        .map(|p| p[1])
+        .fold(outline_half_width, f64::max);
     let max_height = rump_cards
         .iter()
         .map(|r| r.card.height_upper_m.max(r.card.height_lower_m))
-        .fold(0.0, f64::max);
+        .fold(outline_height, f64::max);
     let half_size = {
         let size = max_half_width.max(max_height);
         if size > 0.0 {
@@ -698,6 +783,7 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
                 .iter()
                 .flat_map(|c| [c.force_vertical_x_m, c.force_horizontal_x_m]),
         )
+        .chain(computed_outline.iter().flat_map(|(_, r)| [r.0, r.1]))
         .collect();
     let x_min = x_values.iter().copied().fold(f64::INFINITY, f64::min);
     let x_max = x_values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
@@ -924,31 +1010,40 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
     let color_changed = super::select_color(ui);
     // outline points of the project, outline changed since the computation
     let outline_of = |project: Option<&Project>| {
-        app.project
-            .as_ref()
-            .zip(project)
-            .and_then(|(state, project)| state.active_segment(project))
-            .map(|(fuselage, segment)| OutlineLines::of(fuselage, segment, side_z0))
+        drawn_outline(app, project)
+            .map(|(fuselage, range)| OutlineLines::of(fuselage, range, side_z0))
             .unwrap_or_default()
     };
     let outline_now = outline_of(edited);
-    if outline_of(app.computed_project()).lines != outline_now.lines {
+    // outline and cowling of the computed project
+    let outline_computed = outline_of(app.computed_project());
+    let cowling = app.computed_project().and_then(|project| {
+        let (fuselage, range) = computed_outline?;
+        let range = cowling_range(project, range)?;
+        Some(OutlineLines::of(fuselage, range, side_z0).lines)
+    });
+    let color_cowling = super::case_color(dark, 4);
+    if outline_computed.lines != outline_now.lines {
         changed.extend(outline_now.lines.iter().cloned());
     }
     let mut outline_points: Vec<[f64; 2]> = Vec::new();
-    for (key, points) in &outline_now.points {
-        for point in points {
-            outline_points.push(*point);
-            hits.push(Hit::line(
-                *key,
-                vec![*point],
-                trf!(
-                    "Rumpfumriss, x = {:.3} m",
-                    "Fuselage outline, x = {:.3} m",
-                    point[0]
-                ),
-                None,
-            ));
+    let mut section_points: Vec<[f64; 2]> = Vec::new();
+    for mark in &outline_now.points {
+        for point in &mark.at {
+            let mut tooltip = trf!(
+                "Rumpfumriss, x = {:.3} m",
+                "Fuselage outline, x = {:.3} m",
+                point[0]
+            );
+            match &mark.section {
+                Some(name) => {
+                    section_points.push(*point);
+                    tooltip.push('\n');
+                    tooltip.push_str(&super::cross_sections::hover_text(name));
+                }
+                None => outline_points.push(*point),
+            }
+            hits.push(Hit::line(mark.key, vec![*point], tooltip, None));
         }
     }
     let frame_color = super::aircraft::frame_color(dark);
@@ -1017,14 +1112,51 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
                         .anchor(egui::Align2::CENTER_TOP),
                     );
                 }
-                if !outline_points.is_empty() {
-                    plot_ui.points(
-                        Points::new(tr("Umrisspunkt"), PlotPoints::new(outline_points.clone()))
-                            .shape(egui_plot::MarkerShape::Square)
-                            .color(text_color)
-                            .radius(4.0)
-                            .allow_hover(false),
+                for line in &outline_computed.lines {
+                    plot_ui.line(
+                        Line::new(
+                            tr("Umriss neben dem Abschnitt"),
+                            PlotPoints::new(line.clone()),
+                        )
+                        .allow_band(false)
+                        .color(text_color)
+                        .width(1.0)
+                        .allow_hover(false),
                     );
+                }
+                if let Some(lines) = &cowling {
+                    for pair in lines.chunks_exact(2) {
+                        let mut ring: Vec<[f64; 2]> = pair[0]
+                            .iter()
+                            .chain(pair[1].iter().rev())
+                            .copied()
+                            .collect();
+                        ring.dedup();
+                        if ring.len() > 1 && ring.first() == ring.last() {
+                            ring.pop();
+                        }
+                        plot_ui.polygon(
+                            Polygon::new(tr("Motorhaube"), PlotPoints::new(ring))
+                                .fill_color(color_cowling.gamma_multiply(OPENING_FILL))
+                                .stroke(egui::Stroke::new(1.5, color_cowling))
+                                .allow_hover(false),
+                        );
+                    }
+                }
+                for (name, points, filled) in [
+                    (tr("Umrisspunkt"), &outline_points, false),
+                    (tr("Umrisspunkt mit Querschnitt"), &section_points, true),
+                ] {
+                    if !points.is_empty() {
+                        plot_ui.points(
+                            Points::new(name, PlotPoints::new(points.clone()))
+                                .shape(egui_plot::MarkerShape::Square)
+                                .filled(filled)
+                                .color(text_color)
+                                .radius(4.0)
+                                .allow_hover(false),
+                        );
+                    }
                 }
                 for line in &changed {
                     plot_ui.line(
@@ -1381,5 +1513,48 @@ mod tests {
         // LF 12: horizontal of card 6, M_D = 895 N m
         assert!(cases[11].title.ends_with("(horizontal)"));
         assert!((cases[11].stations[2].torsion_moment_n_m - 895.0).abs() < ROUNDING_NOISE);
+    }
+
+    /// The cowling reaches from the firewall to the end of the outline on
+    /// the side of the engine; without a firewall there is none.
+    #[test]
+    fn cowling_lies_beside_the_firewall() {
+        use mulabit_core::project::FramePurpose;
+        for (file, tractor) in [
+            ("legacy/LEGACY_PROJECT.json", Some(true)),
+            ("vtail4/VTAIL4_PROJECT.json", Some(true)),
+            ("varieze/VARIEZE_PROJECT.json", Some(false)),
+            ("starship/STARSHIP_PROJECT.json", None),
+        ] {
+            let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../examples")
+                .join(file);
+            let project = project::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+            let fuselage = project.components.fuselage.as_ref().unwrap();
+            let (nose, tail) = fuselage.x_range_m().unwrap();
+            let range = cowling_range(&project, (nose, tail));
+            let firewall = || {
+                let mut frames = fuselage.frames.iter();
+                let found = frames.find(|f| f.purpose == FramePurpose::Firewall);
+                found.unwrap().x_m
+            };
+            let expected = tractor.map(|tractor| {
+                if tractor {
+                    (nose, firewall())
+                } else {
+                    (firewall(), tail)
+                }
+            });
+            assert_eq!(range, expected, "{file}");
+            // a segment on the other side of the firewall shows none of it
+            if let Some((start, end)) = range {
+                let away = if start == nose {
+                    (end, tail)
+                } else {
+                    (nose, start)
+                };
+                assert_eq!(cowling_range(&project, away), None, "{file}");
+            }
+        }
     }
 }

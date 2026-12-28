@@ -104,6 +104,11 @@ impl ComponentKind {
             ComponentKind::FuselageSegment => "fuselage",
         }
     }
+
+    /// The lifting surface of the deck; None for a fuselage segment.
+    pub fn parent(self) -> Option<ParentComponent> {
+        ParentComponent::from_key(self.key())
+    }
 }
 
 /// A generated component deck.
@@ -385,7 +390,7 @@ fn multhopp(surface: &LiftingSurface) -> Step {
 
 /// Maximum title length of UMR/UMRA [characters]: card columns 5-20, the
 /// geometry data start in column 21.
-const PLANFORM_TITLE_LENGTH: usize = 16;
+pub(super) const PLANFORM_TITLE_LENGTH: usize = 16;
 /// Maximum title length of LAST [characters]: card columns 5-30, the data
 /// start in column 31.
 pub const LOAD_CASE_TITLE_LENGTH: usize = 26;
@@ -1625,6 +1630,7 @@ pub fn fuselage_document(
     steps.extend(structure);
     // half width a(x) within the segment (ends interpolated if needed)
     let mut half_width: Vec<input::HalfWidthPoint> = Vec::new();
+    let outline = fuselage.half_width_table();
     let push_interpolated = |x: f64, list: &mut Vec<input::HalfWidthPoint>| {
         if let Some(a) = fuselage.half_width_at(x) {
             list.push(input::HalfWidthPoint {
@@ -1633,21 +1639,16 @@ pub fn fuselage_document(
             });
         }
     };
-    if !fuselage
-        .half_width
-        .iter()
-        .any(|p| p.x_m == segment.x_start_m)
-    {
+    if !outline.iter().any(|p| p.x_m == segment.x_start_m) {
         push_interpolated(segment.x_start_m, &mut half_width);
     }
     half_width.extend(
-        fuselage
-            .half_width
+        outline
             .iter()
             .filter(|p| p.x_m >= segment.x_start_m && p.x_m <= segment.x_end_m)
             .copied(),
     );
-    if !fuselage.half_width.iter().any(|p| p.x_m == segment.x_end_m) {
+    if !outline.iter().any(|p| p.x_m == segment.x_end_m) {
         push_interpolated(segment.x_end_m, &mut half_width);
     }
     let newton = project.materials.force_unit == ForceUnit::Newton;
@@ -1801,9 +1802,7 @@ pub fn fuselage_document(
                 .into_iter()
                 .chain(
                     fuselage
-                        .height
-                        .iter()
-                        .any(|p| p.upper_shape_factor.is_some() || p.lower_shape_factor.is_some())
+                        .has_station_shape_factors()
                         .then(|| "factors entered at outline stations take precedence".into()),
                 )
                 .collect()
@@ -1907,18 +1906,37 @@ pub fn build_decks(
     loads: &ResolvedLoads,
     source: &str,
 ) -> Result<Vec<ComponentDeck>, Vec<InputError>> {
+    build_decks_of(project, derived, loads, source, &|_| true)
+}
+
+/// [`build_decks`] for the decks whose name is `wanted` only; the others are
+/// neither built nor checked.
+pub(crate) fn build_decks_of(
+    project: &Project,
+    derived: &Derived,
+    loads: &ResolvedLoads,
+    source: &str,
+    wanted: &dyn Fn(&str) -> bool,
+) -> Result<Vec<ComponentDeck>, Vec<InputError>> {
     let mut errors = Vec::new();
     let mut decks = Vec::new();
-    match wing_document(project, derived, loads, source) {
-        Ok(document) => decks.push(ComponentDeck {
-            kind: ComponentKind::Wing,
-            name: "wing".into(),
-            deck_name: project.components.wing.deck_name.clone(),
-            document,
-        }),
-        Err(e) => errors.extend(e),
+    if wanted("wing") {
+        match wing_document(project, derived, loads, source) {
+            Ok(document) => decks.push(ComponentDeck {
+                kind: ComponentKind::Wing,
+                name: "wing".into(),
+                deck_name: project.components.wing.deck_name.clone(),
+                document,
+            }),
+            Err(e) => errors.extend(e),
+        }
     }
-    match tail_document(project, derived, loads, source) {
+    let tail = if wanted("horizontal_tail") {
+        tail_document(project, derived, loads, source)
+    } else {
+        Ok(None)
+    };
+    match tail {
         Ok(Some(document)) => decks.push(ComponentDeck {
             kind: ComponentKind::HorizontalTail,
             name: "horizontal_tail".into(),
@@ -1933,7 +1951,12 @@ pub fn build_decks(
         Ok(None) => {}
         Err(e) => errors.extend(e),
     }
-    match fin_document(project, derived, loads, source) {
+    let fin = if wanted("vertical_tail") {
+        fin_document(project, derived, loads, source)
+    } else {
+        Ok(None)
+    };
+    match fin {
         Ok(Some(document)) => decks.push(ComponentDeck {
             kind: ComponentKind::VerticalTail,
             name: "vertical_tail".into(),
@@ -1950,6 +1973,9 @@ pub fn build_decks(
     }
     if let Some(fuselage) = &project.components.fuselage {
         for (index, segment) in fuselage.segments.iter().enumerate() {
+            if !wanted(&segment.name) {
+                continue;
+            }
             let cases: Vec<&ResolvedFuselageCase> = loads
                 .fuselage
                 .iter()

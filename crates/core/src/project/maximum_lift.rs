@@ -376,7 +376,7 @@ fn first_stall(
 pub fn to_listing(results: &[MaximumLift]) -> String {
     let mut text = format!(
         " Maximalauftrieb ohne Klappen, erster Strömungsabriss aus Wirbelgitter und Profilpolaren, {}\n \
-         obere Schätzung; gerechnet wird mit den eingetragenen Werten\n",
+         Schätzung, zu hoch oder zu niedrig möglich; gerechnet wird mit den eingetragenen Werten\n",
         solver().name()
     );
     for r in results {
@@ -452,8 +452,8 @@ mod tests {
             .all(|s| s.lift_coefficient <= s.section_maximum + 1e-3));
     }
 
-    /// NACA 0012 at Re 6e6: measured 1.61 (C. L. Ladson, NASA TM 4074); the
-    /// solver gives up to 10 % more, and the same upside down.
+    /// NACA 0012 at Re 6e6: measured 1.59 (NACA TN 1945) to 1.66 (C. L. Ladson,
+    /// NASA TM 4074); the solver gives 1.53, and the same upside down.
     #[test]
     fn maximum_of_the_naca_0012() {
         let project = legacy();
@@ -464,7 +464,7 @@ mod tests {
         let curve = lift_curve(&contour, 6e6).unwrap();
         assert!(curve.seen);
         let maximum = curve.lift.maximum_lift();
-        assert!((1.55..1.78).contains(&maximum), "{maximum}");
+        assert!((1.50..1.70).contains(&maximum), "{maximum}");
     }
 
     /// The whole way on an example; upside down the solver finds no maximum of
@@ -478,7 +478,7 @@ mod tests {
             panic!("{:?}", results.found);
         };
         assert_eq!(wing.entered, Some(1.5));
-        assert!((1.5..1.75).contains(&wing.lift_coefficient));
+        assert!((1.35..1.6).contains(&wing.lift_coefficient));
         assert!(wing.stall_y_m < 0.4 * wing.half_span_m);
         // a symmetric section without twist
         assert!((tail.lift_coefficient + tail_inverted.lift_coefficient).abs() < 1e-9);

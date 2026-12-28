@@ -1,6 +1,6 @@
 //! Application state and window layout (menu, navigation, status bar).
 
-use crate::background::LoadKind;
+use crate::background::{LoadKind, PathChoice};
 use crate::compute::{CaseView, Worker};
 use crate::deck::{Deck, Group};
 use crate::encoding::{decode_dat, encode_dat, DiskEncoding};
@@ -23,6 +23,8 @@ use std::time::{Duration, Instant};
 pub const DEBOUNCE: Duration = Duration::from_millis(300);
 /// Length of the "recently opened" list (menu size, UI choice).
 const MAX_RECENT_FILES: usize = 10;
+/// Extension of a project file.
+pub(crate) const PROJECT_EXTENSION: &str = "json";
 
 /// Navigation target (left panel). Persisted by eframe: the serde names
 /// are the original (German) variant names and must not change.
@@ -79,6 +81,9 @@ pub enum Nav {
     /// Lay-up zones, stiffness targets, ribs and frames of the project.
     #[serde(rename = "Lagenaufbau")]
     Layup,
+    /// Named definitions of the project: stacks, airfoils, materials.
+    #[serde(rename = "Definitionen")]
+    Definitions,
     /// Lay-up optimizer of the project.
     #[serde(rename = "Optimierer")]
     Optimizer,
@@ -129,8 +134,14 @@ pub struct ViewState {
     pub vn_selection: Option<usize>,
     /// project V-n diagram: mass case index
     pub project_vn_mass: usize,
+    /// aircraft page: fields for the name and the description
+    pub aircraft_texts_edit: bool,
+    /// project V-n diagram: the input tables beside it
+    pub project_vn_edit: bool,
     /// mass breakdown page: mass case index
     pub project_masses_case: usize,
+    /// mass breakdown page: the input tables beside the results
+    pub project_masses_edit: bool,
     /// modes page: selected mode (index into the report), drawn amplitude
     /// relative to the model size, animation on/off
     pub modes_selection: usize,
@@ -206,7 +217,10 @@ impl Default for ViewState {
             ball_selection: None,
             vn_selection: None,
             project_vn_mass: 0,
+            aircraft_texts_edit: false,
+            project_vn_edit: false,
             project_masses_case: 0,
+            project_masses_edit: false,
             modes_selection: 0,
             modes_amplitude: views::modes::DEFAULT_AMPLITUDE_OF_SPAN,
             modes_animate: false,
@@ -306,6 +320,7 @@ pub struct Reference {
 #[derive(Clone, Debug)]
 pub enum PendingAction {
     Open(Option<PathBuf>),
+    /// The project of the start form, for which a file is chosen now.
     New,
     /// Read the project file again.
     Reload,
@@ -353,12 +368,24 @@ pub struct MulabitApp {
     pub pending_action: Option<PendingAction>,
     /// changes of the lay-up with undo
     pub project_editor: views::project_editor::ProjectEditor,
+    /// change of a definition with several uses: for all or only here
+    pub edit_scope: views::edit_scope::EditScope,
+    /// named definitions: what is shown
+    pub definitions: views::definitions::State,
     pub aero_panels: views::aero_panels::State,
     pub airfoils: views::airfoils::State,
+    /// section values from the contour (running job, result to confirm)
+    pub section_values: views::section_values::State,
+    /// material data sets and environments: what is shown
+    pub conditions: views::conditions::State,
+    pub input_tables: views::record_table::State,
     pub performance: views::performance::State,
+    pub drag_measurements: views::drag_measurements::State,
     /// loading and file dialogs outside the drawing
     pub background: crate::background::Background,
     pub allow_close: bool,
+    /// start form of a new project while it is shown
+    pub new_project: Option<views::new_project::Form>,
     /// text of the "open path" dialog while it is shown
     pub path_input: Option<String>,
     pub highlight: views::raw_text::HighlightCache,
@@ -416,12 +443,19 @@ impl Default for MulabitApp {
             message: None,
             pending_action: None,
             project_editor: Default::default(),
+            edit_scope: Default::default(),
+            definitions: Default::default(),
             aero_panels: Default::default(),
             airfoils: Default::default(),
+            section_values: views::section_values::State::default(),
+            conditions: views::conditions::State::default(),
+            input_tables: Default::default(),
             performance: Default::default(),
+            drag_measurements: Default::default(),
             background: Default::default(),
             allow_close: false,
             path_input: None,
+            new_project: None,
             highlight: Default::default(),
             input: InputModel::default(),
             view_state: ViewState::default(),
@@ -482,6 +516,10 @@ impl MulabitApp {
             {
                 self.view_state.section_y_m = first.y_m;
             }
+        }
+        // a fuselage station of the previous deck is no wing station
+        if self.deck.first_card("RUMP").is_none() {
+            self.view_state.section_fuselage = false;
         }
         // fuselage-only deck: start on the fuselage page instead of an
         // empty planform; without fuselage cards leave the fuselage page
@@ -612,8 +650,23 @@ impl MulabitApp {
         &mut self,
         path: &Path,
         kind: LoadKind,
-        result: Result<views::aircraft::ProjectState, String>,
+        mut result: Result<views::aircraft::ProjectState, String>,
     ) {
+        if matches!(kind, LoadKind::New(_)) {
+            let written = result.and_then(|mut state| {
+                mulabit_core::project::save(state.built.input_project(), path)?;
+                state.dirty = false;
+                Ok(state)
+            });
+            match (written, &mut self.new_project) {
+                (Err(message), Some(form)) => {
+                    form.failed(message);
+                    return;
+                }
+                (written, _) => result = written,
+            }
+            self.new_project = None;
+        }
         let loaded = result.is_ok();
         let active = self.project.as_ref().and_then(|p| p.active_deck);
         let nav = self.persistent.nav;
@@ -626,16 +679,25 @@ impl MulabitApp {
                 self.project_editor.computed(before.unwrap_or_default());
             }
             (LoadKind::Recompute, Err(e)) => self.project_editor.error = Some(e.clone()),
-            (LoadKind::Open, Ok(_)) => {
+            (LoadKind::Open | LoadKind::New(_), Ok(_)) => {
                 self.optimizer.discard();
                 self.project_editor = Default::default();
+                self.edit_scope = Default::default();
+                self.definitions = Default::default();
+                // both belong to the project opened before
+                self.section_values = Default::default();
+                self.conditions.selection = None;
+                self.input_tables = Default::default();
             }
-            (LoadKind::Reload(_), Ok(_)) => self.project_editor = Default::default(),
+            (LoadKind::Reload(_), Ok(_)) => {
+                self.project_editor = Default::default();
+                self.edit_scope = Default::default();
+            }
             (_, Err(_)) => {}
         }
         self.show_project(path, result);
         let message = match kind {
-            LoadKind::Open => return,
+            LoadKind::Open | LoadKind::New(_) => return,
             LoadKind::Reload(message) => message,
             LoadKind::Recompute => Some((
                 tr("Geändertes Projekt gerechnet – noch nicht gespeichert").into(),
@@ -706,10 +768,14 @@ impl MulabitApp {
     }
 
     /// Copies the checked library entries (with their dependencies) into
-    /// the opened project, saves the project file (previous file as
-    /// `.bak`) and re-reads it.
+    /// the opened project, as one step that can be undone; saving is up to
+    /// the user as with every other change.
     pub fn import_library_entries(&mut self) {
         use mulabit_core::project::library::{self, ClashPolicy};
+        if let Some(reason) = self.project_locked() {
+            self.message = Some((reason.into(), true));
+            return;
+        }
         let Some(state) = &self.project else { return };
         let Some(libraries) = &self.library.libraries else {
             return;
@@ -730,9 +796,8 @@ impl MulabitApp {
         } else {
             ClashPolicy::Rename
         };
-        let mut project = state.built.input_project().clone();
-        let path = state.path.clone();
-        let report = match library::import(&mut project, libraries, &names, policy) {
+        let mut changed = state.built.input_project().clone();
+        let report = match library::import(&mut changed, libraries, &names, policy) {
             Ok(report) => report,
             Err(e) => {
                 self.message = Some((e, true));
@@ -750,26 +815,19 @@ impl MulabitApp {
             ));
             return;
         }
-        match mulabit_core::project::save(&project, &path) {
-            Ok(backup) => {
-                self.library.checked.clear();
-                self.reload_project(Some((
-                    trf!(
-                        "{} Einträge ins Projekt übernommen und gespeichert ({}){}",
-                        "{} entries added to the project and saved ({}){}",
-                        report.changed(),
-                        path.display(),
-                        backup.map_or(String::new(), |b| trf!(
-                            ", vorher: {}",
-                            ", previous: {}",
-                            b.display()
-                        ))
-                    ),
-                    false,
-                )));
-            }
-            Err(e) => self.message = Some((e, true)),
-        }
+        self.edit_project(None, |project| {
+            *project = changed;
+            true
+        });
+        self.library.checked.clear();
+        self.message = Some((
+            trf!(
+                "{} Einträge ins Projekt übernommen – noch nicht gespeichert",
+                "{} entries added to the project – not saved yet",
+                report.changed()
+            ),
+            false,
+        ));
     }
 
     /// Writes the opened project to its file (canonical JSON, previous
@@ -801,6 +859,89 @@ impl MulabitApp {
             Err(e) => (e, true),
         });
         saved
+    }
+
+    /// The file chosen for a project, with its extension.
+    pub(crate) fn project_file(path: &Path) -> Result<PathBuf, String> {
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(PROJECT_EXTENSION))
+        {
+            return Ok(path.to_path_buf());
+        }
+        // not every file dialog adds it; the dialog has not asked about
+        // this file then
+        let mut name = path.as_os_str().to_os_string();
+        name.push(".");
+        name.push(PROJECT_EXTENSION);
+        let path = PathBuf::from(name);
+        if path.exists() {
+            return Err(trf!(
+                "Projekt nicht gespeichert: {} gibt es schon",
+                "Project not saved: {} exists already",
+                path.display()
+            ));
+        }
+        Ok(path)
+    }
+
+    /// Writes the opened project to another file and goes on with that one;
+    /// the file it was read from stays as it is. Undo and the shown results
+    /// stay. False: not written, the project belongs to its old file.
+    pub fn save_project_as(&mut self, path: &Path) -> bool {
+        let path = match Self::project_file(path) {
+            Ok(path) => path,
+            Err(message) => {
+                self.message = Some((message, true));
+                return false;
+            }
+        };
+        let Some(state) = &mut self.project else {
+            return false;
+        };
+        let before = std::mem::replace(&mut state.path, path.clone());
+        if self.save_project() {
+            self.add_recent_file(&path);
+            return true;
+        }
+        if let Some(state) = &mut self.project {
+            state.path = before;
+        }
+        false
+    }
+
+    /// Asks for the file of [`Self::save_project_as`].
+    pub fn save_project_as_dialog(&mut self) {
+        let Some(state) = &self.project else { return };
+        let mut dialog = self
+            .background
+            .file_dialog()
+            .add_filter(tr("Flugzeugprojekt"), &[PROJECT_EXTENSION]);
+        if let Some(dir) = state.path.parent() {
+            dialog = dialog.set_directory(dir);
+        }
+        if let Some(name) = state.path.file_name() {
+            dialog = dialog.set_file_name(name.to_string_lossy());
+        }
+        self.choose_path(dialog, PathChoice::Save, |app, path| {
+            app.save_project_as(path);
+        });
+    }
+
+    /// "Speichern" (menu, Ctrl+S): the deck if it was changed or read from a
+    /// file, the project if only that has changes. A deck generated from the
+    /// project has no file of its own: nothing to save without changes.
+    pub fn save_changes(&mut self) -> bool {
+        if self.document.dirty {
+            self.save()
+        } else if self.project_dirty() {
+            self.save_project()
+        } else if self.project.is_some() && self.document.path.is_none() {
+            self.message = Some((tr("Keine ungespeicherten Änderungen").into(), false));
+            true
+        } else {
+            self.save()
+        }
     }
 
     /// The opened project was edited in the GUI and not saved.
@@ -975,14 +1116,17 @@ impl MulabitApp {
         {
             dialog = dialog.set_directory(dir);
         }
-        self.choose_path(dialog, false, Self::open_path);
+        self.choose_path(dialog, PathChoice::Open, Self::open_path);
     }
 
     /// Runs the action or (with unsaved changes) asks first.
     pub fn request_action(&mut self, action: PendingAction, ctx: &egui::Context) {
         let replaces_project = matches!(
             action,
-            PendingAction::Quit | PendingAction::Reload | PendingAction::Open(_)
+            PendingAction::Quit
+                | PendingAction::Reload
+                | PendingAction::Open(_)
+                | PendingAction::New
         );
         if self.document.dirty || (replaces_project && self.project_dirty()) {
             self.pending_action = Some(action);
@@ -996,10 +1140,7 @@ impl MulabitApp {
             PendingAction::Open(Some(path)) => self.open_path(&path),
             PendingAction::Open(None) => self.open_dialog(),
             PendingAction::Reload => self.reload_project(None),
-            PendingAction::New => {
-                self.document = Document::default();
-                self.set_text(String::new());
-            }
+            PendingAction::New => self.new_project_dialog(),
             PendingAction::Quit => {
                 self.allow_close = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -1045,7 +1186,7 @@ impl MulabitApp {
         {
             dialog = dialog.set_directory(dir);
         }
-        self.choose_path(dialog, false, Self::load_reference);
+        self.choose_path(dialog, PathChoice::Open, Self::load_reference);
     }
 
     // ------------------------------------------------------------------
@@ -1121,11 +1262,13 @@ impl MulabitApp {
                     .collect::<Vec<_>>()
                     .join(&b"\r\n"[..]);
                 let repaint_ctx = ctx.clone();
+                let options = RunOptions {
+                    params: self.deck_params(),
+                    ..self.run_options.clone()
+                };
                 self.calc_status = CalcStatus::Running;
                 self.worker
-                    .submit(bytes, self.run_options.clone(), move || {
-                        repaint_ctx.request_repaint()
-                    });
+                    .submit(bytes, options, move || repaint_ctx.request_repaint());
             } else {
                 return Some(DEBOUNCE - elapsed);
             }
@@ -1154,11 +1297,12 @@ impl MulabitApp {
         }
         self.poll_background();
         let waiting = self.background.waiting();
+        let mut save = false;
         if waiting {
             // no input into data that the job is about to replace
             ui.disable();
         } else {
-            self.handle_shortcuts(&ctx);
+            save = self.handle_shortcuts(&ctx);
         }
         self.close_guard(&ctx);
 
@@ -1218,25 +1362,53 @@ impl MulabitApp {
             Nav::Performance => views::performance::show(self, ui),
             Nav::ControlSurface(index) => views::control_surface::show(self, ui, index),
             Nav::Layup => views::layup::show(self, ui),
+            Nav::Definitions => views::definitions::show(self, ui),
             Nav::Optimizer => views::optimizer::show(self, ui),
             Nav::Library => views::library::show(self, ui),
             Nav::Modes => views::modes::show(self, ui),
             Nav::ProjectMasses => views::project_masses::show(self, ui),
         });
         self.draw_modals(&ctx);
+        // a computed project about to arrive would replace the answer's edit
+        if !waiting && self.pending_action.is_none() && self.path_input.is_none() {
+            self.draw_scope_dialog(&ctx);
+            self.draw_new_project(&ctx);
+        }
+        // after the pages: an entry completed by Ctrl+S is in the project;
+        // one that waits for its scope is asked about first
+        if save && !self.edit_scope.is_open() {
+            self.save_changes();
+        }
         self.draw_waiting(&ctx);
     }
 
-    fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+    /// Ctrl+O and Ctrl+S; true: save once the pages are drawn. Not while a
+    /// dialog waits for its answer.
+    fn handle_shortcuts(&mut self, ctx: &egui::Context) -> bool {
         use egui::{Key, KeyboardShortcut, Modifiers};
         let save = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
         let open = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
-        if ctx.input_mut(|i| i.consume_shortcut(&save)) {
-            self.save();
+        let save = ctx.input_mut(|i| i.consume_shortcut(&save));
+        let open = ctx.input_mut(|i| i.consume_shortcut(&open));
+        if self.pending_action.is_some()
+            || self.path_input.is_some()
+            || self.new_project.is_some()
+            || self.edit_scope.is_open()
+        {
+            return false;
         }
-        if ctx.input_mut(|i| i.consume_shortcut(&open)) {
+        if open {
             self.request_action(PendingAction::Open(None), ctx);
         }
+        if save && !self.document.dirty {
+            // completes an entry in a field of the project
+            ctx.memory_mut(|m| {
+                if let Some(field) = m.focused() {
+                    m.surrender_focus(field);
+                }
+            });
+        }
+        save
     }
 
     /// Intercepts closing the window with unsaved changes.
@@ -1254,8 +1426,8 @@ impl MulabitApp {
         let ctx = ui.ctx().clone();
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button(tr("Datei"), |ui| {
-                if ui.button(tr("Neu")).clicked() {
-                    self.request_action(PendingAction::New, &ctx);
+                if ui.button(tr("Neues Projekt…")).clicked() {
+                    self.open_new_project_form();
                 }
                 if ui.button(tr("Öffnen…   Strg+O")).clicked() {
                     self.request_action(PendingAction::Open(None), &ctx);
@@ -1275,7 +1447,7 @@ impl MulabitApp {
                 });
                 ui.separator();
                 if ui.button(tr("Speichern   Strg+S")).clicked() {
-                    self.save();
+                    self.save_changes();
                 }
                 if ui.button(tr("Speichern unter… (CP850)")).clicked() {
                     self.save_as(DiskEncoding::Cp850);
@@ -1292,6 +1464,15 @@ impl MulabitApp {
                 {
                     self.save_project();
                 }
+                if ui
+                    .add_enabled(
+                        self.project.is_some(),
+                        egui::Button::new(tr("Projekt speichern unter…")),
+                    )
+                    .clicked()
+                {
+                    self.save_project_as_dialog();
+                }
                 ui.separator();
                 if ui.button(tr("Beenden")).clicked() {
                     self.request_action(PendingAction::Quit, &ctx);
@@ -1300,7 +1481,7 @@ impl MulabitApp {
             ui.menu_button(tr("Referenz"), |ui| {
                 if ui.button(tr("Parameter laden (TOML)…")).clicked() {
                     let dialog = self.background.file_dialog().add_filter("TOML", &["toml"]);
-                    self.choose_path(dialog, false, Self::load_params);
+                    self.choose_path(dialog, PathChoice::Open, Self::load_params);
                 }
                 if ui.button(tr("Parameter: Standard (ISA)")).clicked() {
                     self.run_options.params = Default::default();
@@ -1361,6 +1542,7 @@ impl MulabitApp {
                 });
             }
             ui.selectable_value(nav, Nav::Layup, tr("Lagenaufbau"));
+            ui.selectable_value(nav, Nav::Definitions, tr("Definitionen"));
             ui.selectable_value(nav, Nav::Optimizer, tr("Optimierer"));
             ui.selectable_value(nav, Nav::AeroPanels, tr("Aero-Panels"));
             ui.selectable_value(nav, Nav::Airfoils, tr("Profile"));
@@ -1472,6 +1654,32 @@ impl MulabitApp {
             if keep_open {
                 self.path_input = Some(path_text);
             }
+        }
+    }
+
+    /// The project the open deck was generated from; None for a deck of its
+    /// own (from a file, also beside an opened project).
+    pub fn project_of_deck(&self) -> Option<&views::aircraft::ProjectState> {
+        self.project
+            .as_ref()
+            .filter(|p| p.active_deck.is_some() && self.document.path.is_none())
+    }
+
+    /// Strength evaluation of the open deck (safety factor, RF or MoS): the
+    /// settings of its project, otherwise those of the loaded parameters.
+    pub fn strength_params(&self) -> mulabit_core::strength::StrengthParams {
+        match self.project_of_deck() {
+            Some(state) => mulabit_core::project::params(&state.built.project).strength,
+            None => self.run_options.params.strength.clone(),
+        }
+    }
+
+    /// Parameters of the open deck: the loaded ones with
+    /// [`Self::strength_params`].
+    pub fn deck_params(&self) -> mulabit_core::params::Params {
+        mulabit_core::params::Params {
+            strength: self.strength_params(),
+            ..self.run_options.params.clone()
         }
     }
 

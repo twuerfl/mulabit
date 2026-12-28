@@ -25,7 +25,8 @@
 //! to load cases with axial compression in the panel. Load cases without
 //! axial compression that load the panel in shear get the SP-8007 factor
 //! of cylinders in torsion, 0.67 ([`SP8007_TORSION_FACTOR`]), on the same
-//! curvature term ([`load_case_factor`], docs/BUCKLING.md).
+//! curvature term. Compression with shear lies between the two where the axial
+//! factor is the larger one ([`load_case_factor`], docs/BUCKLING.md).
 
 /// Amplitude of the SP-8007 correlation, gamma = 1 - A (1 - e^-phi) [-]
 /// (NASA SP-8007, eq. for axially compressed cylinders). gamma tends to
@@ -45,20 +46,35 @@ pub const SP8007_ORTHOTROPIC_DIVISOR: f64 = 29.8;
 /// source; 1 would keep the classical shear value.
 pub const SP8007_TORSION_FACTOR: f64 = 0.67;
 
-/// Knock-down factor of one load case of a curved panel: the axial gamma
-/// (`axial`, from [`knock_down_factor`]) when the case puts the panel in
-/// axial compression, otherwise [`SP8007_TORSION_FACTOR`] when it loads
-/// the panel in shear; None: neither (tension only), or compression with
-/// a non-evaluable axial gamma. Combined compression and shear take the
-/// axial factor (the SP-8007 interaction of separately knocked-down
-/// allowables is not modelled).
-pub fn load_case_factor(axial: Option<f64>, compression: bool, shear: bool) -> Option<f64> {
-    if compression {
-        axial
-    } else if shear {
-        Some(SP8007_TORSION_FACTOR)
+/// Knock-down factor of one load case of a curved panel with the smallest
+/// axial load `nx_min` (compression negative) and the largest shear load
+/// `nxy_max` (absolute value) [N/mm]; `axial` is the axial gamma from
+/// [`knock_down_factor`].
+///
+/// * Shear without compression: [`SP8007_TORSION_FACTOR`].
+/// * Compression, with or without shear: the axial gamma; where it is above
+///   the torsion factor (small R/t: sandwich walls of small radius) it goes
+///   over to the torsion factor with the share of the shear in the load,
+///   s = nxy_max / (nxy_max + |nx_min|): gamma = (1 - s) axial + s 0.67. The
+///   weighting by the load share is a choice of this program, not the SP-8007
+///   interaction of separately knocked-down allowables.
+/// * None: neither compression nor shear, or compression with a non-evaluable
+///   axial gamma.
+///
+/// An axial gamma below the torsion factor is not raised by shear: between pure
+/// shear and shear with a trace of compression the factor drops from 0.67 to
+/// the axial gamma, on the safe side.
+pub fn load_case_factor(axial: Option<f64>, nx_min: f64, nxy_max: f64) -> Option<f64> {
+    if nx_min < 0.0 {
+        let axial = axial?;
+        let shear_share = nxy_max / (nxy_max - nx_min);
+        Some(if axial > SP8007_TORSION_FACTOR {
+            axial + shear_share * (SP8007_TORSION_FACTOR - axial)
+        } else {
+            axial
+        })
     } else {
-        None
+        (nxy_max > 0.0).then_some(SP8007_TORSION_FACTOR)
     }
 }
 
@@ -137,18 +153,41 @@ mod tests {
 
     #[test]
     fn factor_by_load_case() {
-        // compression: the axial gamma, with or without shear
-        assert_eq!(load_case_factor(Some(0.5), true, false), Some(0.5));
-        assert_eq!(load_case_factor(Some(0.5), true, true), Some(0.5));
-        assert_eq!(load_case_factor(None, true, true), None);
+        // compression alone: the axial gamma
+        assert_eq!(load_case_factor(Some(0.5), -10.0, 0.0), Some(0.5));
+        assert_eq!(load_case_factor(Some(0.74), -10.0, 0.0), Some(0.74));
+        assert_eq!(load_case_factor(None, -10.0, 5.0), None);
         // shear without compression: SP-8007 torsion, 0.67
-        assert_eq!(load_case_factor(Some(0.5), false, true), Some(0.67));
-        assert_eq!(load_case_factor(None, false, true), Some(0.67));
+        assert_eq!(load_case_factor(Some(0.5), 0.0, 5.0), Some(0.67));
+        assert_eq!(load_case_factor(None, 3.0, 5.0), Some(0.67));
         // tension only: nothing to knock down
-        assert_eq!(load_case_factor(Some(0.5), false, false), None);
+        assert_eq!(load_case_factor(Some(0.5), 3.0, 0.0), None);
         // the shear formula: lambda = flat + 0.67 (curved - flat)
         let knocked = knocked_down(2.0, 5.0, SP8007_TORSION_FACTOR);
         assert!((knocked - (2.0 + 0.67 * 3.0)).abs() < FLOAT_EXACT);
+    }
+
+    /// Compression with shear, by hand. Sandwich wall of radius 500 mm and face
+    /// distance 10 mm: t_eq = sqrt(D/A) = 10/2 = 5 mm, R/t_eq = 100, phi =
+    /// 10/29.8 = 0.33557, e^-phi = 0.71493, axial gamma = 1 - 0.901 * 0.28507 =
+    /// 0.74315.
+    #[test]
+    fn compression_with_shear_between_the_two_factors() {
+        const HAND: f64 = 1e-4;
+        let (a, distance): (f64, f64) = (50_000.0, 10.0);
+        let d = a * (distance / 2.0).powi(2);
+        let axial = knock_down_factor(500.0, a, a, d, d);
+        let factor = |nx: f64, nxy: f64| load_case_factor(axial, nx, nxy).unwrap();
+        assert!((axial.unwrap() - 0.74315).abs() < HAND);
+        // equal loads: (0.74315 + 0.67) / 2 = 0.70657; shear three times the
+        // compression, s = 3/4: 0.67 + 0.07315 / 4 = 0.68829
+        assert!((factor(-20.0, 20.0) - 0.70657).abs() < HAND);
+        assert!((factor(-20.0, 60.0) - 0.68829).abs() < HAND);
+        // a trace of compression: no jump against pure shear
+        assert!((factor(-1e-6, 20.0) - factor(0.0, 20.0)).abs() < 1e-6);
+        // thin wall, axial gamma below 0.67: shear does not raise it
+        assert_eq!(load_case_factor(Some(0.3), -20.0, 20.0), Some(0.3));
+        assert_eq!(load_case_factor(Some(0.3), -1e-6, 20.0), Some(0.3));
     }
 
     #[test]

@@ -5,6 +5,9 @@
 //! without errors, and the wing bending moment against the published limit
 //! condition 4A (wide band, the ratios are documented and not tuned).
 
+#[path = "common/starship_outline.rs"]
+mod starship_outline;
+
 use mulabit_core::aero::cards::RunOptions;
 use mulabit_core::consts::M_PER_IN;
 use mulabit_core::output::json::Output;
@@ -200,12 +203,12 @@ fn surfaces() -> Vec<(f64, f64)> {
 fn shell_x(built: &Built) -> f64 {
     let fuselage = built.project.components.fuselage.as_ref().unwrap();
     let width: Vec<(f64, f64)> = fuselage
-        .half_width
+        .half_width_table()
         .iter()
         .map(|p| (p.x_m, p.half_width_m))
         .collect();
     let height: Vec<(f64, f64)> = fuselage
-        .height
+        .outline_stations()
         .iter()
         .map(|p| (p.x_m, 0.5 * (p.upper_m + p.lower_m)))
         .collect();
@@ -455,6 +458,30 @@ fn run_without_errors_and_bending_moment_against_condition_4a() {
     }
 }
 
+/// The named cross section "cabin" gives the same decks and the same run as
+/// its numbers at both stations.
+#[test]
+fn the_named_cabin_changes_no_result() {
+    let named = example();
+    let mut file = named.input_project().clone();
+    starship_outline::cabin_as_own_numbers(&mut file);
+    let own = project::build(&file, "STARSHIP_PROJECT.json").unwrap();
+    assert_eq!(named.decks.len(), own.decks.len());
+    for (a, b) in named.decks.iter().zip(&own.decks) {
+        assert!(a.document == b.document, "{}", a.deck_name);
+    }
+    let run = |built: &Built| {
+        let options = RunOptions {
+            params: project::params(&built.project),
+            ..Default::default()
+        };
+        let runs = summary::run_decks(built, &options);
+        let run = summary::summarize(built, &runs, "STARSHIP_PROJECT.json");
+        serde_json::to_string(&run).unwrap()
+    };
+    assert!(run(&named) == run(&own));
+}
+
 /// The sized variant `STARSHIP_OPTIMIZED_PROJECT.json` is the same aircraft
 /// (geometry, masses, loads input) with other materials and lay-ups, and
 /// every component meets strength, stability and damage tolerance.
@@ -499,6 +526,11 @@ fn the_optimized_variant_is_the_same_aircraft_with_margins_above_one() {
             let of = |p: &serde_json::Value| p["components"][component][key].clone();
             assert_eq!(of(&original), of(&variant), "{component}.{key}");
         }
+    }
+    for key in ["half_width", "height", "cross_sections", "frames"] {
+        let of = |p: &serde_json::Value| p["components"]["fuselage"][key].clone();
+        assert!(of(&original).is_array(), "fuselage.{key}");
+        assert_eq!(of(&original), of(&variant), "fuselage.{key}");
     }
     let built = project::load(&path("STARSHIP_OPTIMIZED_PROJECT.json")).unwrap();
     let options = RunOptions {

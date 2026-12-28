@@ -27,6 +27,18 @@
 //! `--skip-optimizer` (with `--project`) leaves out the optimizer result
 //! page, which needs a full lay-up optimization (several minutes).
 //!
+//! `--display-only` (with `--project`) renders only the three-view, the lift
+//! coefficient along the span, the lay-up editor and the first cross-section.
+//!
+//! `--editing-only` (with `--project`) renders only the pages where the
+//! project is edited: the start form of a new project, name and description,
+//! the input tables of the masses and the V-n diagram, definitions assigned to a
+//! control surface and in the fuselage, cowling and cutouts, material data sets,
+//! environments, section values from the contour, library entries just added, a
+//! stack with several uses with the question for the scope, the definitions.
+//!
+//! `--width 1100` sets another picture width (default 1440 px).
+//!
 //! `--relative-paths` keeps the project path as given (relative to the
 //! working directory) instead of making it absolute, so the path shown in
 //! the header and status bar contains no user directory (README images).
@@ -62,8 +74,22 @@ fn lang() -> Lang {
     LANG.get().copied().unwrap_or_default()
 }
 
-/// Screenshot width [px].
-const WIDTH: usize = 1440;
+/// Default screenshot width [px].
+const DEFAULT_WIDTH: usize = 1440;
+
+/// Screenshot width [px] (`--width`).
+static WIDTH: OnceLock<usize> = OnceLock::new();
+
+fn width() -> usize {
+    WIDTH.get().copied().unwrap_or(DEFAULT_WIDTH)
+}
+
+/// Only the pages of [`display_shots`] (`--display-only`).
+static DISPLAY_ONLY: OnceLock<bool> = OnceLock::new();
+
+/// Only the pages of [`editing_shots`] (`--editing-only`).
+static EDITING_ONLY: OnceLock<bool> = OnceLock::new();
+
 /// Screenshot height [px].
 const HEIGHT: usize = 900;
 
@@ -168,7 +194,7 @@ impl Raster {
                 (clip.min.y * pixels_per_point).max(0.0) as usize,
             );
             let (clip_x1, clip_y1) = (
-                ((clip.max.x * pixels_per_point).ceil() as usize).min(WIDTH),
+                ((clip.max.x * pixels_per_point).ceil() as usize).min(width()),
                 ((clip.max.y * pixels_per_point).ceil() as usize).min(HEIGHT),
             );
             for triangle in mesh.indices.chunks(3) {
@@ -236,7 +262,7 @@ impl Raster {
                             source[k] =
                                 (w0 * channel(0) + w1 * channel(1) + w2 * channel(2)) * texel[k];
                         }
-                        let destination = &mut self.pixels[y * WIDTH + x];
+                        let destination = &mut self.pixels[y * width() + x];
                         let destination_rgba = destination.to_array();
                         let mut blended = [0u8; 4];
                         for k in 0..4 {
@@ -259,7 +285,8 @@ impl Raster {
 /// Writes the frame buffer as an opaque RGBA PNG.
 fn save(pixels: &[Color32], path: &Path) {
     let file = std::fs::File::create(path).expect("PNG anlegen");
-    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), WIDTH as u32, HEIGHT as u32);
+    let mut encoder =
+        png::Encoder::new(std::io::BufWriter::new(file), width() as u32, HEIGHT as u32);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     let data: Vec<u8> = pixels
@@ -287,7 +314,7 @@ fn run_frame(
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             Pos2::ZERO,
-            egui::vec2(WIDTH as f32, HEIGHT as f32),
+            egui::vec2(width() as f32, HEIGHT as f32),
         )),
         events,
         ..Default::default()
@@ -317,7 +344,7 @@ fn shot(
         primitives = run_frame(ctx, app, raster, pointer);
     }
     let background = ctx.global_style().visuals.window_fill;
-    raster.pixels = vec![background; WIDTH * HEIGHT];
+    raster.pixels = vec![background; width() * HEIGHT];
     raster.draw(&primitives, 1.0);
     let suffix = match lang() {
         Lang::De => "",
@@ -334,9 +361,15 @@ fn open(ctx: &egui::Context, raster: &mut Raster, root: &Path, file: &str) -> Mu
     app.persistent.lang = lang();
     mulabit_gui::i18n::set_lang(lang());
     app.open_path(&root.join(file));
+    wait_for_deck(ctx, &mut app, raster);
+    app
+}
+
+/// Draws until the deck is computed.
+fn wait_for_deck(ctx: &egui::Context, app: &mut MulabitApp, raster: &mut Raster) {
     let start = Instant::now();
     loop {
-        run_frame(ctx, &mut app, raster, None);
+        run_frame(ctx, app, raster, None);
         if matches!(
             app.calc_status,
             CalcStatus::Ok { .. } | CalcStatus::Error(_)
@@ -346,7 +379,6 @@ fn open(ctx: &egui::Context, raster: &mut Raster, root: &Path, file: &str) -> Mu
         }
         std::thread::sleep(POLL_INTERVAL);
     }
-    app
 }
 
 fn main() {
@@ -365,6 +397,12 @@ fn main() {
             "--selection-only" => SELECTION_ONLY.set(true).unwrap(),
             "--skip-optimizer" => SKIP_OPTIMIZER.set(true).unwrap(),
             "--relative-paths" => RELATIVE_PATHS.set(true).unwrap(),
+            "--display-only" => DISPLAY_ONLY.set(true).unwrap(),
+            "--editing-only" => EDITING_ONLY.set(true).unwrap(),
+            "--width" => {
+                let pixels = args.next().and_then(|w| w.parse().ok());
+                WIDTH.set(pixels.expect("--width <pixels>")).unwrap();
+            }
             "--lang" => {
                 let lang = match args.next().as_deref() {
                     Some("en") => Lang::En,
@@ -651,6 +689,369 @@ fn modes_shots(
     vs.modes_selection = 6;
 }
 
+/// Pages that are read rather than edited: three-view, lattice, lay-up editor
+/// of the first zone after a change, wing section coloured by the margin.
+fn display_shots(
+    ctx: &egui::Context,
+    app: &mut MulabitApp,
+    raster: &mut Raster,
+    dir: &Path,
+    stem: &str,
+    theme: &str,
+) {
+    use mulabit_core::project::layup_edit::StackEdit;
+    let mut take = |app: &mut MulabitApp, name: &str| {
+        let file = format!("{stem}_{}_{name}_{theme}", width());
+        shot(ctx, app, raster, dir, &file, None);
+    };
+    app.persistent.nav = Nav::Aircraft;
+    take(app, "flugzeug");
+    app.persistent.nav = Nav::AeroPanels;
+    take(app, "aero_panels");
+    let project = app.project.as_ref();
+    if let Some(project) = project.map(|p| p.built.input_project().clone()) {
+        // the second theme takes the section polars kept in the program
+        app.aero_panels.stall.start(project, None);
+        app.aero_panels.stall.active = true;
+        take(app, "abriss");
+    }
+    app.persistent.nav = Nav::CrossSection;
+    app.view_state.section_overlay = mulabit_gui::section::Overlay::Margin;
+    take(app, "querschnitt");
+    app.persistent.nav = Nav::Layup;
+    app.view_state.layup_zone = 0;
+    app.view_state.layup_edit = true;
+    let zones = app.project.as_ref().map(|p| &p.built.layup);
+    if let Some(zone) = zones.and_then(|z| z.first()).cloned() {
+        let edit = StackEdit::Count { layer: 0, count: 4 };
+        app.edit_stack(&zone.component, &zone.zone, &edit);
+    }
+    take(app, "lagenaufbau");
+}
+
+/// Pages where the project is edited: a control surface with its airfoil, the
+/// fuselage segments with the section "Zuweisungen", with an outline
+/// point ahead of the first one moved (cowling) and a new side opening, a data
+/// set and an environment with a message at their fields, the section values
+/// to confirm, library entries just added, a stack with several uses, the question for
+/// the scope of a change, the page of the definitions.
+fn editing_shots(
+    ctx: &egui::Context,
+    app: &mut MulabitApp,
+    raster: &mut Raster,
+    dir: &Path,
+    stem: &str,
+    theme: &str,
+) {
+    use mulabit_core::project::build::ComponentKind;
+    use mulabit_core::project::condition_edit::{self, EnvironmentEdit, MaterialRef};
+    use mulabit_core::project::cross_section_edit::{self, StationSize};
+    use mulabit_core::project::definition_edit::DefinitionKind;
+    use mulabit_core::project::geometry_edit::{GeometryField, GeometryItem};
+    use mulabit_core::project::geometry_rows::{add_cutout, CutoutKind};
+    use mulabit_core::project::layup_edit::StackEdit;
+    use mulabit_core::project::library::EntryKind;
+    use mulabit_core::project::profile_edit::{self, ProfileEdit};
+    use mulabit_core::project::table_edit::{self, Table};
+    use mulabit_core::project::ProfileShape;
+    use mulabit_gui::views::conditions::Selection;
+    use mulabit_gui::views::cross_sections;
+    use mulabit_gui::views::fuselage::FuselageKey;
+    use mulabit_gui::views::planform::PlanformKey;
+    let take = |app: &mut MulabitApp, raster: &mut Raster, name: &str| {
+        let file = format!("{stem}_{}_{name}_{theme}", width());
+        shot(ctx, app, raster, dir, &file, None);
+    };
+    // the start form of a new project; name and description of the opened one
+    app.persistent.nav = Nav::Aircraft;
+    app.open_new_project_form();
+    take(app, raster, "neues_projekt");
+    app.new_project = None;
+    app.view_state.aircraft_texts_edit = true;
+    take(app, raster, "name_beschreibung");
+    app.view_state.aircraft_texts_edit = false;
+    // the input tables beside the mass breakdown: a new mass case without VA
+    // and an item
+    app.persistent.nav = Nav::ProjectMasses;
+    app.view_state.project_masses_edit = true;
+    app.edit_project(None, |p| table_edit::add(p, Table::MassCases).is_some());
+    let project = app
+        .project
+        .as_ref()
+        .map(|p| p.built.input_project().clone());
+    if let Some(project) = project {
+        let new_case = project.mass_cases.len() - 1;
+        app.input_tables
+            .open_row(&project, Table::MassCases, new_case);
+        take(app, raster, "massen_neuer_fall");
+        app.input_tables.open_row(&project, Table::MassItems, 0);
+        take(app, raster, "massen_posten");
+    }
+    app.undo_project(true);
+    app.view_state.project_masses_edit = false;
+    // the input tables beside the V-n diagram: a speed the load generator needs
+    app.persistent.nav = Nav::ProjectVn;
+    app.view_state.project_vn_edit = true;
+    let project = app
+        .project
+        .as_ref()
+        .map(|p| p.built.input_project().clone());
+    if let Some(project) = project {
+        if let Some(row) = table_edit::row_named(&project, Table::Speeds, "VC") {
+            app.input_tables.open_row(&project, Table::Speeds, row);
+        }
+        take(app, raster, "vn_eingabe");
+    }
+    app.view_state.project_vn_edit = false;
+    // the airfoil of a control surface at the surface itself
+    let mut built_decks = app.project.iter().flat_map(|p| &p.built.decks);
+    if let Some(wing) = built_decks.position(|d| d.kind == ComponentKind::Wing) {
+        app.open_project_deck(wing);
+        wait_for_deck(ctx, app, raster);
+        app.persistent.nav = Nav::Planform;
+        app.view_state.planform_selection = Some(PlanformKey::Surface(0));
+        take(app, raster, "grundriss_ruder");
+    }
+    let decks = app.project.as_ref().map_or(Vec::new(), |p| {
+        let decks = p.built.decks.iter().enumerate();
+        let decks = decks.filter(|(_, d)| d.kind == ComponentKind::FuselageSegment);
+        decks.map(|(i, d)| (i, d.name.clone())).collect()
+    });
+    for (deck, name) in decks {
+        app.open_project_deck(deck);
+        wait_for_deck(ctx, app, raster);
+        app.persistent.nav = Nav::Fuselage;
+        app.view_state.fuselage_selection = None;
+        take(app, raster, &format!("rumpf_{name}"));
+        open_table(ctx, mulabit_gui::views::geometry_editor::ASSIGNMENTS_KEY);
+        for (key, element) in [
+            (FuselageKey::Frame(0), "spant"),
+            (FuselageKey::Cutout(0), "gurt"),
+        ] {
+            app.view_state.fuselage_selection = Some(key);
+            take(app, raster, &format!("rumpf_{name}_zuweisungen_{element}"));
+        }
+        let upper = app.project.as_ref().and_then(|p| {
+            let fuselage = p.built.input_project().components.fuselage.as_ref()?;
+            Some(fuselage.outline_station(1)?.upper_m)
+        });
+        let point = GeometryItem::Height { index: 1 };
+        app.view_state.fuselage_selection = Some(FuselageKey::Height(1));
+        app.edit_geometry(&point, GeometryField::Upper, upper.unwrap_or(0.0) + 0.08);
+        take(app, raster, &format!("rumpf_{name}_haube"));
+        app.undo_project(true);
+        let range = app.project.as_ref().and_then(|p| {
+            let (_, segment) = p.active_segment(p.built.input_project())?;
+            Some((segment.x_start_m, segment.x_end_m))
+        });
+        let mut new = None;
+        app.edit_project(None, |p| {
+            new = add_cutout(p, range.unwrap_or_default(), CutoutKind::SideOpening);
+            new.is_some()
+        });
+        if let Some(index) = new {
+            open_table(ctx, "cutouts");
+            app.view_state.fuselage_selection = Some(FuselageKey::Cutout(index));
+            take(app, raster, &format!("rumpf_{name}_ausschnitt"));
+            app.undo_project(true);
+        }
+    }
+    // two stations with one cross section, the second with scales; the
+    // question for the scope of a change, the list of the definitions
+    app.persistent.nav = Nav::Fuselage;
+    let stations = app.project.as_ref().and_then(|p| {
+        let (fuselage, segment) = p.active_segment(p.built.input_project())?;
+        let inside = |x: f64| x >= segment.x_start_m && x <= segment.x_end_m;
+        let count = fuselage.height.len();
+        let found: Vec<usize> = (0..count)
+            .filter(|k| inside(fuselage.height[*k].x_m))
+            .collect();
+        Some((*found.first()?, *found.get(1)?))
+    });
+    if let Some((first, second)) = stations {
+        app.view_state.fuselage_selection = Some(FuselageKey::Height(first));
+        take(app, raster, "station_eigene_zahlen");
+        app.edit_project(None, |p| {
+            cross_section_edit::add_from_station(p, first, "cabin")
+                .and_then(|name| {
+                    let size = StationSize::Station;
+                    cross_section_edit::assign(p, second, Some(&name), size)
+                })
+                .is_some()
+        });
+        open_table(ctx, "side");
+        open_table(ctx, cross_sections::SECTIONS_KEY);
+        let name = app.project.as_ref().and_then(|p| {
+            let project = p.built.input_project();
+            cross_sections::station_section_name(project, second).map(String::from)
+        });
+        if let Some(name) = name {
+            app.definitions.select(DefinitionKind::CrossSection, name);
+        }
+        app.view_state.fuselage_selection = Some(FuselageKey::Height(second));
+        take(app, raster, "station_querschnitt");
+        let station = GeometryItem::Height { index: second };
+        app.edit_geometry(&station, GeometryField::HalfWidth, 0.7);
+        take(app, raster, "station_frage");
+        app.answer_scope(None);
+        app.persistent.nav = Nav::Definitions;
+        app.definitions.kind = DefinitionKind::CrossSection;
+        take(app, raster, "station_definition");
+        app.undo_project(true);
+        app.view_state.fuselage_selection = None;
+    }
+    app.persistent.nav = Nav::Materials;
+    app.conditions.active = true;
+    take(app, raster, "bedingungen");
+    let ply = MaterialRef::Ply(0);
+    app.conditions.selection = Some(Selection::DataSet(ply, Some(0)));
+    app.edit_project(None, |p| {
+        condition_edit::set_value(p, ply, Some(0), "e2_mpa", 0.0)
+    });
+    take(app, raster, "datensatz");
+    app.undo_project(true);
+    app.conditions.selection = Some(Selection::Environment(1));
+    for condition in ["rt_dry", "hot_dry"] {
+        let zone = EnvironmentEdit::AddZone {
+            component: "wing".into(),
+            zone: "spar_cap".into(),
+            condition: condition.into(),
+        };
+        app.edit_project(None, |p| condition_edit::edit_environment(p, 1, &zone));
+    }
+    take(app, raster, "umgebung");
+    app.undo_project(true);
+    app.undo_project(true);
+    app.persistent.nav = Nav::Airfoils;
+    if let Some(project) = app
+        .project
+        .as_ref()
+        .map(|p| p.built.input_project().clone())
+    {
+        app.section_values.start(&project, None);
+        take(app, raster, "profilwerte");
+    }
+    // library entries just added: not saved yet, can be undone
+    app.persistent.nav = Nav::Library;
+    app.library.ensure_loaded(&[]);
+    let entry = (0, EntryKind::Stack, "d_nose_glass_sandwich".to_string());
+    app.library.selected = Some(entry.clone());
+    app.library.checked.insert(entry);
+    app.import_library_entries();
+    take(app, raster, "bibliothek");
+    app.undo_project(true);
+    app.message = None;
+    // a stack that other zones and, if there are any, the window posts use
+    app.persistent.nav = Nav::Layup;
+    app.view_state.layup_edit = true;
+    app.view_state.layup_zone = 0;
+    app.edit_project(None, |p| {
+        let components = &mut p.components;
+        let zones = &mut components.wing.layup_zones;
+        let shared = zones[0].stack.clone();
+        zones[1].stack = shared.clone();
+        let fuselage = components.fuselage.as_mut();
+        if let Some(posts) = fuselage.and_then(|f| f.window_posts.as_mut()) {
+            posts.stack = shared;
+        }
+        true
+    });
+    take(app, raster, "stapel_mehrfach");
+    let zone = app.project.as_ref().and_then(|p| {
+        let zone = p.built.layup.first()?;
+        Some((
+            zone.component.clone(),
+            zone.zone.clone(),
+            zone.stack.clone(),
+        ))
+    });
+    if let Some((component, zone, stack)) = zone {
+        // the question whether a change applies to every use
+        let edit = StackEdit::Angle {
+            layer: 0,
+            angle_deg: 30.0,
+        };
+        app.edit_stack(&component, &zone, &edit);
+        take(app, raster, "stapel_frage");
+        app.answer_scope(None);
+        app.definitions.select(DefinitionKind::Stack, stack);
+    }
+    app.persistent.nav = Nav::Definitions;
+    app.definitions.kind = DefinitionKind::Stack;
+    take(app, raster, "definitionen_stapel");
+    let airfoil = app.project.as_ref().and_then(|p| {
+        let airfoils = &p.built.input_project().airfoils;
+        Some(airfoils.first()?.name.clone())
+    });
+    if let Some(name) = airfoil {
+        app.definitions.kind = DefinitionKind::Airfoil;
+        app.definitions.select(DefinitionKind::Airfoil, name);
+        take(app, raster, "definitionen_profil");
+    }
+    let section = app.project.as_ref().and_then(|p| {
+        let fuselage = p.built.input_project().components.fuselage.as_ref()?;
+        Some(fuselage.cross_sections.first()?.name.clone())
+    });
+    if let Some(name) = section {
+        app.definitions.kind = DefinitionKind::CrossSection;
+        app.definitions.select(DefinitionKind::CrossSection, name);
+        take(app, raster, "definitionen_querschnitt");
+    }
+    // the profile of the first sill longeron as a definition
+    let mut profile = None;
+    app.edit_project(None, |p| {
+        profile = profile_edit::add_from_sill(p, 0, "sill_profile");
+        profile.is_some()
+    });
+    if let Some(name) = profile {
+        app.definitions.kind = DefinitionKind::SectionProfile;
+        app.definitions.select(DefinitionKind::SectionProfile, name);
+        take(app, raster, "definitionen_gurtprofil");
+        // used at a second opening too: the question for the scope
+        app.edit_project(None, |p| {
+            let fuselage = p.components.fuselage.as_mut();
+            let Some(cutouts) = fuselage.map(|f| &mut f.cutouts) else {
+                return false;
+            };
+            let Some(mut second) = cutouts.first().cloned() else {
+                return false;
+            };
+            second.name += "_2";
+            cutouts.push(second);
+            true
+        });
+        app.persistent.nav = Nav::Fuselage;
+        app.view_state.fuselage_selection = Some(FuselageKey::Cutout(0));
+        take(app, raster, "gurt_gemeinsam");
+        app.edit_sill_profile(0, ProfileEdit::Shape(ProfileShape::Hat));
+        take(app, raster, "gurt_frage");
+        app.answer_scope(None);
+        app.view_state.fuselage_selection = None;
+        app.undo_project(true);
+        app.undo_project(true);
+    }
+    app.undo_project(true);
+    // a new profile at a frame, start values
+    let frame = app.project.as_ref().and_then(|p| {
+        let fuselage = p.built.input_project().components.fuselage.as_ref()?;
+        fuselage.frames.len().checked_sub(1).map(|last| last / 2)
+    });
+    if let Some(index) = frame {
+        let mut has_profile = false;
+        app.edit_project(None, |p| {
+            has_profile = profile_edit::add_for_frame(p, index, "ring").is_some();
+            has_profile
+        });
+        if has_profile {
+            app.persistent.nav = Nav::Fuselage;
+            app.view_state.fuselage_selection = Some(FuselageKey::Frame(index));
+            take(app, raster, "spant_profil");
+            app.view_state.fuselage_selection = None;
+            app.undo_project(true);
+        }
+    }
+}
+
 fn project_shots(project: &Path, dir: &Path) {
     let project = if RELATIVE_PATHS.get().copied().unwrap_or(false) {
         project.to_path_buf()
@@ -676,6 +1077,14 @@ fn project_shots(project: &Path, dir: &Path) {
         };
         let theme = if dark { "dunkel" } else { "hell" };
         let mut app = open(&ctx, &mut raster, Path::new(""), &project.to_string_lossy());
+        if DISPLAY_ONLY.get().copied().unwrap_or(false) {
+            display_shots(&ctx, &mut app, &mut raster, dir, &stem, theme);
+            continue;
+        }
+        if EDITING_ONLY.get().copied().unwrap_or(false) {
+            editing_shots(&ctx, &mut app, &mut raster, dir, &stem, theme);
+            continue;
+        }
         // design-variable selection of the optimizer page: wing, its spar
         // cap and the aileron (hinge spar) opened, the rear web position
         // deselected
@@ -819,7 +1228,8 @@ fn project_shots(project: &Path, dir: &Path) {
                 .unwrap_or(0);
             if project.performance.is_some() {
                 app.performance.mass_case = case;
-                app.performance.start(project, case, None);
+                app.performance.start(project.clone(), case, None);
+                app.drag_measurements.start(project, None);
             }
         }
         shot(
@@ -1305,7 +1715,7 @@ fn cutout_shot(
             let (fuselage, segment) = p.active_segment(p.built.input_project())?;
             let inside = |x: f64| x > segment.x_start_m && x < segment.x_end_m;
             let index = fuselage.height.iter().position(|h| inside(h.x_m))?;
-            Some((index, fuselage.height[index].upper_m))
+            Some((index, fuselage.outline_station(index)?.upper_m))
         });
         if let Some((index, upper_m)) = points {
             app.view_state.fuselage_selection = Some(FuselageKey::Height(index));

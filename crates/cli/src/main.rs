@@ -5,10 +5,12 @@
 //!               [--strict] <deck.dat|deck.json>
 //! mulabit convert [--to dat|json] [--no-dat-lines] <input> [<output>]
 //! mulabit schema [--input | --output-schema | --project | --project-run | --project-optimization | --library] [--output <file>]
+//! mulabit project new --template <name> --name <airplane> --span <m> --mass <kg>
+//!                     [--power <kW>] [--vc|--vd|--vf <km/h>] [--n-positive|--n-negative <n>] <new.json>
 //! mulabit project build <project.json> --out <dir>
 //! mulabit project run [--format listing|json] [--output <file>] [--strict] [--library <file>]... <project.json>
 //! mulabit project check [--strict] [--library <file>]... <project.json>
-//! mulabit project optimize [--apply] [--json] [--list-variables] [--output <file>] <project.json>
+//! mulabit project optimize [--apply] [--json] [--allow-core <zone>] [--list-variables] [--output <file>] <project.json>
 //! mulabit project modes [--json] [--count N] [--mass-case <name>] [--half symmetric|antisymmetric]
 //!                       [--lumped] [--control-surfaces rigid|hinged] [--bdf <file.bdf>]
 //!                       [--output <file>] <project.json>
@@ -24,14 +26,18 @@
 //!   (validated; the previous file is kept as `<file>.bak`). `project
 //!   check|run` report project entries whose library entry changed.
 //!
-//! * `project`: an aircraft project file (docs/PROJECT.md): `build` writes
+//! * `project`: an aircraft project file (docs/PROJECT.md): `new` creates one
+//!   from an example scaled to span and take-off mass (an existing file is
+//!   never replaced), `build` writes
 //!   the component decks (`.dat` and `.json`), `run` builds and runs them
 //!   and prints the aircraft summary, `check` prints the consistency
 //!   diagnostics, `optimize` sizes the lay-up zones for minimum mass
 //!   (docs/OPTIMIZER.md); it only proposes, `--apply` writes the optimized
 //!   stacks into the project file (validated, previous file as `.bak`);
 //!   `--list-variables` lists the design-variable ids with their state
-//!   (`optimizer.inactive_variables`) without optimizing.
+//!   (`optimizer.inactive_variables`) without optimizing;
+//!   `--allow-core <component>/<zone>` (repeatable) lets this solid zone get
+//!   a core, as `optimizer.core_allowed_zones` does.
 //!   `modes` the normal modes of the stick model
 //!   (docs/MODES.md; `--json` = `--format json`, `--bdf` also writes a
 //!   NASTRAN SOL 103 deck of the model with lumped masses).
@@ -69,6 +75,8 @@
 use mulabit_core::aero::cards::RunOptions;
 use mulabit_core::input::json as input_json;
 use mulabit_core::output::json;
+use mulabit_core::project::new_project::{self, EnteredValues, StartValues, Template};
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -83,17 +91,21 @@ const USAGE_FULL: &[u8] = b" Aufruf: mulabit [--config <datei.toml>] <eingabe.da
 \x20        mulabit [run] [--config <datei.toml>] [--format listing|json] [--output <datei>] <eingabe.dat|eingabe.json>\n\
 \x20        mulabit convert [--to dat|json] [--no-dat-lines] <eingabe> [<ausgabe>]   (.dat <-> JSON-Eingabe)\n\
 \x20        mulabit schema [--input | --output-schema | --project | --project-run | --library] [--output <datei>]   (JSON-Schema)\n\
+\x20        mulabit project new --template legacy|vtail4|varieze --name <flugzeug> --span <m> --mass <kg>\n\
+\x20            [--power <kW>] [--vc|--vd|--vf <km/h>] [--n-positive|--n-negative <n>] <neu.json>\n\
+\x20            (neues Projekt: Vorlage, skaliert auf Spannweite und Abflugmasse)\n\
 \x20        mulabit project build <projekt.json> --out <verzeichnis>   (Bauteil-Decks erzeugen)\n\
 \x20        mulabit project run [--format listing|json] [--output <datei>] <projekt.json>   (Flugzeug rechnen)\n\
 \x20        mulabit project check <projekt.json>   (Konsistenzpruefung)\n\
-\x20        mulabit project optimize [--apply] [--json] [--list-variables] [--output <datei>] <projekt.json>   (Lagenaufbau optimieren)\n\
+\x20        mulabit project optimize [--apply] [--json] [--allow-core <zone>] [--list-variables] [--output <datei>] <projekt.json>   (Lagenaufbau optimieren)\n\
 \x20        mulabit project modes [--json] [--count N] [--mass-case <name>] [--half symmetric|antisymmetric]\n\
 \x20            [--lumped] [--control-surfaces rigid|hinged] [--bdf <datei.bdf>] <projekt.json>\n\
 \x20            (Eigenformen, Stabmodell)\n\
-\x20        mulabit project sections [--apply] [--output <datei>] <projekt.json>   (Profilwerte aus der Kontur)\n\
+\x20        mulabit project sections [--apply [--keep <wert>]...] [--output <datei>] <projekt.json>   (Profilwerte aus der Kontur)\n\
 \x20        mulabit project stall [--output <datei>] <projekt.json>   (Maximalauftrieb, erster Abriss)\n\
 \x20        mulabit project stability [--mass-case <name>] [--output <datei>] <projekt.json>   (Stabilitaetsbeiwerte bei VC)\n\
 \x20        mulabit project performance [--mass-case <name>] [--output <datei>] <projekt.json>   (Flugleistungen)\n\
+\x20        mulabit project drag-fit [--apply] [--output <datei>] <projekt.json>   (Widerstandszuschlag aus Messpunkten)\n\
 \x20        mulabit library list | show <name> | import <projekt.json> <name>...   (Werkstoffbibliothek)\n\
 \x20            [--library <datei>]... (Nutzerbibliotheken)  [--on-clash rename|skip] (import)\n\
 \n\
@@ -162,6 +174,7 @@ enum LibraryAction {
 /// Subcommand of `project`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ProjectAction {
+    New,
     Build,
     Run,
     Check,
@@ -171,6 +184,7 @@ enum ProjectAction {
     MaximumLift,
     Stability,
     Performance,
+    DragFit,
 }
 
 /// Which schema `schema` prints.
@@ -183,6 +197,42 @@ enum SchemaKind {
     ProjectRun,
     ProjectOptimization,
     Library,
+}
+
+/// The number options of `project new` with the start value each one enters
+/// (`StartValues`).
+const START_VALUE_OPTIONS: [(&str, &str); 8] = [
+    ("--span", "span_m"),
+    ("--mass", "take_off_mass_kg"),
+    ("--power", "power_kw"),
+    ("--vc", "vc_kmh"),
+    ("--vd", "vd_kmh"),
+    ("--vf", "vf_kmh"),
+    ("--n-positive", "n_positive"),
+    ("--n-negative", "n_negative"),
+];
+
+/// Options of `project new`.
+#[derive(Debug, Default)]
+struct NewProjectOptions {
+    template: Option<Template>,
+    name: Option<String>,
+    /// [`START_VALUE_OPTIONS`]: start value and number
+    numbers: BTreeMap<&'static str, f64>,
+}
+
+impl NewProjectOptions {
+    /// The first required option that is missing.
+    fn missing(&self) -> Option<&'static str> {
+        [
+            ("--template", self.template.is_none()),
+            ("--name", self.name.is_none()),
+            ("--span", !self.numbers.contains_key("span_m")),
+            ("--mass", !self.numbers.contains_key("take_off_mass_kg")),
+        ]
+        .into_iter()
+        .find_map(|(option, missing)| missing.then_some(option))
+    }
 }
 
 /// Parsed command line.
@@ -207,8 +257,12 @@ struct Command {
     /// project optimize: write the optimized stacks, web positions and
     /// tapers into the project
     apply: bool,
+    /// project sections: values that stay as entered (`--keep`, repeatable)
+    keep: Vec<String>,
     /// project optimize: list the design-variable ids and stop
     list_variables: bool,
+    /// `project optimize --allow-core`: solid zones that may get a core.
+    allow_core: Vec<String>,
     /// user library files (`--library`, repeatable)
     libraries: Vec<PathBuf>,
     /// library import: name clash policy
@@ -220,6 +274,8 @@ struct Command {
     lumped: bool,
     control_surfaces: Option<mulabit_core::project::model::ControlSurfaceModel>,
     bdf: Option<PathBuf>,
+    /// project new: template, name and start values
+    new_project: NewProjectOptions,
     help: bool,
     version: bool,
 }
@@ -256,6 +312,7 @@ fn parse(args: Vec<OsString>) -> Result<Command, String> {
         Some("project") => {
             args.next();
             command.mode = Mode::Project(match args.next().as_ref().and_then(|a| a.to_str()) {
+                Some("new") => ProjectAction::New,
                 Some("build") => ProjectAction::Build,
                 Some("run") => ProjectAction::Run,
                 Some("check") => ProjectAction::Check,
@@ -265,9 +322,10 @@ fn parse(args: Vec<OsString>) -> Result<Command, String> {
                 Some("stall") => ProjectAction::MaximumLift,
                 Some("stability") => ProjectAction::Stability,
                 Some("performance") => ProjectAction::Performance,
+                Some("drag-fit") => ProjectAction::DragFit,
                 other => {
                     return Err(format!(
-                        "project erwartet build, run, check, optimize, modes, sections, stall oder stability (gefunden: {})",
+                        "project erwartet new, build, run, check, optimize, modes, sections, stall, stability, performance oder drag-fit (gefunden: {})",
                         other.unwrap_or("nichts")
                     ))
                 }
@@ -316,10 +374,20 @@ fn parse(args: Vec<OsString>) -> Result<Command, String> {
             Some("--apply")
                 if matches!(
                     command.mode,
-                    Mode::Project(ProjectAction::Optimize | ProjectAction::Sections)
+                    Mode::Project(
+                        ProjectAction::Optimize | ProjectAction::Sections | ProjectAction::DragFit
+                    )
                 ) =>
             {
                 command.apply = true
+            }
+            Some("--keep") if command.mode == Mode::Project(ProjectAction::Sections) => {
+                let id = value(&mut args, "--keep")?;
+                command.keep.push(id.to_string_lossy().into_owned())
+            }
+            Some("--allow-core") if command.mode == Mode::Project(ProjectAction::Optimize) => {
+                let zone = value(&mut args, "--allow-core")?;
+                command.allow_core.push(zone.to_string_lossy().into_owned())
             }
             Some("--list-variables") if command.mode == Mode::Project(ProjectAction::Optimize) => {
                 command.list_variables = true
@@ -380,6 +448,40 @@ fn parse(args: Vec<OsString>) -> Result<Command, String> {
             Some("--bdf") if command.mode == Mode::Project(ProjectAction::Modes) => {
                 command.bdf = Some(value(&mut args, "--bdf")?.into())
             }
+            Some("--template") if command.mode == Mode::Project(ProjectAction::New) => {
+                let key = value(&mut args, "--template")?;
+                let template = Template::ALL
+                    .into_iter()
+                    .find(|t| key.to_str() == Some(t.key()));
+                command.new_project.template = Some(template.ok_or_else(|| {
+                    format!(
+                        "unbekannte Vorlage {} (bekannt: {})",
+                        key.to_string_lossy(),
+                        Template::ALL.map(Template::key).join(", ")
+                    )
+                })?);
+            }
+            Some("--name") if command.mode == Mode::Project(ProjectAction::New) => {
+                let name = value(&mut args, "--name")?;
+                command.new_project.name = Some(name.to_string_lossy().into_owned())
+            }
+            Some(option)
+                if command.mode == Mode::Project(ProjectAction::New)
+                    && START_VALUE_OPTIONS.iter().any(|(o, _)| *o == option) =>
+            {
+                let (option, field) = (START_VALUE_OPTIONS.into_iter())
+                    .find(|(o, _)| *o == option)
+                    .expect("checked by the guard");
+                let text = value(&mut args, option)?;
+                let number = text.to_str().and_then(|t| t.parse().ok());
+                let number = number.ok_or_else(|| {
+                    format!(
+                        "{option} erwartet eine Zahl mit Dezimalpunkt (gefunden: {})",
+                        text.to_string_lossy()
+                    )
+                })?;
+                command.new_project.numbers.insert(field, number);
+            }
             Some("--out") if matches!(command.mode, Mode::Project(_)) => {
                 command.out_dir = Some(value(&mut args, "--out")?.into())
             }
@@ -428,6 +530,7 @@ fn parse(args: Vec<OsString>) -> Result<Command, String> {
             _ => command.files.push(arg),
         }
     }
+    let missing = command.new_project.missing();
     match command.mode {
         Mode::Schema if !command.files.is_empty() || command.format.is_some() => {
             return Err("schema erwartet keine Eingabedatei und kein --format".to_string())
@@ -448,6 +551,19 @@ fn parse(args: Vec<OsString>) -> Result<Command, String> {
         }
         Mode::Project(_) if command.files.len() != 1 => {
             return Err("project erwartet genau eine Projektdatei".to_string())
+        }
+        Mode::Project(ProjectAction::New)
+            if command.output.is_some() || command.format.is_some() =>
+        {
+            return Err(
+                "project new: die neue Datei ohne --output angeben, kein --format".to_string(),
+            )
+        }
+        Mode::Project(ProjectAction::New) if missing.is_some() => {
+            return Err(format!(
+                "project new erwartet {}",
+                missing.expect("checked by the guard")
+            ))
         }
         Mode::Project(ProjectAction::Build) if command.out_dir.is_none() => {
             return Err("project build erwartet --out <verzeichnis>".to_string())
@@ -712,7 +828,7 @@ fn project_optimize(command: &Command) -> io::Result<ExitCode> {
     let path = PathBuf::from(&command.files[0]);
     let text = std::fs::read_to_string(&path)
         .map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
-    let input = project::from_json(&text)
+    let mut input = project::from_json(&text)
         .map_err(|e| io::Error::other(format!("project {} invalid:\n{e}", path.display())))?;
     let source = path.file_name().map_or_else(
         || path.display().to_string(),
@@ -723,6 +839,17 @@ fn project_optimize(command: &Command) -> io::Result<ExitCode> {
         out.write_all(variable_list(&input).as_bytes())?;
         out.flush()?;
         return Ok(Outcome::default().finish(command, true));
+    }
+    optimizer::allow_cores(&mut input, &command.allow_core);
+    let errors: Vec<String> = project::validate(&input)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    if !errors.is_empty() {
+        return Err(io::Error::other(format!(
+            "--allow-core:\n{}",
+            errors.join("\n")
+        )));
     }
     let mut last_component = String::new();
     let mut observer = |p: &optimizer::Progress| {
@@ -792,11 +919,23 @@ fn project_sections(command: &Command) -> io::Result<ExitCode> {
     let mut input = project::from_json(&text)
         .map_err(|e| io::Error::other(format!("project {} invalid:\n{e}", path.display())))?;
     let results = section_values::compute(&input).map_err(io::Error::other)?;
+    let changes = section_values::changes(&results);
+    if let Some(id) = command
+        .keep
+        .iter()
+        .find(|id| changes.iter().all(|c| c.id() != **id))
+    {
+        let known: Vec<String> = changes.iter().map(|c| c.id()).collect();
+        return Err(io::Error::other(format!(
+            "--keep: Wert {id} nicht gefunden; vorhanden: {}",
+            known.join(", ")
+        )));
+    }
     let mut out = open_output(command.output.as_deref())?;
     out.write_all(section_values::to_listing(&results).as_bytes())?;
     out.flush()?;
     if command.apply {
-        section_values::apply(&mut input, &results);
+        section_values::apply_except(&mut input, &results, &command.keep);
         let backup = project::save(&input, &path).map_err(io::Error::other)?;
         eprintln!(
             " Projekt {} aktualisiert{}",
@@ -816,6 +955,30 @@ fn project_sections(command: &Command) -> io::Result<ExitCode> {
                 result.component.label()
             ),
         );
+    }
+    let strong = changes.iter().filter(|c| c.applied && c.differs_strongly());
+    for change in strong.filter(|c| !command.keep.contains(&c.id())) {
+        outcome.add(
+            Level::Warning,
+            format!(
+                "Warnung: {} weicht stark vom eingetragenen Wert ab{}; eine bewusste \
+                 Schätzung bleibt mit --keep {}",
+                change.id(),
+                if command.apply {
+                    " und wurde ersetzt"
+                } else {
+                    ""
+                },
+                change.id()
+            ),
+        );
+    }
+    // `finish` names warnings only with --strict; here they decide whether
+    // the values may be entered
+    if !command.strict {
+        for line in &outcome.warning_lines {
+            eprintln!(" {line}");
+        }
     }
     Ok(outcome.finish(command, true))
 }
@@ -951,6 +1114,34 @@ fn project_performance(command: &Command) -> io::Result<ExitCode> {
     Ok(Outcome::default().finish(command, true))
 }
 
+/// `project drag-fit`: shares of the drag penalty from the measured points;
+/// `--apply` enters them.
+fn project_drag_fit(command: &Command) -> io::Result<ExitCode> {
+    use mulabit_core::project::{self, drag_fit};
+    let path = PathBuf::from(&command.files[0]);
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
+    let mut input = project::from_json(&text)
+        .map_err(|e| io::Error::other(format!("project {} invalid:\n{e}", path.display())))?;
+    let fit = drag_fit::compute(&input).map_err(io::Error::other)?;
+    let mut out = open_output(command.output.as_deref())?;
+    out.write_all(drag_fit::to_listing(&fit).as_bytes())?;
+    out.flush()?;
+    if command.apply {
+        drag_fit::apply(&mut input, &fit);
+        let backup = project::save(&input, &path).map_err(io::Error::other)?;
+        eprintln!(
+            " Projekt {} aktualisiert{}",
+            path.display(),
+            backup.map_or(String::new(), |b| format!(
+                ", vorherige Datei: {}",
+                b.display()
+            ))
+        );
+    }
+    Ok(Outcome::default().finish(command, true))
+}
+
 /// `project stall`: maximum lift and first stall beside the entered values.
 fn project_maximum_lift(command: &Command) -> io::Result<ExitCode> {
     use mulabit_core::project::{self, maximum_lift};
@@ -1003,6 +1194,9 @@ fn variable_list(project: &mulabit_core::project::Project) -> String {
 /// `project build|run|check`.
 fn project(command: &Command, action: ProjectAction) -> io::Result<ExitCode> {
     use mulabit_core::project::{self, checks::CheckSeverity, summary};
+    if action == ProjectAction::New {
+        return project_new(command);
+    }
     if action == ProjectAction::Sections {
         return project_sections(command);
     }
@@ -1014,6 +1208,9 @@ fn project(command: &Command, action: ProjectAction) -> io::Result<ExitCode> {
     }
     if action == ProjectAction::Performance {
         return project_performance(command);
+    }
+    if action == ProjectAction::DragFit {
+        return project_drag_fit(command);
     }
     if action == ProjectAction::Optimize {
         return project_optimize(command);
@@ -1060,11 +1257,13 @@ fn project(command: &Command, action: ProjectAction) -> io::Result<ExitCode> {
                 );
             }
         }
-        ProjectAction::Optimize
+        ProjectAction::New
+        | ProjectAction::Optimize
         | ProjectAction::Sections
         | ProjectAction::MaximumLift
         | ProjectAction::Stability
-        | ProjectAction::Performance => {
+        | ProjectAction::Performance
+        | ProjectAction::DragFit => {
             unreachable!("handled by their own functions")
         }
         ProjectAction::Modes => {
@@ -1157,6 +1356,78 @@ fn project(command: &Command, action: ProjectAction) -> io::Result<ExitCode> {
         }
     }
     Ok(outcome.finish(command, details))
+}
+
+/// `project new`: a template scaled to span and take-off mass.
+fn project_new(command: &Command) -> io::Result<ExitCode> {
+    use mulabit_core::project;
+    let options = &command.new_project;
+    let path = PathBuf::from(&command.files[0]);
+    if path.exists() {
+        return Err(io::Error::other(format!(
+            "{} gibt es schon und wird nicht ersetzt",
+            path.display()
+        )));
+    }
+    let template = options.template.expect("checked by parse");
+    let number = |field: &str| options.numbers.get(field).copied();
+    let mut values = StartValues::preset(
+        template,
+        number("span_m").expect("checked by parse"),
+        number("take_off_mass_kg").expect("checked by parse"),
+    )
+    .with_entered(&EnteredValues {
+        power_kw: number("power_kw"),
+        vc_kmh: number("vc_kmh"),
+        vd_kmh: number("vd_kmh"),
+        vf_kmh: number("vf_kmh"),
+        n_positive: number("n_positive"),
+        n_negative: number("n_negative"),
+    });
+    values.name = options.name.clone().expect("checked by parse");
+    values.file_stem = (path.file_stem()).map_or(String::new(), |s| s.to_string_lossy().into());
+    let project = new_project::create(&values).map_err(|mut errors| {
+        // the start values under the names of their options
+        for error in &mut errors.0 {
+            let mut known = START_VALUE_OPTIONS.iter();
+            if let Some((option, _)) = known.find(|(_, field)| *field == error.path) {
+                error.path = option.to_string();
+            }
+        }
+        io::Error::other(errors.to_string())
+    })?;
+    let source = path.file_name().map(|n| n.to_string_lossy());
+    let built = project::build(&project, &source.unwrap_or_default())
+        .map_err(|errors| io::Error::other(errors.to_string()))?;
+    project::save(&project, &path).map_err(io::Error::other)?;
+    println!(" {}: {}", path.display(), project.name);
+    println!(
+        " Vorlage {}: {} m Spannweite, {} kg Abflugmasse",
+        template.label(),
+        template.span_m(),
+        template.take_off_mass_kg()
+    );
+    println!(
+        " Startwerte: {} m, {} kg, {} kW",
+        values.span_m, values.take_off_mass_kg, values.power_kw
+    );
+    let flap_speed = (values.vf_kmh).map_or(String::new(), |vf| format!(", VF {vf}"));
+    println!(
+        " VC {}, VD {}{flap_speed} km/h; n {} / {}",
+        values.vc_kmh, values.vd_kmh, values.n_positive, values.n_negative
+    );
+    println!(" Alle nicht eingegebenen Werte sind Annahmen aus der Skalierung und zu ersetzen.");
+    println!(
+        " Insassen (bis {} kg) wie in der Vorlage; Lagenzahlen der Vorlage: für die neue Größe \
+         nicht nachgewiesen.",
+        template.occupants_kg()
+    );
+    let mut outcome = Outcome::default();
+    outcome.add_checks(&built.diagnostics);
+    for line in outcome.error_lines.iter().chain(&outcome.warning_lines) {
+        eprintln!(" {line}");
+    }
+    Ok(outcome.finish(command, false))
 }
 
 /// The public library and the user libraries of `--library`; an

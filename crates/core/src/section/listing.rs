@@ -209,8 +209,8 @@ pub fn station_block(st: &SectionStation) -> String {
     }
     out.push_str(&format!(
         "   MAXIMUM SAFETY FACTOR{} FROM LOADCASE{}\n",
-        f_ms_or_marker(stress.max_utilization, 6, 3),
-        int_field(stress.max_utilization_load_case as i64, 4)
+        f_ms_or_marker(stress.end_max_utilization, 6, 3),
+        int_field(stress.end_max_utilization_load_case as i64, 4)
     ));
     out
 }

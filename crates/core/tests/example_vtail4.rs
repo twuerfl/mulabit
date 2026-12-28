@@ -156,12 +156,12 @@ fn surfaces() -> Vec<(f64, f64)> {
 fn shell_x(built: &Built) -> f64 {
     let fuselage = built.project.components.fuselage.as_ref().unwrap();
     let width: Vec<(f64, f64)> = fuselage
-        .half_width
+        .half_width_table()
         .iter()
         .map(|p| (p.x_m, p.half_width_m))
         .collect();
     let height: Vec<(f64, f64)> = fuselage
-        .height
+        .outline_stations()
         .iter()
         .map(|p| (p.x_m, 0.5 * (p.upper_m + p.lower_m)))
         .collect();
@@ -276,8 +276,10 @@ fn fixed_gear_and_v_tail_cases() {
     }
 }
 
+/// The sized lay-ups: no errors, and every component meets strength,
+/// stability and damage tolerance.
 #[test]
-fn run_without_errors() {
+fn run_without_errors_and_margins_above_one() {
     let built = example();
     let options = RunOptions {
         params: project::params(&built.project),
@@ -289,26 +291,28 @@ fn run_without_errors() {
         assert_eq!(component.run_errors, 0, "{}", component.name);
     }
     for diagnostic in &run.diagnostics {
-        // margins below 1 of the preliminary lay-ups are results; the one
-        // other warning: 23.399 is not evaluated for two control axes
+        // the posts are not checked for strength, and 23.399 is not
+        // evaluated for two control axes
         let expected = match diagnostic.severity {
             CheckSeverity::Error => false,
-            CheckSeverity::Warning => [
-                "buckling",
-                "ply_strength",
-                "surface_strength",
-                "window_posts",
-                "v_tail_dual_controls",
-            ]
-            .contains(&diagnostic.check.as_str()),
+            CheckSeverity::Warning => {
+                ["window_posts", "v_tail_dual_controls"].contains(&diagnostic.check.as_str())
+            }
             CheckSeverity::Info => true,
         };
         assert!(expected, "{diagnostic:?}");
     }
     for margin in &run.critical_margins {
-        for part in [&margin.strength, &margin.stability] {
-            let value = part.as_ref().unwrap().margin;
-            assert!(value.is_finite() && value > 0.0, "{}", margin.component);
+        assert!(margin.strength.is_some() && margin.stability.is_some());
+        for part in [
+            &margin.strength,
+            &margin.stability,
+            &margin.damage_tolerance,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            assert!(part.margin >= 1.0, "{}: {part:?}", margin.component);
         }
     }
     let modes = run.modes.as_ref().unwrap();

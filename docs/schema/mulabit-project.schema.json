@@ -85,6 +85,17 @@
           ],
           "description": "Drag polar of the airplane in cruise, for the flight modes (`mulabit project stability`); absent: they are computed without drag, the damping of the phugoid is then not given."
         },
+        "drag_measurements": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DragMeasurements"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Measured drag of the airplane, or of a similar one: `mulabit project drag-fit` finds the shares of `drag_penalty` from it (docs/PROJECT.md \"Penalty from measured points\"). No effect on any other result."
+        },
         "drag_penalty": {
           "anyOf": [
             {
@@ -360,6 +371,12 @@
           "$ref": "#/$defs/BucklingEdges",
           "default": "simply_supported",
           "description": "Edge condition of every panel at spars/webs, ribs and frames."
+        },
+        "honeycomb_wrinkling_coefficient": {
+          "default": 0.6,
+          "description": "Coefficient k of the wrinkling stress of faces on a honeycomb core, k (E_f E_c t_f/t_c)^(1/2) [-]; the lower of this and of 0.5 (E_f E_c G_c)^(1/3) counts. Default 0.60, a design value for faces with imperfections (NASA/CR-1999-208994, table 3; tests on solid cores), no guaranteed lower bound; 0.33 for a conservative check. Foam cores do not use it (docs/BUCKLING.md \"Sandwich\").",
+          "format": "double",
+          "type": "number"
         }
       },
       "type": "object"
@@ -884,6 +901,13 @@
           ],
           "description": "Pilot control of the surface (limit pilot forces CS 23.397(b) for the control-system loads); absent: 125 % of the hinge moments only (CS 23.395(a))."
         },
+        "ribs": {
+          "description": "Ribs of the surface itself besides those at its hinges, for the panels of its skin (the ribs of the wing or tail do not hold it); absent: a rib at every hinge and at both ends only.",
+          "items": {
+            "$ref": "#/$defs/Rib"
+          },
+          "type": "array"
+        },
         "ruddervator": {
           "anyOf": [
             {
@@ -1336,6 +1360,64 @@
       ],
       "type": "object"
     },
+    "DragMeasurements": {
+      "additionalProperties": false,
+      "description": "Measured drag, as points of a polar, as steady level flights or both.",
+      "properties": {
+        "flights": {
+          "description": "Steady level flights with known shaft power.",
+          "items": {
+            "$ref": "#/$defs/MeasuredFlight"
+          },
+          "type": "array"
+        },
+        "known_area_m2": {
+          "default": 0.0,
+          "description": "Drag area D/q of parts that were measured too and are known by themselves, such as a fixed landing gear [m^2]: taken off before the shares are found.",
+          "format": "double",
+          "type": "number"
+        },
+        "note": {
+          "description": "Source of the points and what was assumed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "polar": {
+          "description": "Points of a measured drag polar (wind tunnel, glide, evaluated flights).",
+          "items": {
+            "$ref": "#/$defs/MeasuredPolarPoint"
+          },
+          "type": "array"
+        },
+        "propeller_efficiency": {
+          "description": "Propeller efficiency of `flights` [-]; absent: `performance.propeller_efficiency`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reference_area_m2": {
+          "description": "Reference area of the coefficients of `polar` [m^2]; absent: the wing area of the project.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "speed_kmh": {
+          "description": "Speed of the measurement for the Reynolds numbers of the computed drag [km/h EAS at sea level]; absent: VC, as for the performance.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "DragPenalty": {
       "additionalProperties": false,
       "description": "Empirical drag of the parts the computed drag leaves out.",
@@ -1345,6 +1427,14 @@
           "description": "Share of the computed parasite drag (sections, fins, fuselage) added for interference, cooling, gaps, leakage and protuberances [-].",
           "format": "double",
           "type": "number"
+        },
+        "induced_fraction": {
+          "description": "Share of the computed induced drag added for what grows with the lift: trim, interference between wing and fuselage, separation [-].",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "landing_gear_area_m2": {
           "default": 0.0,
@@ -1717,6 +1807,13 @@
           "description": "Name (unique).",
           "type": "string"
         },
+        "profile_name": {
+          "description": "Name of a cross-section in `laminates.profiles` with `width_m` and `stack`: the ring gets a mass of its own and a check of its bending stiffness (docs/PROJECT.md \"Frame profiles\"); absent: neither.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "purpose": {
           "$ref": "#/$defs/FramePurpose",
           "description": "What the frame carries."
@@ -1873,6 +1970,13 @@
       "additionalProperties": false,
       "description": "Fuselage: outline in global axes and structural segments.",
       "properties": {
+        "cross_sections": {
+          "description": "Named cross sections for the stations of `height`; optional.",
+          "items": {
+            "$ref": "#/$defs/FuselageCrossSection"
+          },
+          "type": "array"
+        },
         "cutouts": {
           "description": "Cutouts of the shell (canopy); optional. The derived sections in a cutout are open above its sill.",
           "items": {
@@ -1899,7 +2003,7 @@
           "type": "array"
         },
         "half_width": {
-          "description": "Half width a(x) from nose to tail (top view; RULA a(x)).",
+          "description": "Half width a(x) from nose to tail (top view; RULA a(x)). Stations of `height` with a `cross_section` add their width to this table.",
           "items": {
             "$ref": "#/$defs/HalfWidthPoint"
           },
@@ -1957,6 +2061,68 @@
       "required": [
         "half_width",
         "height"
+      ],
+      "type": "object"
+    },
+    "FuselageCrossSection": {
+      "additionalProperties": false,
+      "description": "A cross section of the fuselage, defined once and assigned to stations of the side outline (`height[].cross_section`).",
+      "properties": {
+        "half_width_m": {
+          "description": "Half width a [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "label": {
+          "description": "Optional display label.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lower_m": {
+          "description": "Lower half height b' below the axis [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "lower_shape_factor": {
+          "description": "Lower shape parameter, s' = factor * s_e'; absent as `upper_shape_factor`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Name used by the stations.",
+          "type": "string"
+        },
+        "note": {
+          "description": "Source or remark.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "upper_m": {
+          "description": "Upper half height b above the axis [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "upper_shape_factor": {
+          "description": "Upper shape parameter, s = factor * s_e (1 = ellipse); absent: the value of the structure range or segment at the station.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "half_width_m",
+        "upper_m",
+        "lower_m"
       ],
       "type": "object"
     },
@@ -2064,17 +2230,35 @@
     },
     "FuselageHeightPoint": {
       "additionalProperties": false,
-      "description": "A point of the fuselage side outline.",
+      "description": "A point of the fuselage side outline: with its own numbers (`upper_m`, `lower_m`, shape factors; the width comes from `half_width`), or with a named `cross_section` that gives all of them and the width.",
       "properties": {
         "axis_z_m": {
           "description": "z of the section axis [m] (global).",
           "format": "double",
           "type": "number"
         },
-        "lower_m": {
-          "description": "Lower half height b' below the axis [m] (RUMP b').",
+        "cross_section": {
+          "description": "Cross section of the station (`cross_sections`). Not together with `upper_m`, `lower_m`, a shape factor or a point of `half_width` at this x.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "height_scale": {
+          "description": "Factor on both half heights of the cross section [-]; absent: 1. Only with `cross_section`.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lower_m": {
+          "description": "Lower half height b' below the axis [m] (RUMP b'); required without `cross_section`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "lower_shape_factor": {
           "description": "Lower shape parameter at this station, s' = factor * s_e'; absent as `upper_shape_factor`.",
@@ -2085,12 +2269,23 @@
           ]
         },
         "upper_m": {
-          "description": "Upper half height b above the axis [m] (RUMP b).",
+          "description": "Upper half height b above the axis [m] (RUMP b); required without `cross_section`.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "upper_shape_factor": {
           "description": "Upper shape parameter at this station, s = factor * s_e (1 = ellipse, larger: fuller corners); absent: the value of the structure range or segment. Linear between the stations of this table.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "width_scale": {
+          "description": "Factor on the width of the cross section [-]; absent: 1. Only with `cross_section`.",
           "format": "double",
           "type": [
             "number",
@@ -2105,9 +2300,7 @@
       },
       "required": [
         "x_m",
-        "axis_z_m",
-        "upper_m",
-        "lower_m"
+        "axis_z_m"
       ],
       "type": "object"
     },
@@ -2575,6 +2768,13 @@
           "description": "Ply materials (unidirectional tape, fabric).",
           "items": {
             "$ref": "#/$defs/PlyMaterial"
+          },
+          "type": "array"
+        },
+        "profiles": {
+          "description": "Named cross-sections of caps and frames, each used by any number of sill longerons (`cutouts[].sill_longeron.profile_name`) and fuselage frames (`frames[].profile_name`).",
+          "items": {
+            "$ref": "#/$defs/SectionProfile"
           },
           "type": "array"
         },
@@ -3358,7 +3558,7 @@
             "type": "number"
           },
           "default": {},
-          "description": "Mass-dependent named speeds (equivalent air speed [km/h]), e.g. \"VA\"; they override the aircraft speeds of the same name.",
+          "description": "Mass-dependent named speeds (equivalent air speed [km/h]), e.g. \"VA\"; they override the aircraft speeds of the same name. With generated load cases (source \"regulation\") only \"VA\": VC, VD, VF, VB and VMC hold for the whole aircraft and are an error here.",
           "type": "object"
         },
         "title": {
@@ -3522,6 +3722,68 @@
       ],
       "type": "object"
     },
+    "MeasuredFlight": {
+      "additionalProperties": false,
+      "description": "One steady level flight.",
+      "properties": {
+        "altitude_m": {
+          "description": "Pressure altitude [m].",
+          "format": "double",
+          "type": "number"
+        },
+        "mass_kg": {
+          "description": "Mass of the airplane [kg].",
+          "format": "double",
+          "type": "number"
+        },
+        "shaft_power_kw": {
+          "description": "Shaft power of all engines [kW].",
+          "format": "double",
+          "type": "number"
+        },
+        "temperature_c": {
+          "description": "Outside air temperature [deg C]; absent: ISA.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "true_speed_kmh": {
+          "description": "True airspeed [km/h].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "altitude_m",
+        "true_speed_kmh",
+        "mass_kg",
+        "shaft_power_kw"
+      ],
+      "type": "object"
+    },
+    "MeasuredPolarPoint": {
+      "additionalProperties": false,
+      "description": "One point of a measured drag polar.",
+      "properties": {
+        "drag_coefficient": {
+          "description": "Drag coefficient [-].",
+          "format": "double",
+          "type": "number"
+        },
+        "lift_coefficient": {
+          "description": "Lift coefficient [-].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lift_coefficient",
+        "drag_coefficient"
+      ],
+      "type": "object"
+    },
     "ModesSettings": {
       "additionalProperties": false,
       "description": "Settings of the stick model (docs/MODES.md).",
@@ -3652,8 +3914,15 @@
       "description": "Nose landing gear of 23.499.",
       "properties": {
         "main_gear": {
-          "description": "Point of the main gear ground contact (x).",
+          "description": "Point of the main gear ground contact (x, z).",
           "type": "string"
+        },
+        "main_gear_mass": {
+          "description": "Name of the mass item of the main gear. Needed when the main gear is attached to the fuselage: its landing loads then enter the fuselage at the position of the item. Absent: the main gear is on the wing (its wing items with `extended_position`); without such items there are no main-gear loads (warning).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "wheel": {
           "description": "Point of the nose wheel ground contact (x, z).",
@@ -3672,8 +3941,19 @@
       "properties": {
         "change_topology": {
           "default": true,
-          "description": "Ply groups may be removed and added (project ply materials, angles 0/±45/90) and the core material may change (project core materials); a sandwich may lose its core, a solid laminate gets none; default true.",
+          "description": "Ply groups may be removed and added (project ply materials, angles 0/±45/90) and the core material may change (project core materials); a sandwich may lose its core, a solid laminate gets one only in `core_allowed_zones`; default true.",
           "type": "boolean"
+        },
+        "confirm_all_neighbours": {
+          "description": "Evaluate every neighbour of the final design (one step, swap or trade) before a component counts as converged, also those which the model of the search puts clearly outside the constraints (docs/OPTIMIZER.md, \"Convergence and limits\"); default false. Takes longer; the final design is solved completely either way.",
+          "type": "boolean"
+        },
+        "core_allowed_zones": {
+          "description": "Solid zones that may get a core, as \"<component>/<zone>\" (e.g. \"wing/rear_web\"): the optimizer tries a core of the project between their plies. Default: none, a solid zone stays solid. Needs `change_topology`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "core_thickness_max_mm": {
           "default": 30.0,
@@ -4308,6 +4588,35 @@
             "density_power"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Constant up to an altitude (flat-rated turbine, turbocharged piston engine), sigma^n above it with sigma over that altitude.",
+          "properties": {
+            "flat_rated": {
+              "properties": {
+                "density_power": {
+                  "description": "Exponent n above it [-].",
+                  "format": "double",
+                  "type": "number"
+                },
+                "up_to_altitude_m": {
+                  "description": "Altitude up to which the power is constant [m].",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "up_to_altitude_m",
+                "density_power"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "flat_rated"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -4626,6 +4935,14 @@
             "null"
           ]
         },
+        "landing_mass_kg": {
+          "description": "Design landing mass [kg]: the landing conditions 23.479, 23.481 and 23.483 (wing, main gear on the fuselage, nose-wheel share) apply only to the mass cases up to this mass (23.473(a)); 23.485, 23.493, 23.499 and the inertia case 23.473(g) of the fuselage keep every mass. A mass case within 1 % below it must exist. Absent: every mass case lands.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "max_operating_altitude_m": {
           "description": "Maximum operating altitude [m]. The gusts with flaps retracted act there, at most at 20 000 ft (23.333(c)(1), 23.321(b)(1)): density of the alleviation factor, compressibility in the lift slopes (23.321(c)). Absent: sea level, incompressible (not conservative for higher flight, reported by the consistency check).",
           "format": "double",
@@ -4818,10 +5135,65 @@
       ],
       "type": "object"
     },
+    "SectionProfile": {
+      "additionalProperties": false,
+      "description": "A cross-section, defined once and assigned to sill longerons and fuselage frames. At a sill longeron the width on the wall and the lay-up of the wall element belong to the longeron (`width_m`, `zone`); a frame takes both from here.",
+      "properties": {
+        "label": {
+          "description": "Display name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Name (unique; referenced by `profile_name` of a sill longeron or a frame).",
+          "type": "string"
+        },
+        "note": {
+          "description": "Source or reasoning.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "profile": {
+          "$ref": "#/$defs/CapProfile",
+          "description": "The cross-section."
+        },
+        "stack": {
+          "description": "Frames only: stack of the element on the skin, direction 1 around the fuselage; without `flange_stack` also of the other elements. Required once a frame uses the profile.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "width_m": {
+          "description": "Frames only: width of the element on the skin, along the fuselage [m]. Required once a frame uses the profile.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "profile"
+      ],
+      "type": "object"
+    },
     "SectionValuesBasis": {
       "additionalProperties": false,
       "description": "Origin of section values computed from the contour.",
       "properties": {
+        "kept": {
+          "description": "Values kept as entered instead of the computed ones, by field (`profile_cm_half`) or part and field (`flap/cm_slope_per_deg`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "reliable": {
           "description": "Every state behind the values is reliable.",
           "type": "boolean"
@@ -4910,7 +5282,14 @@
               "type": "null"
             }
           ],
-          "description": "Cross-section of the cap (docs/BUCKLING.md \"Sill longerons\"); absent: a flat rectangle (the zone's run alone)."
+          "description": "Cross-section of the cap (docs/BUCKLING.md \"Sill longerons\"); absent and without `profile_name`: a flat rectangle (the zone's run alone)."
+        },
+        "profile_name": {
+          "description": "Name of a cross-section in `laminates.profiles`, instead of `profile`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "wall_lower_edge": {
           "anyOf": [

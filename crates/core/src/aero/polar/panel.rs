@@ -21,7 +21,7 @@ const PANELS: usize = 160;
 
 /// Panels per retracted chord of a section of several elements [-]: the
 /// coupled solution of a main element and a slotted flap converges from
-/// 240 on independently of the panels (RustFoil 1db9bf5, docs/validation.md
+/// 240 on independently of the panels (RustFoil f7981b0, docs/validation.md
 /// there), 160 is too coarse for the gap.
 const ELEMENT_PANELS: usize = 240;
 
@@ -31,12 +31,6 @@ const MAX_ITERATIONS: usize = 100;
 /// Width of the rounding at the hinge line [chord], the default of RustFoil:
 /// a sharp corner would give a suction peak that grows with the panels.
 const HINGE_ROUNDING: f64 = 0.03;
-
-/// Where Newton's method fails RustFoil answers with its simpler coupling
-/// and does not say so. Lift coefficients closer than this to the simpler
-/// coupling on the same panels [-] are taken as such an answer: equal ones
-/// differ by 1e-13, real ones by more than 1e-3.
-const SAME_LIFT: f64 = 1e-9;
 
 /// Highest Mach number [-] of the Prandtl-Glauert rule, which holds without
 /// supersonic regions on the section. Chosen for MULABIT for sections of 12
@@ -71,18 +65,12 @@ fn airfoil(contour: &Contour, flap: Option<Flap>) -> Result<Airfoil, PolarError>
     .map_err(error)
 }
 
-/// Is the result the one of the simpler coupling ([`SAME_LIFT`])?
-fn fell_back(result: &AeroPointResult, conditions: &OperatingConditions) -> bool {
-    let nodes = result.cp_x.iter().zip(&result.cp_y);
-    let nodes = nodes.map(|(x, y)| Point2D::new(*x, *y)).collect();
-    let simple = OperatingConditions {
-        mode: SolverMode::HybridCoupled,
-        ..*conditions
-    };
-    Airfoil::from_points_unchecked("panels", nodes)
-        .and_then(PanelSolver::new)
-        .and_then(|s| s.solve_viscous(result.alpha_deg, &simple))
-        .map_or(true, |r| (r.cl - result.cl).abs() < SAME_LIFT)
+/// Is the point a solution of Newton's method? Where that fails RustFoil
+/// answers with its simpler coupling, which counts as converged there. Points
+/// with an upwind energy equation or a weaker shear stress at transition count:
+/// they are solutions of the full coupling.
+fn solved_by_newton(result: &AeroPointResult) -> bool {
+    result.converged && result.info.mode_used == SolverMode::NewtonCoupled
 }
 
 /// Pressures of the upper and the lower side, x rising, from the nodes `x`
@@ -99,7 +87,7 @@ fn sides(x: &[f64], cp: &[f64], beta: f64) -> (Side, Side) {
 
 impl SectionSolver for PanelMethod {
     fn name(&self) -> &'static str {
-        "RustFoil (1db9bf5)"
+        "RustFoil (f7981b0)"
     }
 
     fn analyze(
@@ -129,9 +117,7 @@ impl SectionSolver for PanelMethod {
                     drag_coefficient: result.cd,
                     upper,
                     lower,
-                    reliable: result.converged
-                        && flow.mach <= MAX_MACH
-                        && !fell_back(&result, &conditions),
+                    reliable: solved_by_newton(&result) && flow.mach <= MAX_MACH,
                 })
             })
             .collect()
@@ -219,7 +205,7 @@ mod tests {
                 .and_then(|s| s.solve_viscous(0.0, &conditions))
                 .unwrap();
             assert!(result.converged);
-            assert_eq!(fell_back(&result, &conditions), simple, "{deflection_deg}");
+            assert_eq!(!solved_by_newton(&result), simple, "{deflection_deg}");
         }
     }
 }

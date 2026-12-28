@@ -2217,6 +2217,14 @@
           "format": "int32",
           "type": "integer"
         },
+        "load_case_between": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "load_case_end": {
           "format": "uint",
           "minimum": 0,
@@ -2307,6 +2315,14 @@
           "description": "Shear flow from torsion [N/cm].",
           "format": "double",
           "type": "number"
+        },
+        "utilization_between": {
+          "description": "Largest utilization J at the contour points between the ends and its load case, given only where it exceeds that of both ends (a fuselage skin from crown to belly has its largest shear flow at the side).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "utilization_end": {
           "description": "Largest utilization J over the load cases at the end and its load case (as at the start).",

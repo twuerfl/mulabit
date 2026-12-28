@@ -46,11 +46,6 @@ pub const MAX_ZONE_SHELL: i64 = 20;
 /// decimals; 1e-6 deg only absorbs the normalization arithmetic.
 pub const SAME_ANGLE_DEG: f64 = 1e-6;
 
-/// Ply counts of a thickness distribution are compared with this slack
-/// [plies]: thickness / ply thickness of a value written to 0.01 mm is
-/// exact up to rounding; 1e-6 ply keeps 3.0 from counting as 2.999999.
-pub const PLY_COUNT_SLACK: f64 = 1e-6;
-
 /// Decimals of the generated SCHI moduli and allowables [N/cm^2 or
 /// kgf/cm^2]: whole units (0.01 MPa), far below the scatter of material
 /// data; keeps the card words short.
@@ -641,9 +636,13 @@ pub fn linear_distributions(structure: &[Step]) -> Vec<&[SpanValue]> {
         .collect()
 }
 
-/// Value of a linear distribution at y (linear, constant beyond the ends).
+/// Value of a linear distribution at y (linear, constant beyond the ends). The
+/// table may be entered from the tip to the root, as in the section analysis.
 pub fn distribution_value(table: &[SpanValue], y_m: f64) -> Option<f64> {
-    let points: Vec<(f64, f64)> = table.iter().map(|p| (p.y_m, p.value)).collect();
+    let mut points: Vec<(f64, f64)> = table.iter().map(|p| (p.y_m, p.value)).collect();
+    if points.first()?.0 > points.last()?.0 {
+        points.reverse();
+    }
     let first = points.first()?;
     let last = points.last()?;
     if y_m <= first.0 {
@@ -998,6 +997,82 @@ pub fn zone_checks(reports: &[ZoneReport]) -> Vec<CheckDiagnostic> {
     out
 }
 
+/// Difference of the two thicknesses of a ply group [mm] from which a short
+/// table is reported ([`distribution_range_checks`]): a micrometre, far below a
+/// ply and above the rounding of the table values. Larger values hide a table
+/// that ends a little before the last station.
+const DISTRIBUTION_DIFFERENCE_MM: f64 = 1e-3;
+
+/// Computed stations a thickness distribution of a stack does not cover: beyond
+/// the ends of its table the section analysis (LIVT card) goes straight on with
+/// the last interval, the lay-up ([`distribution_value`]: buckling, ply check,
+/// damage tolerance) keeps the end value. `stations`: owner key and the
+/// positions of its sections [m], also of those that could not be solved. One
+/// error per table, with the station of the largest difference.
+pub fn distribution_range_checks(
+    project: &Project,
+    stations: &[(String, Vec<f64>)],
+) -> Vec<CheckDiagnostic> {
+    let mut out = Vec::new();
+    let Some(laminates) = &project.laminates else {
+        return out;
+    };
+    for owner in zone_owners(project) {
+        let positions = stations
+            .iter()
+            .filter(|(key, _)| *key == owner.key)
+            .flat_map(|(_, positions)| positions);
+        let positions: Vec<f64> = positions.copied().collect();
+        for (index, table) in linear_distributions(owner.structure)
+            .into_iter()
+            .enumerate()
+        {
+            let number = index as i64 + 1;
+            let zones: Vec<&str> = owner
+                .zones
+                .iter()
+                .filter(|zone| {
+                    stack(laminates, &zone.stack).is_some_and(|s| {
+                        let mut layers = s.layers.iter();
+                        layers.any(|l| l.thickness_distribution == Some(number))
+                    })
+                })
+                .map(|zone| zone.name.as_str())
+                .collect();
+            let (Some(first), Some(last)) = (table.first(), table.last()) else {
+                continue;
+            };
+            if zones.is_empty() {
+                continue;
+            }
+            let pairs: Vec<f64> = table.iter().flat_map(|p| [p.y_m, p.value]).collect();
+            let largest = positions
+                .iter()
+                .filter_map(|&y| {
+                    let section = crate::section::tables::interpolate_pairs(&pairs, y);
+                    let wall = distribution_value(table, y)?;
+                    Some((y, section, wall))
+                })
+                .filter(|(_, section, wall)| (section - wall).abs() > DISTRIBUTION_DIFFERENCE_MM)
+                .max_by(|a, b| (a.1 - a.2).abs().total_cmp(&(b.1 - b.2).abs()));
+            if let Some((y, section, wall)) = largest {
+                out.push(CheckDiagnostic {
+                    severity: CheckSeverity::Error,
+                    component: owner.key.clone(),
+                    check: "distribution_range".into(),
+                    message: format!(
+                        "LIVT {number} (Zonen {}) reicht von y = {} bis {} m und deckt nicht alle gerechneten Schnitte: bei y = {y:.3} m rechnet der Schnitt mit {section:.3} mm, Beulen, Lagen und Schadenstoleranz mit {wall:.3} mm; Tabelle bis zum letzten Schnitt ergänzen",
+                        zones.join(", "),
+                        first.y_m,
+                        last.y_m
+                    ),
+                });
+            }
+        }
+    }
+    out
+}
+
 /// Reports every name that occurs more than once.
 fn unique(names: Vec<&str>, path: &str, error: &mut dyn FnMut(String, String)) {
     let mut seen = std::collections::BTreeSet::new();
@@ -1008,17 +1083,130 @@ fn unique(names: Vec<&str>, path: &str, error: &mut dyn FnMut(String, String)) {
     }
 }
 
+/// The named cap profile `name`.
+pub fn section_profile<'a>(laminates: &'a Laminates, name: &str) -> Option<&'a SectionProfile> {
+    laminates.profiles.iter().find(|p| p.name == name)
+}
+
+impl Project {
+    /// The cross-section of a sill longeron, its own or the named one; None:
+    /// a flat rectangle (or an unknown name, an input error).
+    pub fn sill_profile<'a>(&'a self, sill: &'a SillLongeron) -> Option<&'a CapProfile> {
+        sill.profile.as_ref().or_else(|| {
+            let name = sill.profile_name.as_deref()?;
+            Some(&section_profile(self.laminates.as_ref()?, name)?.profile)
+        })
+    }
+}
+
+/// Path of the named cap profiles in the project file.
+const PROFILES_PATH: &str = "laminates.profiles";
+
+/// The named cap profiles.
+fn validate_profiles(laminates: &Laminates, error: &mut dyn FnMut(String, String)) {
+    let names = laminates.profiles.iter().map(|p| p.name.as_str());
+    unique(names.collect(), PROFILES_PATH, error);
+    for (i, definition) in laminates.profiles.iter().enumerate() {
+        let path = format!("{PROFILES_PATH}[{i}]");
+        if definition.name.trim().is_empty() {
+            error(format!("{path}.name"), "Name fehlt".into());
+        }
+        if definition.width_m.is_some_and(|w| w.is_nan() || w <= 0.0) {
+            error(format!("{path}.width_m"), "muss größer als 0 sein".into());
+        }
+        if let Some(name) = &definition.stack {
+            if stack(laminates, name).is_none() {
+                let message = format!("Lagenaufbau „{name}“ nicht in laminates.stacks");
+                error(format!("{path}.stack"), message);
+            }
+        }
+        let path = format!("{path}.profile");
+        validate_profile_values(laminates, &definition.profile, &path, error);
+    }
+}
+
+/// The values of a named cap profile. A profile at the sill longeron itself
+/// need not keep these rules: such files load today.
+pub(super) fn validate_profile_values(
+    laminates: &Laminates,
+    profile: &CapProfile,
+    path: &str,
+    error: &mut dyn FnMut(String, String),
+) {
+    let path = |key: &str| format!("{path}.{key}");
+    if profile.shape != ProfileShape::Rectangle && profile.flange_width_m.is_none() {
+        let message = "fehlt: „angle“ und „hat“ brauchen eine Flanschbreite";
+        error(path("flange_width_m"), message.into());
+    }
+    for (key, width) in [
+        ("flange_width_m", profile.flange_width_m),
+        ("crown_width_m", profile.crown_width_m),
+    ] {
+        if width.is_some_and(|w| w.is_nan() || w <= 0.0) {
+            error(path(key), "muss größer als 0 sein".into());
+        }
+    }
+    let height = profile.effective_wall_height_m;
+    if height.is_some_and(|h| h.is_nan() || h < 0.0) {
+        let message = "darf nicht negativ sein";
+        error(path("effective_wall_height_m"), message.into());
+    }
+    if let Some(name) = &profile.flange_stack {
+        if stack(laminates, name).is_none() {
+            let message = format!("Lagenaufbau „{name}“ nicht in laminates.stacks");
+            error(path("flange_stack"), message);
+        }
+    }
+    if let Some(name) = &profile.crippling_curve {
+        if !laminates.crippling_curves.iter().any(|c| c.name == *name) {
+            let message = format!("Kurve „{name}“ nicht in laminates.crippling_curves");
+            error(path("crippling_curve"), message);
+        }
+    }
+}
+
+/// The names of cap profiles at the sill longerons.
+fn validate_profile_names(project: &Project, laminates: &Laminates, errors: &mut Vec<InputError>) {
+    let cutouts = project.components.fuselage.iter().flat_map(|f| &f.cutouts);
+    for (i, cutout) in cutouts.enumerate() {
+        let Some(sill) = &cutout.sill_longeron else {
+            continue;
+        };
+        let Some(name) = &sill.profile_name else {
+            continue;
+        };
+        let path = format!("components.fuselage.cutouts[{i}].sill_longeron.profile_name");
+        if sill.profile.is_some() {
+            let message = "nur eines von beiden: profile oder profile_name";
+            errors.push(InputError::new(path.as_str(), message));
+        }
+        if section_profile(laminates, name).is_none() {
+            let message = format!("Gurtprofil „{name}“ nicht in {PROFILES_PATH}");
+            errors.push(InputError::new(path, message));
+        }
+    }
+}
+
 /// Semantic rules of the laminates and zones.
 pub fn validate(project: &Project, errors: &mut Vec<InputError>) {
     let empty = Laminates::default();
     let laminates = project.laminates.as_ref().unwrap_or(&empty);
     validate_laminates(laminates, errors);
+    validate_profile_names(project, laminates, errors);
     validate_zones(project, laminates, errors);
 }
 
-/// Semantic rules of the ply materials, core materials and stacks alone
-/// (paths below `laminates`); shared by the project and the material
-/// library files ([`super::library`]).
+/// A core that carries load in its plane limits the smeared wall of the section
+/// check. Without strengths its allowable would be 0 and the wall not checked at
+/// all: no such core may stand in a stack.
+pub(super) fn core_lacks_strengths(core: &CoreMaterial) -> bool {
+    let in_plane = core.e_in_plane_mpa > 0.0 || core.g_in_plane_mpa > 0.0;
+    in_plane && core.shear_strength_yz_mpa.is_none() && core.compressive_strength_mpa.is_none()
+}
+
+/// Semantic rules of the ply materials, core materials, stacks and named cap
+/// profiles alone (paths below `laminates`); shared by the project and the
+/// material library files ([`super::library`]).
 pub fn validate_laminates(laminates: &Laminates, errors: &mut Vec<InputError>) {
     super::environment::validate_conditions(laminates, errors);
     let mut error = |path: String, message: String| errors.push(InputError::new(path, message));
@@ -1046,6 +1234,7 @@ pub fn validate_laminates(laminates: &Laminates, errors: &mut Vec<InputError>) {
         "laminates.stacks",
         &mut error,
     );
+    validate_profiles(laminates, &mut error);
     for (i, ply) in laminates.ply_materials.iter().enumerate() {
         let path = format!("{base}.ply_materials[{i}]");
         if ply.name.chars().count() > MAX_PLY_NAME_LENGTH {
@@ -1161,14 +1350,43 @@ pub fn validate_laminates(laminates: &Laminates, errors: &mut Vec<InputError>) {
                     "must be > 0 and given together with shear_strength_yz_mpa".into(),
                 );
             }
-            match (core.shear_strength_yz_mpa, core.compressive_strength_mpa) {
-                (Some(a), Some(b)) if a > 0.0 && b > 0.0 => {}
-                (None, None) => {}
-                _ => error(
-                    format!("{path}.shear_strength_yz_mpa"),
-                    "give shear_strength_yz_mpa and compressive_strength_mpa together, both > 0"
-                        .into(),
-                ),
+            if core_lacks_strengths(&core) {
+                let stacks: Vec<&str> = laminates
+                    .stacks
+                    .iter()
+                    .filter(|s| {
+                        let mut cores = s.layers.iter().filter_map(|l| l.core.as_deref());
+                        cores.any(|name| name == core.name)
+                    })
+                    .map(|s| s.name.as_str())
+                    .collect();
+                if !stacks.is_empty() {
+                    error(
+                        format!("{path}.compressive_strength_mpa"),
+                        format!(
+                            "core \"{}\" with e_in_plane_mpa or g_in_plane_mpa > 0 needs \
+                             shear_strength_yz_mpa and compressive_strength_mpa: without them the \
+                             section strength of the walls with stack {} is not checked",
+                            core.name,
+                            stacks.join(", ")
+                        ),
+                    );
+                }
+            }
+            let pair = [
+                ("shear_strength_yz_mpa", core.shear_strength_yz_mpa),
+                ("compressive_strength_mpa", core.compressive_strength_mpa),
+            ];
+            if pair.iter().any(|(_, value)| value.is_some()) {
+                for (key, value) in pair {
+                    if !value.is_some_and(|v| v > 0.0) {
+                        error(
+                            format!("{path}.{key}"),
+                            "give shear_strength_yz_mpa and compressive_strength_mpa together, both > 0"
+                                .into(),
+                        );
+                    }
+                }
             }
         }
     }
@@ -1488,7 +1706,7 @@ pub fn sill_profile_factors(
         .iter()
         .filter_map(|c| c.sill_longeron.as_ref())
         .find(|s| s.zone == zone)?;
-    let profile = sill.profile.as_ref()?;
+    let profile = project.sill_profile(sill)?;
     let widths = profile.outside_widths_m(sill.width_m);
     if widths.is_empty() || sill.width_m <= 0.0 {
         return None;

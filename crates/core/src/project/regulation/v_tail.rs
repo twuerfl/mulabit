@@ -19,15 +19,23 @@
 //! lateral conditions. Signs: a panel load is positive along the upper
 //! normal of the panel. The *shown* panel is the one of the tail deck; the
 //! side force of a value is positive when it loads the shown panel upward.
+//!
+//! [`VTailSetup`] and the functions after it connect these formulas with the
+//! project: input data, deck cases and report rows of the generator.
 
 use super::cs23::{self, Aircraft, FuselageLoad, PointMass, SurfacePoint, TailValue};
 use super::cs23_controls::flap_effectiveness;
+use super::{ELEVATOR_DECIMALS, TAIL_LOAD_DECIMALS};
 use crate::aero::antisymmetric::{self as panel, HalfSpan, PanelSymmetry};
 use crate::aero::cores::Wing;
+use crate::aero::nonplanar::Symmetry;
 use crate::aero::regulation::gust_alleviation;
 use crate::consts::{DEG_TO_RAD, G0, PI};
-use crate::project::derive::SurfaceGeometry;
-use crate::project::model::LiftingSurface;
+use crate::project::build;
+use crate::project::derive::{round_decimals, Derived, SurfaceGeometry};
+use crate::project::loads::{GeneratedCase, ResolvedTailCase};
+use crate::project::model::{ControlSurface, LiftingSurface, Project};
+use crate::project::sweep;
 
 /// Largest dihedral of the panels for which NACA Report 823 verifies the
 /// simplified theory by wind-tunnel tests [deg] ("up to about 40").
@@ -254,7 +262,7 @@ impl VTail {
             ac.aero.cm0_retracted(speed_kmh),
         );
         let wing_lift = n * ac.masses[mass].mass_kg * G0 - balance;
-        let trim = ac.elevator_effective_deg(balance, wing_lift, speed_kmh, 0.0) * cos;
+        let trim = ac.elevator_effective_deg(balance, wing_lift, speed_kmh) * cos;
         let force = cs23::dynamic_pressure_pa(ac.rho0, speed_kmh)
             * ac.tail_area_m2
             * self.panel_lift_slope_per_rad
@@ -451,13 +459,14 @@ impl VTail {
                     inertia_load_factor: n,
                     mass_case: Some(v.mass),
                     ground: false,
-                    surface_point: Some(SurfacePoint {
+                    surface_points: vec![SurfacePoint {
                         x_m: ac.tail_x_m,
                         vertical_force_n: vertical,
                         horizontal_force_n: side,
                         torsion_moment_n_m: torsion,
-                    }),
-                    engine_moments: None,
+                    }],
+                    alternatives: None,
+                    free_moments: Vec::new(),
                 }
             })
             .collect()
@@ -589,5 +598,135 @@ impl PanelModel {
                 )
             })
             .collect()
+    }
+}
+
+/// The V-tail of the project for the generator.
+pub(super) struct VTailSetup<'a> {
+    pub(super) data: VTail,
+    pub(super) panel: PanelModel,
+    sweep: Option<sweep::SweepModel>,
+    /// The ruddervator.
+    surface: &'a ControlSurface,
+    half_span_m: f64,
+}
+
+impl VTailSetup<'_> {
+    /// Spanwise centre of the opposite panel load [m], sweep included.
+    pub(super) fn opposite_center_m(&self, ac: &Aircraft, value: &PanelValue) -> f64 {
+        let polygon =
+            build::deflection_polygon(self.surface, value.rudder_effective_deg, self.half_span_m);
+        let coefficient = panel_coefficient(ac, value);
+        let shift = self.sweep.as_ref().map_or(0.0, |s| {
+            s.center_shift_m(
+                0.5 * ac.tail_area_m2 * coefficient,
+                |y| crate::project::derive::interpolate(&polygon, y).unwrap_or(0.0) * DEG_TO_RAD,
+                Symmetry::Antisymmetric,
+            )
+        });
+        self.panel.antisymmetric_center_m(&polygon, coefficient) + shift
+    }
+}
+
+/// V-tail data from the project and the stage-1 coefficients; None for
+/// another tail ([`crate::project::validate`] has checked the input).
+pub(super) fn v_tail_setup<'a>(
+    project: &'a Project,
+    derived: &Derived,
+    ac: &Aircraft,
+) -> Option<VTailSetup<'a>> {
+    let tail = project
+        .components
+        .horizontal_tail
+        .as_ref()
+        .filter(|t| t.role.is_v_tail())?;
+    let geometry = derived.horizontal_tail.as_ref()?;
+    let surface = tail.control_surfaces.first()?;
+    let dihedral_rad = tail.placement.dihedral_deg * DEG_TO_RAD;
+    let panel = PanelModel::new(tail, geometry);
+    let axis_z = project
+        .components
+        .fuselage
+        .as_ref()
+        .and_then(|f| f.height_at(ac.tail_x_m))
+        .map_or(0.0, |h| h.axis_z_m);
+    let rudder_limit_deg = surface.ruddervator.map_or(0.0, |r| r.rudder_limit_deg);
+    let elevator_full_effective_deg = ac.elevator_full_effective_deg * dihedral_rad.cos();
+    let chord_ratio = surface.mean_chord_ratio(&|y| geometry.chord_at(y).0);
+    let sweep = sweep::SweepModel::of_surface(tail, geometry);
+    // K of the swept panels: both slopes of the ratio change
+    let sweep_ratio = sweep.as_ref().map_or(1.0, |s| {
+        s.slope_ratio(Symmetry::Antisymmetric) / s.slope_ratio(Symmetry::Symmetric)
+    });
+    Some(VTailSetup {
+        data: VTail {
+            dihedral_rad,
+            panel_lift_slope_per_rad: ac.aero.tail_lift_slope_per_rad / dihedral_rad.cos().powi(2),
+            antisymmetric_lift_ratio: panel.antisymmetric_lift_ratio() * sweep_ratio,
+            root_height_m: tail.placement.root_leading_edge_z_m - axis_z,
+            rudder_full_effective_deg: flap_effectiveness(chord_ratio) * rudder_limit_deg,
+            combined: combined_inputs(surface, chord_ratio, elevator_full_effective_deg),
+        },
+        panel,
+        sweep,
+        surface,
+        half_span_m: geometry.half_span_m,
+    })
+}
+
+/// Coefficient A / (q S/2) of the opposite panel load [-].
+fn panel_coefficient(ac: &Aircraft, value: &PanelValue) -> f64 {
+    value.antisymmetric_air_n
+        / (0.5 * ac.tail_area_m2 * cs23::dynamic_pressure_pa(ac.rho0, value.speed_kmh))
+}
+
+/// The tail-deck case of a panel value: the deck shows one panel and its
+/// load counts both halves, hence twice the net load normal to the panel.
+pub(super) fn v_tail_deck_case(ac: &Aircraft, title: &str, value: &PanelValue) -> ResolvedTailCase {
+    ResolvedTailCase {
+        title: title.into(),
+        mass_case: value.mass,
+        speed_kmh: value.speed_kmh,
+        tail_load_n: round_decimals(2.0 * value.net_n(), TAIL_LOAD_DECIMALS),
+        air_load_n: 2.0 * value.symmetric_air_n,
+        elevator_effective_deg: round_decimals(value.elevator_effective_deg, ELEVATOR_DECIMALS),
+        panel: (value.side_force_n != 0.0).then(|| crate::project::loads::ResolvedPanelLoad {
+            antisymmetric_coefficient: panel_coefficient(ac, value),
+            rudder_effective_deg: round_decimals(value.rudder_effective_deg, ELEVATOR_DECIMALS),
+        }),
+        new_block: false,
+        point_loads: Vec::new(),
+    }
+}
+
+/// Report row of a panel case; the force is the net load normal to the
+/// shown panel.
+pub(super) fn v_tail_report(
+    ac: &Aircraft,
+    v: &VTailSetup,
+    title: &str,
+    paragraph: &str,
+    value: &PanelValue,
+) -> GeneratedCase {
+    GeneratedCase {
+        component: "V-Leitwerk".into(),
+        title: title.into(),
+        paragraph: paragraph.into(),
+        mass_case: Some(ac.masses[value.mass].name.clone()),
+        load_factor: Some(value.load_factor),
+        speed_kmh: Some(value.speed_kmh),
+        force_n: Some(round_decimals(value.net_n(), TAIL_LOAD_DECIMALS)),
+        detail: format!(
+            "Netto senkrecht zur Fläche (andere Fläche {:.0} N), SP {} ({:.3} m), L = {:.0} N, \
+             Y = {:.0} N, Ruder wirksam {:.2} {:+.2} Grad, K = {:.3}",
+            value.other_net_n(),
+            ac.cgs[value.cg].label,
+            ac.cgs[value.cg].at_mass(value.mass),
+            value.vertical_force_n,
+            value.side_force_n,
+            value.elevator_effective_deg,
+            value.rudder_effective_deg,
+            v.data.antisymmetric_lift_ratio
+        ),
     }
 }

@@ -9,8 +9,12 @@
 //! in a ply, and the different stresses of the +theta and -theta plies of
 //! a group under combined load, are not seen there. Here, at every
 //! computed station, every contour segment with a lay-up zone gets the
-//! membrane load of every load case at both segment ends (LIMIT,
-//! N_x = sigma t from the bending stresses, N_xy = q_Q + q_T, N_y = 0 as
+//! membrane load of every load case at both ends and at the contour points
+//! between them (the shear flow of a skin from crown to belly has its peak at
+//! the side; LIMIT,
+//! N_x = sigma t from the bending stresses, in a window row also from the
+//! shear force, there and beside a canopy cutout from the side-wall couple of
+//! the torsion, N_xy = q_Q + q_T, N_y = 0 as
 //! in the section analysis), the mid-plane strains eps = A^-1 N of the
 //! whole stack, the stresses of every ply in its material axes, and the
 //! failure index of [`layup::SCHI_FAILURE_CRITERION`] (the criterion of
@@ -40,6 +44,7 @@ use super::model::*;
 use super::pressurization::{self, SectionPressure, WallCheck};
 use super::summary::DeckRun;
 use crate::consts::MM_PER_CM;
+use crate::output::json::{PointStress, SegmentOut};
 use crate::tolerance::SAME_POSITION_M;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -87,7 +92,8 @@ pub struct PlyStation {
     pub sufficient: Option<bool>,
 }
 
-/// Governing station of a zone.
+/// Governing station of a zone, over all its stations (also those where
+/// another zone of the owner governs).
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct PlyZone {
     pub component: String,
@@ -153,7 +159,6 @@ pub fn evaluate_parts(
     let owners = layup::zone_owners(project);
     let surface_sections = buckling::surface_sections(surfaces);
     let all = buckling::owner_cuts(runs, &surface_sections);
-    let safety_factor = project.strength.safety_factor;
     for owner_cuts in &all {
         let Some(owner) = owners.iter().find(|o| o.key == owner_cuts.owner) else {
             continue;
@@ -163,9 +168,28 @@ pub fn evaluate_parts(
         }
         let distributions = layup::linear_distributions(owner.structure);
         let section_margins = section_margins(owner_cuts, runs, surfaces);
+        let mut zones: Vec<PlyZone> = owner
+            .zones
+            .iter()
+            .map(|zone| PlyZone::not_loaded(&owner.key, zone))
+            .collect();
         for cut in &owner_cuts.cuts {
-            let (governing, _) =
+            let (governing, per_zone) =
                 evaluate_cut(project, laminates, owner, &distributions, cut, criterion);
+            for g in per_zone.iter().flatten() {
+                let ply = GoverningPly::of(project, laminates, owner, g);
+                let zone = &mut zones[g.zone];
+                if zone.margin.is_none_or(|smallest| ply.margin < smallest) {
+                    zone.station_m = Some(cut.position_m);
+                    zone.layer = Some(g.layer + 1);
+                    zone.ply_material = ply.material;
+                    zone.angle_deg = ply.angle_deg;
+                    zone.load_case_title = g.title.clone();
+                    zone.load_factor = Some(ply.load_factor);
+                    zone.margin = Some(ply.margin);
+                    zone.sufficient = Some(ply.sufficient);
+                }
+            }
             let section_margin = section_margins
                 .iter()
                 .find(|(p, _)| (p - cut.position_m).abs() < SAME_POSITION_M)
@@ -193,34 +217,88 @@ pub fn evaluate_parts(
             };
             if let Some(g) = governing {
                 let zone = &owner.zones[g.zone];
-                let layer = layup::stack(laminates, &zone.stack).map(|s| &s.layers[g.layer]);
-                let lambda = 1.0 / g.index;
-                let (margin, sufficient) = buckling::margin(
-                    lambda,
-                    Criterion::Ultimate,
-                    safety_factor,
-                    project.strength.margin,
-                );
+                let ply = GoverningPly::of(project, laminates, owner, &g);
                 station.zone = Some(zone.name.clone());
                 station.stack = Some(zone.stack.clone());
                 station.layer = Some(g.layer + 1);
-                station.ply_material = layer.and_then(|l| l.ply.clone());
-                station.angle_deg = layer.and_then(|l| l.angle_deg);
+                station.ply_material = ply.material;
+                station.angle_deg = ply.angle_deg;
                 station.segment = Some(g.segment);
                 station.load_case = g.case_number;
                 station.load_case_title = g.title;
                 station.nx_n_per_mm = Some(g.load[0]);
                 station.ny_n_per_mm = Some(g.load[1]);
                 station.nxy_n_per_mm = Some(g.load[2]);
-                station.load_factor = Some(lambda);
-                station.margin = Some(margin);
-                station.sufficient = Some(sufficient);
+                station.load_factor = Some(ply.load_factor);
+                station.margin = Some(ply.margin);
+                station.sufficient = Some(ply.sufficient);
             }
             report.stations.push(station);
         }
+        if !owner_cuts.cuts.is_empty() {
+            report.zones.extend(zones);
+        }
     }
-    report.zones = zone_summary(project, &report.stations);
+    // in the order of the zones in the project
+    let position = |z: &PlyZone| owners.iter().position(|o| o.key == z.component);
+    report.zones.sort_by_key(position);
     report
+}
+
+/// The ply of a governing point with its margin.
+struct GoverningPly {
+    material: Option<String>,
+    angle_deg: Option<f64>,
+    /// First-ply failure factor relative to the LIMIT load [-].
+    load_factor: f64,
+    /// RF or MoS as the project asks for.
+    margin: f64,
+    sufficient: bool,
+}
+
+impl GoverningPly {
+    fn of(
+        project: &Project,
+        laminates: &Laminates,
+        owner: &layup::ZoneOwner,
+        point: &Governing,
+    ) -> Self {
+        let stack = layup::stack(laminates, &owner.zones[point.zone].stack);
+        let layer = stack.map(|s| &s.layers[point.layer]);
+        let load_factor = 1.0 / point.index;
+        let (margin, sufficient) = buckling::margin(
+            load_factor,
+            Criterion::Ultimate,
+            project.strength.safety_factor,
+            project.strength.margin,
+        );
+        GoverningPly {
+            material: layer.and_then(|l| l.ply.clone()),
+            angle_deg: layer.and_then(|l| l.angle_deg),
+            load_factor,
+            margin,
+            sufficient,
+        }
+    }
+}
+
+impl PlyZone {
+    /// A zone none of whose plies is loaded so far.
+    fn not_loaded(owner: &str, zone: &LayupZone) -> Self {
+        PlyZone {
+            component: owner.to_string(),
+            zone: zone.name.clone(),
+            stack: zone.stack.clone(),
+            station_m: None,
+            layer: None,
+            ply_material: None,
+            angle_deg: None,
+            load_case_title: None,
+            load_factor: None,
+            margin: None,
+            sufficient: None,
+        }
+    }
 }
 
 /// Smeared section margins of an owner by station: deck strength
@@ -267,8 +345,9 @@ pub(crate) struct ZonePly {
 }
 
 /// The governing ply of every zone at every station of the given deck
-/// runs and control surfaces: the points of the per-ply check per zone
-/// (the run report keeps only the governing zone of a station).
+/// runs and control surfaces: the points of the per-ply check per zone (the
+/// run report keeps the governing zone of a station and the governing station
+/// of a zone).
 pub(crate) fn zone_plies(
     project: &Project,
     surfaces: &[super::control::SurfaceResult],
@@ -303,7 +382,7 @@ pub(crate) fn zone_plies(
     out
 }
 
-/// One load state at one end of a contour segment.
+/// One load state at one point of a contour segment.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct LoadPoint {
     /// Index of the owner's zone and of the contour segment.
@@ -318,8 +397,9 @@ pub(super) struct LoadPoint {
 }
 
 /// Membrane loads (N_x, N_y, N_xy) [N/mm] at LIMIT load of every lay-up zone
-/// in a cut: calls `visit` for every contour segment, load state, segment
-/// end and both shear directions. Load states: every load case, with
+/// in a cut: calls `visit` for every contour segment, load state, contour
+/// point (its ends and the points between them, in this order) and both shear
+/// directions. Load states: every load case, with
 /// `pressure` also with the cabin pressure, and the pressure alone.
 pub(super) fn for_each_load(
     project: &Project,
@@ -355,34 +435,34 @@ pub(super) fn for_each_load(
         else {
             continue;
         };
+        // the runs of a fuselage section have the same contour points
+        let runs: Vec<(usize, &SegmentOut, Vec<PointStress>)> = cut
+            .runs
+            .iter()
+            .enumerate()
+            .filter_map(|(k, basis)| {
+                let solution = basis.section.solution.as_ref()?;
+                let segment = solution.segments.get(i)?;
+                Some((k, segment, solution.point_stresses(i).collect()))
+            })
+            .collect();
+        let points = runs.iter().map(|r| r.2.len()).min().unwrap_or(0);
+        debug_assert!(runs.iter().all(|r| r.2.len() == points));
         for (case, _) in cut.cases.iter().enumerate() {
-            for end in 0..2 {
+            for point in 0..points {
                 let mut load = [0.0; 3];
-                for basis in &cut.runs {
-                    let Some(s) = basis
-                        .section
-                        .solution
-                        .as_ref()
-                        .and_then(|s| s.segments.get(i))
-                    else {
-                        continue;
-                    };
-                    let f = basis.factors[case];
-                    let (sigma, flow) = if end == 0 {
-                        (s.sigma_start_n_per_cm2, s.shear_flow_start_n_per_cm)
-                    } else {
-                        (s.sigma_end_n_per_cm2, s.shear_flow_end_n_per_cm)
-                    };
-                    // window row: the normal stresses of the shear force and of
-                    // the side-wall couple of the lower shell
-                    let window = s.sigma_shear_n_per_cm2.map_or(0.0, |shear| {
-                        f[1] * shear[end] + f[2] * s.sigma_torsion_n_per_cm2.map_or(0.0, |t| t[end])
-                    });
-                    load[0] += (f[0] * sigma + window)
-                        * s.thickness_cm
-                        * per_cm_to_per_mm
-                        * own_share[zone];
-                    load[2] += (f[1] * flow + f[2] * s.torsion_flow_n_per_cm) * per_cm_to_per_mm;
+                for (run, s, stresses) in &runs {
+                    let f = cut.runs[*run].factors[case];
+                    let p = &stresses[point];
+                    // normal stress of the bending moment; window row: also
+                    // of the shear force; window row and canopy cutout: also
+                    // of the side-wall couple of the lower shell
+                    let sigma = f[0] * p.sigma_n_per_cm2
+                        + f[1] * p.sigma_shear_n_per_cm2
+                        + f[2] * p.sigma_torsion_n_per_cm2;
+                    load[0] += sigma * s.thickness_cm * per_cm_to_per_mm * own_share[zone];
+                    load[2] += (f[1] * p.shear_flow_n_per_cm + f[2] * s.torsion_flow_n_per_cm)
+                        * per_cm_to_per_mm;
                 }
                 for sign in [1.0, -1.0] {
                     let mut point = LoadPoint {
@@ -415,7 +495,7 @@ pub(super) fn for_each_load(
 }
 
 /// The governing ply of one cut: largest failure index over the
-/// segments, both ends, every load case and both shear directions; and
+/// segments, their contour points, every load case and both shear directions; and
 /// the same per zone (in the order of the owner's zones).
 fn evaluate_cut(
     project: &Project,
@@ -470,44 +550,6 @@ fn evaluate_cut(
         }
     });
     (best, per_zone)
-}
-
-fn zone_summary(project: &Project, stations: &[PlyStation]) -> Vec<PlyZone> {
-    let mut zones = Vec::new();
-    for owner in layup::zone_owners(project) {
-        let own: Vec<&PlyStation> = stations
-            .iter()
-            .filter(|s| s.component == owner.key)
-            .collect();
-        if own.is_empty() {
-            continue;
-        }
-        for zone in owner.zones {
-            let governing = own
-                .iter()
-                .filter(|s| s.zone.as_deref() == Some(zone.name.as_str()))
-                .filter(|s| s.margin.is_some())
-                .min_by(|a, b| {
-                    a.margin
-                        .unwrap_or(f64::INFINITY)
-                        .total_cmp(&b.margin.unwrap_or(f64::INFINITY))
-                });
-            zones.push(PlyZone {
-                component: owner.key.clone(),
-                zone: zone.name.clone(),
-                stack: zone.stack.clone(),
-                station_m: governing.map(|g| g.station_m),
-                layer: governing.and_then(|g| g.layer),
-                ply_material: governing.and_then(|g| g.ply_material.clone()),
-                angle_deg: governing.and_then(|g| g.angle_deg),
-                load_case_title: governing.and_then(|g| g.load_case_title.clone()),
-                load_factor: governing.and_then(|g| g.load_factor),
-                margin: governing.and_then(|g| g.margin),
-                sufficient: governing.and_then(|g| g.sufficient),
-            });
-        }
-    }
-    zones
 }
 
 /// Diagnostics: per owner the smallest ply margin (info, warning if not
@@ -570,7 +612,7 @@ pub fn checks(report: &PlyStrengthReport, setting: MarginSetting) -> Vec<CheckDi
 mod tests {
     use super::super::summary;
     use super::*;
-    use crate::output::json::{SectionLoadCase, SectionOut, SegmentOut};
+    use crate::output::json::{SectionLoadCase, SectionOut};
     use crate::tolerance::ROUNDING_NOISE;
     use std::f64::consts::PI;
     use std::sync::OnceLock;
@@ -619,6 +661,16 @@ mod tests {
     /// MT [N m].
     const REFERENCE: [f64; 3] = [2000.0, 5000.0, 800.0];
 
+    /// Which additional normal stresses the synthetic box has.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Opening {
+        None,
+        /// Side-wall couple only.
+        Canopy,
+        /// Side-wall couple and bending of the chords by the shear force.
+        WindowRow,
+    }
+
     /// A closed box with its stresses by hand under [`REFERENCE`]. The
     /// flanges carry the bending moment, the webs only shear, so all flows
     /// are linear along the walls. Walk: lower flange outwards, web up, upper
@@ -629,10 +681,11 @@ mod tests {
     ///   flanges between them.
     /// * Torsion: MT/(2 A) = 80000 N cm/(2 * 400 cm^2) = 100 N/cm.
     ///
-    /// `secondary`: also normal stresses proportional to the shear force
-    /// (12.5 MPa in the flanges, a moment of Q * 0.2 m) and to the torsion
-    /// (5 MPa in the webs: 1000 N each, a couple of 400 N m = MT * 0.5).
-    fn box_section(template: &SectionOut, secondary: bool) -> SectionOut {
+    /// `opening`: also the normal stresses beside an opening, proportional to
+    /// the shear force (window row: 12.5 MPa in the flanges, a moment of
+    /// Q * 0.2 m) and to the torsion (window row and canopy: 5 MPa in the
+    /// webs: 1000 N each, a couple of 400 N m = MT * 0.5).
+    fn box_section(template: &SectionOut, opening: Opening) -> SectionOut {
         let mut section = template.clone();
         section.loads.bending_moment_x_n_m = REFERENCE[0];
         section.loads.shear_force_n = REFERENCE[1];
@@ -662,7 +715,7 @@ mod tests {
             shear_flow_start_n_per_cm: flow[0],
             shear_flow_end_n_per_cm: flow[1],
             torsion_flow_n_per_cm: 100.0,
-            sigma_shear_n_per_cm2: secondary.then_some([0.5 * sigma; 2]),
+            sigma_shear_n_per_cm2: (opening == Opening::WindowRow).then_some([0.5 * sigma; 2]),
             sigma_torsion_n_per_cm2: None,
             ..solution.segments[0]
         };
@@ -673,7 +726,7 @@ mod tests {
             wall([x, y], [-x, y], -2500.0, [250.0, -250.0]),
             wall([-x, y], [-x, -y], 0.0, [-250.0, -250.0]),
         ];
-        if secondary {
+        if opening != Opening::None {
             segments[1].sigma_torsion_n_per_cm2 = Some([500.0; 2]);
             segments[3].sigma_torsion_n_per_cm2 = Some([-500.0; 2]);
         }
@@ -683,6 +736,8 @@ mod tests {
             ..wall([-x, -y], [-x, -y], 1.0e9, [1.0e9; 2])
         });
         solution.segments = segments;
+        // the flows of the box are linear: no points between the ends
+        solution.segment_paths.clear();
         section
     }
 
@@ -749,10 +804,10 @@ mod tests {
             reference_y_m: 0.0,
             distributions_allowed: false,
         };
-        for secondary in [false, true] {
+        for opening in [Opening::None, Opening::Canopy, Opening::WindowRow] {
             let sections = vec![(
                 "box".to_string(),
-                vec![box_section(template, secondary)],
+                vec![box_section(template, opening)],
                 Vec::new(),
             )];
             let owner_cuts = buckling::owner_cuts(&[], &sections);
@@ -765,13 +820,13 @@ mod tests {
                         points.push(p);
                     }
                 });
-                // 4 walls, 2 ends, 2 shear directions
+                // 4 walls with 2 ends each, 2 shear directions
                 assert_eq!(points.len(), 16);
                 // moments of the additional normal stresses (`box_section`)
-                let (from_shear, from_torsion) = if secondary {
-                    (0.2 * shear, -0.5 * md)
-                } else {
-                    (0.0, 0.0)
+                let (from_shear, from_torsion) = match opening {
+                    Opening::None => (0.0, 0.0),
+                    Opening::Canopy => (0.0, -0.5 * md),
+                    Opening::WindowRow => (0.2 * shear, -0.5 * md),
                 };
                 for (offset, sign) in [(0, 1.0), (1, -1.0)] {
                     let direction: Vec<LoadPoint> =
@@ -834,7 +889,20 @@ mod tests {
         assert!(tolerance < 0.015, "{tolerance}");
         let (mut checked, mut combined) = (0, 0);
         for cut in cuts.cuts.iter().filter(|c| CABIN_M.contains(&c.position_m)) {
-            let segments = &cut.runs[0].section.solution.as_ref().unwrap().segments;
+            let solution = cut.runs[0].section.solution.as_ref().unwrap();
+            // both ends of the 5 walls and the contour points between them
+            let positions: Vec<(f64, f64)> = solution
+                .segments
+                .iter()
+                .zip(&solution.segment_paths)
+                .filter(|(s, _)| !s.connector)
+                .flat_map(|(s, path)| {
+                    std::iter::once((s.x1_cm, s.y1_cm))
+                        .chain(path.points.iter().map(|p| (p.x_cm, p.y_cm)))
+                        .chain([(s.x2_cm, s.y2_cm)])
+                })
+                .collect();
+            assert!(positions.len() > 5 * 2);
             let state = pressurization::section_pressure(project, owner, cut).unwrap();
             let mut points = Vec::new();
             for_each_load(project, owner, cut, Some(&state), |p| points.push(p));
@@ -869,17 +937,11 @@ mod tests {
                 let (shear, torsion) = (1.0 / (PI * radius), 0.5 * bending);
                 let scale_x = bending * m_v.hypot(m_h);
                 let scale_xy = shear * q_v.hypot(q_h) + torsion * md.abs();
-                // per end: both shear directions, each without and with
+                // per point: both shear directions, each without and with
                 // the pressure
                 let states: Vec<_> = points.iter().filter(|p| p.case == Some(case)).collect();
-                assert_eq!(states.len(), 5 * 2 * 4);
-                for (i, end) in states.chunks(4).enumerate() {
-                    let s = &segments[end[0].segment];
-                    let (x, y) = if i % 2 == 0 {
-                        (s.x1_cm, s.y1_cm)
-                    } else {
-                        (s.x2_cm, s.y2_cm)
-                    };
+                assert_eq!(states.len(), positions.len() * 4);
+                for (end, &(x, y)) in states.chunks(4).zip(&positions) {
                     let (sin, cos) = y.atan2(x).sin_cos();
                     let n_x = bending * (m_h * cos - m_v * sin);
                     let n_xy = shear * (q_v * cos - q_h * sin) - torsion * md;

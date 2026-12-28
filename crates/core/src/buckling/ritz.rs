@@ -113,7 +113,7 @@ impl Panel {
 
     /// Largest laminate thickness estimate sqrt(12 D11/A11) [mm] (used for
     /// the shortest admissible wavelength).
-    fn bending_thickness_mm(&self) -> f64 {
+    pub(super) fn bending_thickness_mm(&self) -> f64 {
         self.pieces
             .iter()
             .map(|p| {
@@ -639,10 +639,15 @@ fn assemble_blocks(blocks: &[Block], tables: &[FieldTables], rule: &AlongRule, n
 /// Entries per generation of the stiffness-factor cache [-]: one
 /// evaluation of a project's panels prepares a few thousand
 /// configurations, its neighbours in the optimizer (one zone changed)
-/// share most of them. Two generations bound the memory (a few hundred
-/// MB at most; fewer entries cost hits: 6000 made the Legacy optimize
-/// slower). Chosen by the port.
+/// share most of them. Fewer entries cost hits: 6000 made the Legacy
+/// optimize slower. Chosen by the port.
 const FACTOR_CACHE_ENTRIES: usize = 20_000;
+/// Numbers of all factors per generation of the stiffness-factor cache [-]:
+/// 64 million of 8 bytes are about 500 MB, two generations 1 GB. A factor of
+/// a flat panel has 48^2, one of a curved panel up to 240^2 of them, so the
+/// number of entries alone does not bound the memory. Affects memory and run
+/// time only. Chosen by the port.
+const FACTOR_CACHE_VALUES: usize = 64_000_000;
 
 /// Cholesky factors L of the condensed stiffness K* = L L^T by panel
 /// configuration (stiffness, geometry, edges, along, terms); the load
@@ -652,6 +657,22 @@ const FACTOR_CACHE_ENTRIES: usize = 20_000;
 struct FactorCache {
     current: std::collections::HashMap<u128, Option<std::sync::Arc<Matrix>>>,
     previous: std::collections::HashMap<u128, Option<std::sync::Arc<Matrix>>>,
+    /// Numbers of the factors in `current`.
+    values: usize,
+}
+
+impl FactorCache {
+    /// Store a factor; a full generation becomes the previous one.
+    fn insert(&mut self, key: u128, factor: Option<std::sync::Arc<Matrix>>) {
+        let values = factor.as_ref().map_or(0, |l| l.nrows() * l.ncols());
+        if self.current.len() >= FACTOR_CACHE_ENTRIES || self.values + values > FACTOR_CACHE_VALUES
+        {
+            self.previous = std::mem::take(&mut self.current);
+            self.values = 0;
+        }
+        self.values += values;
+        self.current.insert(key, factor);
+    }
 }
 
 static FACTORS: std::sync::Mutex<Option<FactorCache>> = std::sync::Mutex::new(None);
@@ -712,17 +733,14 @@ fn cached_factor(
             return found.clone();
         }
         if let Some(found) = cache.previous.remove(&key) {
-            cache.current.insert(key, found.clone());
+            cache.insert(key, found.clone());
             return found;
         }
     }
     let factor = compute().map(std::sync::Arc::new);
     let mut guard = FACTORS.lock().unwrap_or_else(|e| e.into_inner());
     let cache = guard.get_or_insert_with(FactorCache::default);
-    if cache.current.len() >= FACTOR_CACHE_ENTRIES {
-        cache.previous = std::mem::take(&mut cache.current);
-    }
-    cache.current.insert(key, factor.clone());
+    cache.insert(key, factor.clone());
     factor
 }
 
@@ -745,6 +763,29 @@ fn assemble<'a>(across: &'a Across, along: Along, terms: Terms, rule: &AlongRule
     }
 }
 
+/// Partial sums of [`dot`] [-]: independent sums let the compiler use the
+/// vector registers. Chosen by the port; changes the last digits only.
+const DOT_LANES: usize = 8;
+
+/// Scalar product of two columns of the same length. The condensation spends
+/// nearly all of its time here: a plain sum made it ten times slower.
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    let (a_blocks, b_blocks) = (a.chunks_exact(DOT_LANES), b.chunks_exact(DOT_LANES));
+    let rest: f64 = a_blocks
+        .remainder()
+        .iter()
+        .zip(b_blocks.remainder())
+        .map(|(x, y)| x * y)
+        .sum();
+    let mut sums = [0.0; DOT_LANES];
+    for (x, y) in a_blocks.zip(b_blocks) {
+        for lane in 0..DOT_LANES {
+            sums[lane] += x[lane] * y[lane];
+        }
+    }
+    sums.iter().sum::<f64>() + rest
+}
+
 /// Static condensation of u, v, psi: K* = K_ww - K_wr K_rr^-1 K_rw (w
 /// unknowns only); None if K_rr is not positive definite.
 fn condense(k: &Matrix, n_w: usize) -> Option<Matrix> {
@@ -756,19 +797,15 @@ fn condense(k: &Matrix, n_w: usize) -> Option<Matrix> {
         // Y = L_rr^-1 K_rw (n_r x n_w)
         let k_rw = Matrix::from_fn(n_r, n_w, |i, j| k[(n_w + i, j)]);
         let y = eigen::forward_substitute(&l_rr, &k_rw);
-        // K* = K_ww - Y^T Y, symmetrized against rounding
-        let mut ks = Matrix::from_fn(n_w, n_w, |i, j| {
-            let mut sum = k[(i, j)];
-            for p in 0..n_r {
-                sum -= y[(p, i)] * y[(p, j)];
-            }
-            sum
-        });
+        // K* = K_ww - Y^T Y, symmetrized against rounding; Y by columns
+        let columns: Vec<&[f64]> = y.as_slice().chunks_exact(n_r).collect();
+        let mut ks = eigen::zeros(n_w);
         for i in 0..n_w {
-            for j in i + 1..n_w {
-                let mean = 0.5 * (ks[(i, j)] + ks[(j, i)]);
-                ks[(i, j)] = mean;
-                ks[(j, i)] = mean;
+            for j in i..n_w {
+                let mean = 0.5 * (k[(i, j)] + k[(j, i)]);
+                let value = mean - dot(columns[i], columns[j]);
+                ks[(i, j)] = value;
+                ks[(j, i)] = value;
             }
         }
         ks
@@ -1750,5 +1787,25 @@ mod sensitivity_tests {
             low < analytic && analytic < high,
             "{low} < {analytic} < {high}"
         );
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    /// The size of the factors bounds a generation, not only their number:
+    /// 64e6 / 4000^2 = 4 factors of order 4000 fit, the fifth starts a new one.
+    #[test]
+    fn large_factors_start_a_new_generation() {
+        let mut cache = FactorCache::default();
+        let factor = std::sync::Arc::new(eigen::zeros(4000));
+        for key in 0..4 {
+            cache.insert(key, Some(factor.clone()));
+        }
+        assert_eq!((cache.current.len(), cache.previous.len()), (4, 0));
+        cache.insert(4, Some(factor.clone()));
+        assert_eq!((cache.current.len(), cache.previous.len()), (1, 4));
+        assert_eq!(cache.values, 16_000_000);
     }
 }

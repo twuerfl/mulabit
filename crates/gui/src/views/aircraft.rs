@@ -8,8 +8,12 @@
 use crate::app::{MulabitApp, Nav};
 use crate::i18n::tr;
 use crate::trf;
-use crate::views::aircraft_legend::{draw_markers, draw_supports, legend, LegendColors, Marker};
+use crate::views::aircraft_legend::{
+    draw_grid_labels, draw_markers, draw_supports, legend, text_size, LegendColors, Marker,
+};
 use crate::views::canvas::{self, Hit};
+use crate::views::conditions::wide_text_field;
+use crate::views::project_editor::{command_bar, Problems};
 use egui::{Color32, RichText, Stroke};
 use egui_plot::{
     Line, LineStyle, MarkerShape, Plot, PlotPoint, PlotPoints, PlotUi, Points, Polygon, Text,
@@ -23,6 +27,7 @@ use mulabit_core::project::build::ComponentKind;
 use mulabit_core::project::checks::CheckSeverity;
 use mulabit_core::project::critical::{self, ComponentMargins, MarginRecord};
 use mulabit_core::project::derive::SurfaceGeometry;
+use mulabit_core::project::optimizer::zone_walls::{zone_walls, StructuralMass, ZoneWalls};
 use mulabit_core::project::regulation::envelope::{vn_diagrams, VnDiagram};
 use mulabit_core::project::summary::{self, ProjectRun};
 use mulabit_core::project::{
@@ -42,6 +47,8 @@ pub struct ProjectState {
     /// V-n diagram per mass case (envelope of the regulation generator,
     /// load cases as points).
     pub vn: Vec<VnDiagram>,
+    /// Walls of the lay-up zones per component with the mass as computed.
+    pub zone_walls: Vec<(ZoneWalls, StructuralMass)>,
     /// The project was edited in the GUI (lay-up, optimizer selection) since the
     /// last save.
     pub dirty: bool,
@@ -89,12 +96,19 @@ impl ProjectState {
         );
         let run = summary::summarize(&built, &runs, &file);
         let vn = vn_diagrams(&built.project, &built.loads);
+        let zone_walls = zone_walls(&built, &runs).into_iter();
+        let zone_walls = zone_walls.map(|w| {
+            let mass = w.mass(&built.project);
+            (w, mass)
+        });
+        let zone_walls = zone_walls.collect();
         Ok(ProjectState {
             path: path.to_path_buf(),
             built,
             run,
             active_deck: None,
             vn,
+            zone_walls,
             dirty: false,
         })
     }
@@ -141,6 +155,24 @@ impl ProjectState {
         }
         let segment = fuselage.segments.iter().find(|s| s.name == deck.name)?;
         Some((fuselage, segment))
+    }
+
+    /// The part of the fuselage outline drawn with the active segment: the
+    /// segment and what lies beside it up to the next segment or the end
+    /// of the outline (cowling, tail cone) [m].
+    pub fn drawn_outline_range(&self, project: &project::Project) -> Option<(f64, f64)> {
+        let (fuselage, segment) = self.active_segment(project)?;
+        let (nose, tail) = fuselage.x_range_m()?;
+        let others = || fuselage.segments.iter();
+        let start = others()
+            .map(|s| s.x_end_m)
+            .filter(|x| *x <= segment.x_start_m + SAME_POSITION_M)
+            .fold(nose, f64::max);
+        let end = others()
+            .map(|s| s.x_start_m)
+            .filter(|x| *x >= segment.x_end_m - SAME_POSITION_M)
+            .fold(tail, f64::min);
+        Some((start, end))
     }
 
     /// Cutouts of `project` reaching into the active fuselage segment
@@ -281,6 +313,8 @@ const CG_RANGE_OFFSET_M: f64 = 0.25;
 const CG_SYMBOL_RADIUS_PX: f64 = 7.0;
 /// Points per quadrant arc of the CG symbol [-] (smooth at drawing size).
 const CG_SYMBOL_ARC_POINTS: usize = 8;
+/// Smallest gap between the titles of the side and the front view [px].
+const TITLE_GAP_PX: f32 = 20.0;
 /// Font size of the view titles [pt].
 pub const TITLE_SIZE: f32 = 13.0;
 /// Font size of the component and grid labels [pt].
@@ -885,13 +919,13 @@ fn draw(app: &mut MulabitApp, ui: &mut egui::Ui, height: f32) -> Option<Aircraft
         }
     }
     if let Some(fuselage) = &components.fuselage {
-        for p in &fuselage.height {
+        for p in fuselage.outline_stations() {
             extend(p.x_m, p.axis_z_m + p.upper_m);
             extend(p.x_m, p.axis_z_m - p.lower_m);
         }
         half_span = half_span.max(
             fuselage
-                .half_width
+                .half_width_table()
                 .iter()
                 .map(|p| p.half_width_m)
                 .fold(0.0, f64::max),
@@ -975,6 +1009,7 @@ fn draw(app: &mut MulabitApp, ui: &mut egui::Ui, height: f32) -> Option<Aircraft
                 .into_iter()
                 .find(|step| step * px_per_m >= GRID_LABEL_DISTANCE_PX)
                 .unwrap_or(GRID_LABEL_STEPS_M[GRID_LABEL_STEPS_M.len() - 1]);
+            let mut grid_labels = Vec::new();
             while x <= layout.x_max + SAME_POSITION_M {
                 for (a, b) in [
                     (layout.side(x, layout.z_min - 0.15), layout.side(x, layout.z_max + 0.15)),
@@ -988,14 +1023,7 @@ fn draw(app: &mut MulabitApp, ui: &mut egui::Ui, height: f32) -> Option<Aircraft
                 let labelled = ((x / label_step).round() * label_step - x).abs()
                     < SAME_POSITION_M;
                 if labelled {
-                    plot_ui.text(
-                        Text::new(
-                            "",
-                            PlotPoint::new(x, layout.top_center - layout.half_span - 0.2),
-                            RichText::new(format!("x = {x:.0} m")).size(LABEL_SIZE).weak(),
-                        )
-                        .anchor(egui::Align2::CENTER_TOP),
-                    );
+                    grid_labels.push(x);
                 }
                 x += GRID_STEP_M;
             }
@@ -1016,14 +1044,21 @@ fn draw(app: &mut MulabitApp, ui: &mut egui::Ui, height: f32) -> Option<Aircraft
                 );
             }
             // view titles
+            let side_title = tr("Seitenansicht (von links, z nach oben)");
+            // a short aircraft: the title of the front view stands behind it
+            let side_title_end = layout.x_min
+                + f64::from(text_size(plot_ui, side_title, TITLE_SIZE).x + TITLE_GAP_PX) / px_per_m;
             let titles = [
-                ([layout.x_min, layout.z_max + 0.45], tr("Seitenansicht (von links, z nach oben)")),
+                ([layout.x_min, layout.z_max + 0.45], side_title),
                 (
                     [layout.x_min, layout.top_center + layout.half_span + 0.35],
                     tr("Draufsicht (rechter Flügel oben)"),
                 ),
                 (
-                    [layout.front_center - layout.half_span, layout.z_max + 0.45],
+                    [
+                        (layout.front_center - layout.half_span).max(side_title_end),
+                        layout.z_max + 0.45,
+                    ],
                     tr("Vorderansicht (rechter Flügel links)"),
                 ),
             ];
@@ -1074,10 +1109,10 @@ fn draw(app: &mut MulabitApp, ui: &mut egui::Ui, height: f32) -> Option<Aircraft
                     }
                 );
                 // top view: quads between the half-width points
-                let widths = &fuselage.half_width;
+                let widths = fuselage.half_width_table();
                 let mut upper = Vec::new();
                 let mut lower = Vec::new();
-                for w in widths {
+                for w in widths.iter() {
                     upper.push(layout.top(w.x_m, w.half_width_m));
                     lower.push(layout.top(w.x_m, -w.half_width_m));
                 }
@@ -1096,7 +1131,7 @@ fn draw(app: &mut MulabitApp, ui: &mut egui::Ui, height: f32) -> Option<Aircraft
                 plot_ui.line(Line::new(tr("Rumpf"), PlotPoints::new(lower)).stroke(fuselage_stroke));
                 hits.push(Hit::area(AircraftKey::Fuselage, top_ring, tooltip.clone(), None));
                 // side view
-                let heights = &fuselage.height;
+                let heights = fuselage.outline_stations();
                 let top_line: Vec<[f64; 2]> =
                     heights.iter().map(|h| layout.side(h.x_m, h.axis_z_m + h.upper_m)).collect();
                 let bottom_line: Vec<[f64; 2]> =
@@ -1773,7 +1808,14 @@ fn draw(app: &mut MulabitApp, ui: &mut egui::Ui, height: f32) -> Option<Aircraft
             for point in derived.points.values().filter(|p| !p.derived) {
                 markers.push(Marker { point: layout.side(point.x_m, point.z_m), label: point.label.clone(), color: fuselage_color(dark), shape: MarkerShape::Cross, tooltip: format!("{}: x = {:.3} m, z = {:.3} m", point.label, point.x_m, point.z_m), anchor: egui::Align2::LEFT_TOP});
             }
-            draw_markers(plot_ui, &markers, &titles);
+            // the front view stays free of the labels of the side view
+            let front = [
+                layout.front(-layout.half_span, layout.z_min),
+                layout.front(layout.half_span, layout.z_max),
+            ];
+            let mut taken = draw_markers(plot_ui, &markers, &titles, &[front]);
+            let below = layout.top_center - layout.half_span - 0.2;
+            draw_grid_labels(plot_ui, &grid_labels, below, &mut taken);
             for (i, marker) in markers.iter().enumerate() {
                 hits.push(Hit::line(AircraftKey::Marker(i), vec![marker.point], marker.tooltip.clone(), None));
             }
@@ -1937,6 +1979,57 @@ fn critical_cells(ui: &mut egui::Ui, state: &ProjectState, key: &str, dark: bool
     ui.label(m.load_case_title.as_deref().unwrap_or("–"));
 }
 
+/// Width of the fields of [`texts`] [px].
+const TEXTS_WIDTH_PX: f32 = 640.0;
+/// Height of the description, then it scrolls [px].
+const DESCRIPTION_HEIGHT_PX: f32 = 110.0;
+
+/// Name and description of the project. Both stand in the header of every
+/// deck; the titles of the decks are entries of their own.
+fn texts(app: &mut MulabitApp, ui: &mut egui::Ui) {
+    let Some(state) = app.project.as_ref() else {
+        return;
+    };
+    let project = state.built.input_project();
+    let valid = Problems::of(app, project).valid();
+    let (mut name, mut description) = (None, None);
+    let free = app.project_locked().is_none();
+    ui.add_enabled_ui(free, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(tr("Name"));
+            name = wide_text_field(ui, "name", &project.name, false, TEXTS_WIDTH_PX);
+        });
+        ui.label(tr("Beschreibung"))
+            .on_hover_text(tr("Quellen und Annahmen; steht im Kopf jedes Decks"));
+        egui::ScrollArea::vertical()
+            .id_salt("aircraft_description")
+            .max_height(DESCRIPTION_HEIGHT_PX)
+            .show(ui, |ui| {
+                let now = project.description.join("\n");
+                description = wide_text_field(ui, "description", &now, true, TEXTS_WIDTH_PX);
+            });
+    });
+    if let Some(name) = name {
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            app.message = Some((tr("Der Name darf nicht leer sein").into(), true));
+        } else {
+            app.edit_project(None, |project| {
+                project.name = name;
+                true
+            });
+        }
+    }
+    if let Some(text) = description {
+        app.edit_project(None, |project| {
+            project.description = text.trim_end().lines().map(str::to_string).collect();
+            true
+        });
+    }
+    command_bar(app, ui, valid);
+    ui.separator();
+}
+
 pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
     let Some(state) = app.project.as_ref() else {
         ui.heading(tr("Flugzeug"));
@@ -1951,8 +2044,12 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
         ui.heading(trf!(
             "Flugzeug: {}",
             "Aircraft: {}",
-            state.built.project.name
+            state.built.input_project().name
         ));
+        ui.toggle_value(
+            &mut app.view_state.aircraft_texts_edit,
+            tr("Name und Beschreibung"),
+        );
         ui.weak(state.path.display().to_string());
         if ui
             .button(tr("Neu laden"))
@@ -1980,6 +2077,9 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
             }
         }
     });
+    if app.view_state.aircraft_texts_edit {
+        texts(app, ui);
+    }
     let height = (ui.available_height() - 230.0).max(260.0);
     let clicked = draw(app, ui, height);
     match clicked {
@@ -2114,7 +2214,11 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
     }
     if export {
         let dialog = app.background.file_dialog();
-        app.choose_path(dialog, true, MulabitApp::write_project_decks);
+        app.choose_path(
+            dialog,
+            crate::background::PathChoice::Folder,
+            MulabitApp::write_project_decks,
+        );
     }
 }
 

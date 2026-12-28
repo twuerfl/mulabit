@@ -417,21 +417,23 @@ fn legacy_flap_structure() {
             .any(|d| d.check == "surface_strength"
                 && d.message.starts_with("Ruder flap: kleinste RF"))
     );
-    // buckling: both zones, sandwich against ultimate, solid against limit, finite RF
+    // buckling: sandwich against ultimate (both flap zones), solid against
+    // limit (hinge spar of the aileron), finite RF
     let options = RunOptions {
         params: project::params(&with.project),
         ..Default::default()
     };
     let runs = summary::run_decks(&with, &options);
     let report = project::buckling::evaluate(&with, &runs);
-    for (zone, criterion) in [
-        ("skin", Criterion::Ultimate),
-        ("hinge_spar", Criterion::Limit),
+    for (surface, zone, criterion) in [
+        ("wing/flap", "skin", Criterion::Ultimate),
+        ("wing/flap", "hinge_spar", Criterion::Ultimate),
+        ("wing/aileron", "hinge_spar", Criterion::Limit),
     ] {
         let z = report
             .zones
             .iter()
-            .find(|z| z.component == "wing/flap" && z.zone == zone)
+            .find(|z| z.component == surface && z.zone == zone)
             .unwrap_or_else(|| panic!("{zone}"));
         assert!(z.panel_count > 0, "{zone}");
         assert_eq!(z.criterion, criterion, "{zone}");

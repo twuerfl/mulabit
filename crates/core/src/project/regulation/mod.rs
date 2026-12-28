@@ -13,7 +13,8 @@
 //!    the vertical-tail loads and the fuselage cases are generated.
 //!
 //! The paragraphs and formulas live in [`cs23`] (pure functions of
-//! numbers); this module maps the project onto them. Another code (CS-22
+//! numbers); this module maps the project onto them, `fuselage_cases` the
+//! loads of the fuselage segments. Another code (CS-22
 //! for sailplanes, with the LFS/LFSM profiles of
 //! [`crate::aero::regulation`]) plugs in as a further
 //! [`AirworthinessCode`] variant with its own module.
@@ -22,16 +23,15 @@ pub mod cs23;
 pub mod cs23_controls;
 pub mod engine;
 pub mod envelope;
+mod fuselage_cases;
 pub mod v_tail;
 
 use super::airplane_lattice::AirplaneCoefficients;
 use super::build::{self, ComponentKind};
 use super::derive::{round_decimals, Derived, LENGTH_DECIMALS};
-use super::fuselage_mass;
 use super::loads::{
-    resolve_speed, FuselageDeckPointLoad, GeneratedCase, LoadGenerator, RegulationOverride,
-    RegulationReport, ResolvedFinCase, ResolvedFuselageCase, ResolvedLoads, ResolvedTailCase,
-    ResolvedWingCase,
+    resolve_speed, GeneratedCase, LoadGenerator, RegulationOverride, RegulationReport,
+    ResolvedFinCase, ResolvedLoads, ResolvedTailCase, ResolvedWingCase,
 };
 use super::model::*;
 use super::sweep::{self, WingSweep};
@@ -41,10 +41,8 @@ use crate::consts::{DEG_TO_RAD, G0};
 use crate::input::json::{self as input_json, InputError};
 use crate::output::json::{self as out, LoadCaseKind, Output};
 use crate::tolerance::ROUNDING_NOISE;
-use cs23::{
-    stall_speed_kmh, AeroCoefficients, Aircraft, CgPoint, MassPoint, WingCaseOptions,
-    WingConfiguration,
-};
+use cs23::{AeroCoefficients, Aircraft, CgPoint, MassPoint, WingCaseOptions, WingConfiguration};
+pub use fuselage_cases::VERTICAL_TAIL_MASS_NAME;
 
 /// Names of the load factors in `load_factors` the generator reads.
 pub mod load_factor_names {
@@ -56,8 +54,14 @@ pub mod load_factor_names {
     pub const FLAPS_POSITIVE: &str = "flaps_positive";
 }
 
-/// Names of the speeds the generator reads (mass case first, then the
-/// aircraft speeds).
+/// Path of a missing VA in the project file: the speeds of its mass case.
+pub(super) fn va_path(mass_case: usize) -> String {
+    format!("mass_cases[{mass_case}].speeds_kmh")
+}
+
+/// Names of the speeds the generator reads: VA per mass case (else from the
+/// aircraft speeds), the others from the aircraft speeds only
+/// ([`AIRCRAFT_SPEEDS`]).
 pub mod speed_names {
     /// Design manoeuvring speed VA (CS 23.335(c)) [km/h EAS].
     pub const VA: &str = "VA";
@@ -75,6 +79,16 @@ pub mod speed_names {
     pub const VMC: &str = "VMC";
 }
 
+/// The speeds the generator reads for the whole aircraft; a mass case must
+/// not override them.
+const AIRCRAFT_SPEEDS: [&str; 5] = [
+    speed_names::VC,
+    speed_names::VD,
+    speed_names::VF,
+    speed_names::VB,
+    speed_names::VMC,
+];
+
 /// Resolution of generated load factors on the LAST cards [decimals]:
 /// 0.01 g, finer than any regulation value; the generated cards show the
 /// rounded value, which is what is computed.
@@ -88,10 +102,6 @@ pub const MOMENT_DECIMALS: usize = 0;
 /// The transfer sets of the control surfaces are self-equilibrated; a
 /// coarser rounding would leave a visible residual at the parent root.
 pub const POINT_FORCE_DECIMALS: usize = 1;
-/// Cuts of two segments closer than this are one [m] (the RUMP card
-/// resolution, 1 mm): the spar frame sections of the cantilevers and the
-/// carry-through.
-const CUT_MERGE_M: f64 = 1e-3;
 /// Resolution of the generated concentrated moments (PKTL) [decimals of
 /// N m]: 0.01 N m, for the same reason.
 pub const POINT_MOMENT_DECIMALS: usize = 2;
@@ -120,16 +130,6 @@ const DEFAULT_FIN_ASPECT_RATIO_FACTOR: f64 = 1.0;
 
 /// Source name of the stage-1 wing deck (written into its header only).
 const STAGE1_SOURCE: &str = "regulation stage 1";
-
-/// Source name of the fin deck run for the fuselage torsion lever
-/// (written into its header only).
-const FIN_CENTER_SOURCE: &str = "regulation fin centre of pressure";
-
-/// Smallest |root shear| of a fin deck case [N] for which MB/Q gives its
-/// centre of pressure; below it (no side force) the geometric centre is
-/// kept. 1 N against fin loads of kN: only excludes a zero case, it does
-/// not change a real one.
-const FIN_CENTER_MIN_SHEAR_N: f64 = 1.0;
 
 /// The regulation load generator.
 pub struct RegulationLoads;
@@ -235,8 +235,23 @@ fn aircraft(
             ));
         }
     }
-    let speed = |m: usize, name: &str, errors: &mut Vec<InputError>| -> f64 {
-        resolve_speed(project, m, &ValueRef::Name(name.into()), "speeds_kmh").unwrap_or_else(|e| {
+    // one V-n diagram speed for the whole aircraft: an entry of a mass case
+    // would be ignored, or hold for every mass
+    for (m, case) in project.mass_cases.iter().enumerate() {
+        for name in AIRCRAFT_SPEEDS {
+            if case.speeds_kmh.contains_key(name) {
+                errors.push(InputError::new(
+                    format!("mass_cases[{m}].speeds_kmh.{name}"),
+                    format!(
+                        "the regulation generator takes {name} from the aircraft speeds \
+                         (speeds_kmh) for every mass case; only VA depends on the mass"
+                    ),
+                ));
+            }
+        }
+    }
+    let speed = |m: usize, name: &str, path: &str, errors: &mut Vec<InputError>| -> f64 {
+        resolve_speed(project, m, &ValueRef::Name(name.into()), path).unwrap_or_else(|e| {
             errors.push(e);
             0.0
         })
@@ -248,11 +263,11 @@ fn aircraft(
         .map(|(m, case)| MassPoint {
             name: case.name.clone(),
             mass_kg: case.mass_kg,
-            va_kmh: speed(m, speed_names::VA, &mut errors),
+            va_kmh: speed(m, speed_names::VA, &va_path(m), &mut errors),
         })
         .collect();
-    let vc_kmh = speed(0, speed_names::VC, &mut errors);
-    let vd_kmh = speed(0, speed_names::VD, &mut errors);
+    let vc_kmh = speed(0, speed_names::VC, "speeds_kmh", &mut errors);
+    let vd_kmh = speed(0, speed_names::VD, "speeds_kmh", &mut errors);
     let vf_kmh = project.speeds_kmh.get(speed_names::VF).copied();
     if n_flaps.is_some() && vf_kmh.is_none() {
         errors.push(InputError::new(
@@ -330,11 +345,25 @@ fn aircraft(
                 rudder_full_effective_deg: rudder_full_effective_deg(vt),
             }
         });
+    if let Some(limit) = input.landing_mass_kg {
+        let lightest = limit * (1.0 - super::checks::MASS_CASE_TOLERANCE);
+        let covered = |m: &MassPoint| (lightest..=limit + ROUNDING_NOISE).contains(&m.mass_kg);
+        if !(limit.is_finite() && limit > 0.0 && masses.iter().any(covered)) {
+            errors.push(InputError::new(
+                "load_cases.regulation.landing_mass_kg",
+                format!(
+                    "no mass case between {lightest:.0} and {limit} kg: the landing conditions \
+                     need a mass case at the design landing mass"
+                ),
+            ));
+        }
+    }
     if errors.is_empty() {
         Ok(Aircraft {
             engine_failure: None,
             canard_wash: Default::default(),
             gust_altitude: gust_altitude(project, derived, input),
+            landing_mass_kg: input.landing_mass_kg,
             category: input.category,
             rho0: crate::consts::isa_density(SEA_LEVEL_ALTITUDE_M),
             wing_area_m2: derived.wing.area_m2,
@@ -344,7 +373,7 @@ fn aircraft(
             tail_x_m: tail_derived.neutral_point_x_m,
             tail_area_m2: tail_geometry.area_m2,
             tail_half_span_m: tail_geometry.half_span_m,
-            tail_mass_kg: tail.mass_kg,
+            tail_mass_kg: super::masses::horizontal_tail_mass_kg(project, derived),
             delta_alpha_h_deg: tail_derived.delta_alpha_h_deg,
             // V-tail: L = q S a_N cos(G) tau delta = q S (a_N cos^2(G))
             // (tau delta / cos(G)) on the equivalent horizontal tail
@@ -439,14 +468,38 @@ fn gust_altitude(
 fn rudder_full_effective_deg(fin: &VerticalTail) -> Option<f64> {
     fin.control_surfaces.iter().find_map(|rudder| {
         let limits = rudder.deflection_limits_deg?;
-        let delta = limits
-            .trailing_edge_down_deg
-            .abs()
-            .max(limits.trailing_edge_up_deg.abs());
-        Some(
-            cs23_controls::flap_effectiveness(rudder.mean_chord_ratio(&|h| fin.chord_at(h).0))
-                * delta,
-        )
+        Some(full_effective_deg(rudder, limits, &|h| fin.chord_at(h).0))
+    })
+}
+
+/// tau delta_max [deg] of a control surface: thin-airfoil effectiveness of
+/// its chord times the larger limit.
+fn full_effective_deg(
+    surface: &ControlSurface,
+    limits: DeflectionLimits,
+    parent_chord_m: &dyn Fn(f64) -> f64,
+) -> f64 {
+    let delta = limits
+        .trailing_edge_down_deg
+        .abs()
+        .max(limits.trailing_edge_up_deg.abs());
+    cs23_controls::flap_effectiveness(surface.mean_chord_ratio(parent_chord_m)) * delta
+}
+
+/// Start value of [`RegulationLoadInput::elevator_full_effective_deg`]: as
+/// for the rudder, without a viscous loss (larger loads). None without an
+/// elevator with deflection limits.
+pub(super) fn elevator_start_deg(project: &Project) -> Option<f64> {
+    let tail = project.components.horizontal_tail.as_ref()?;
+    let parent = ParentComponent::HorizontalTail;
+    tail.control_surfaces.iter().find_map(|elevator| {
+        let limits = match &elevator.ruddervator {
+            Some(ruddervator) => ruddervator.elevator_limits_deg,
+            None => elevator.deflection_limits_deg?,
+        };
+        Some(full_effective_deg(elevator, limits, &|y| {
+            project.components.parent_chord_at(parent, y)
+        }))
     })
 }
 
@@ -526,8 +579,8 @@ fn landing_load_factor(input: &RegulationLoadInput) -> Result<f64, Vec<InputErro
 /// The wing ground cases (23.473-23.493, docs/PROJECT.md "Wing landing
 /// cases") with the main-gear ground reaction and the gear inertia as
 /// PKTL loads, and the report detail. Empty without main-gear items on
-/// the wing (`extended_position`) or without a maximum lift coefficient
-/// for the speed VS0 (cl_max_flaps, else cl_max_clean).
+/// the wing (`extended_position`). The speed is
+/// [`Aircraft::landing_speed_kmh`].
 fn landing_wing_cases(
     project: &Project,
     derived: &Derived,
@@ -537,9 +590,6 @@ fn landing_wing_cases(
 ) -> Vec<(cs23::LandingCase, ResolvedWingCase, String)> {
     let geometry = &derived.wing;
     let root_x = geometry.placement.root_leading_edge_x_m;
-    let Some(cl_max) = ac.lift_limits.cl_max_flaps.or(ac.lift_limits.cl_max_clean) else {
-        return Vec::new();
-    };
     let ground_z = input
         .nose_gear
         .as_ref()
@@ -557,8 +607,7 @@ fn landing_wing_cases(
         let (x, y) = (mean(0), mean(1));
         let z = ground_z.unwrap_or_else(|| mean(2));
         let lever_z = z - geometry.global_z(y);
-        let mass_kg = ac.masses[case.mass].mass_kg;
-        let speed = stall_speed_kmh(mass_kg, ac.rho0, ac.wing_area_m2, cl_max);
+        let speed = ac.landing_speed_kmh(case.mass);
         let mut point_loads = vec![super::loads::DeckPointLoad {
             y_m: round_decimals(y, LENGTH_DECIMALS),
             force_n: round_decimals(case.vertical_n, POINT_FORCE_DECIMALS),
@@ -825,211 +874,6 @@ fn run_document(
     Ok(out::build(&results, &context))
 }
 
-/// Name of the vertical-tail mass among the mass points of the fuselage
-/// cases.
-pub const VERTICAL_TAIL_MASS_NAME: &str = "vertical_tail";
-
-/// The concentrated masses with their x (with a mass breakdown the empty
-/// items attached to the fuselage or the vertical tail, both sides of a
-/// mirrored item; else `concentrated_masses`) and the vertical-tail
-/// component mass (`mass_kg`, with the rudder). `ground`: the landing
-/// gear extended, i.e. an item's `extended_position` where it has one
-/// (the ground cases 23.473(g), 23.499); else the flight position.
-fn mass_points(
-    project: &Project,
-    derived: &Derived,
-    input: &RegulationLoadInput,
-    ground: bool,
-) -> Result<Vec<(String, cs23::PointMass)>, Vec<InputError>> {
-    let mut errors = Vec::new();
-    let mut points = Vec::new();
-    if let Some(breakdown) = &project.mass_breakdown {
-        for (i, item) in breakdown.items.iter().enumerate() {
-            if item.category != MassCategory::Empty
-                || !matches!(
-                    item.attached_to,
-                    MassAttachment::Fuselage | MassAttachment::VerticalTail
-                )
-            {
-                continue;
-            }
-            let extended = item
-                .extended_position
-                .filter(|_| ground)
-                .map(|p| [p.x_m, p.y_m, p.z_m]);
-            match extended.or_else(|| super::masses::item_position(item, derived)) {
-                Some(p) => points.push((
-                    item.name.clone(),
-                    cs23::PointMass {
-                        mass_kg: item.mass_kg * if item.mirrored { 2.0 } else { 1.0 },
-                        x_m: p[0],
-                    },
-                )),
-                None => errors.push(InputError::new(
-                    format!("mass_breakdown.items[{i}].at"),
-                    format!("position of \"{}\" unknown", item.name),
-                )),
-            }
-        }
-    } else {
-        for (i, mass) in input.concentrated_masses.iter().enumerate() {
-            match derived.point_x_m(
-                &mass.at,
-                &format!("load_cases.regulation.concentrated_masses[{i}].at"),
-            ) {
-                Ok(x_m) => points.push((
-                    mass.name.clone(),
-                    cs23::PointMass {
-                        mass_kg: mass.mass_kg,
-                        x_m,
-                    },
-                )),
-                Err(e) => errors.push(e),
-            }
-        }
-    }
-    // the vertical-tail mass (with the rudder) at its assumed centre of
-    // gravity: the fin is a component of its own, not a concentrated mass
-    if let (Some(mass_kg), Some(geometry)) = (
-        project
-            .components
-            .vertical_tail
-            .as_ref()
-            .filter(|fin| fin.wing_tips().is_none())
-            .and_then(|fin| fin.mass_kg),
-        derived.vertical_tail,
-    ) {
-        points.push((
-            VERTICAL_TAIL_MASS_NAME.into(),
-            cs23::PointMass {
-                mass_kg,
-                x_m: geometry.mass_center_x_m,
-            },
-        ));
-    }
-    if errors.is_empty() {
-        Ok(points)
-    } else {
-        Err(errors)
-    }
-}
-
-/// The RUPL loads of a fuselage case from the mass lumps of a cantilever
-/// (docs/PROJECT.md "Fuselage line mass"): inertia F_V = -n g m at the
-/// lump, the torsion of off-centre masses M_D = -n g sum m y (moment
-/// about the x axis, horizontal case of the pair). The station is rounded
-/// to [`LENGTH_DECIMALS`] and kept on the free side of the cut next to it
-/// on the clamp side, so the rounding never moves a lump across a cut.
-/// Loads that round to zero are left out.
-fn fuselage_point_loads(
-    lumps: &[fuselage_mass::MassLump],
-    load_factor: f64,
-    cuts: &[f64],
-    forward: bool,
-    clamp_x_m: f64,
-) -> Vec<FuselageDeckPointLoad> {
-    let step = 10f64.powi(-(LENGTH_DECIMALS as i32));
-    let total_kg: f64 = lumps.iter().map(|l| l.mass_kg).sum();
-    let mut loads = Vec::new();
-    for lump in lumps {
-        let mut x = round_decimals(lump.x_m, LENGTH_DECIMALS);
-        for &cut in cuts {
-            // a lump not seen by this cut must stay off it
-            if forward && lump.x_m > cut && x <= cut {
-                x = cut + step;
-            } else if !forward && lump.x_m < cut && x >= cut {
-                x = cut - step;
-            }
-        }
-        let vertical = round_decimals(-load_factor * G0 * lump.mass_kg, POINT_FORCE_DECIMALS);
-        let torsion = round_decimals(
-            -load_factor * G0 * lump.y_moment_kg_m,
-            POINT_MOMENT_DECIMALS,
-        );
-        if vertical == 0.0 && torsion == 0.0 {
-            continue;
-        }
-        loads.push(FuselageDeckPointLoad {
-            x_m: x,
-            // + 0.0: a rounded -0 is written as 0
-            vertical_force_n: vertical + 0.0,
-            horizontal_force_n: 0.0,
-            torsion_moment_n_m: torsion + 0.0,
-            clamp_x_m,
-            source: if loads.is_empty() {
-                format!(
-                    "RUPL: inertia n = {load_factor:.2} of the fuselage masses on the free side \
-                     outside the resultant, {total_kg:.1} kg in {} lumps (one per section \
-                     interval, at its centre of gravity)",
-                    lumps.len()
-                )
-            } else {
-                String::new()
-            },
-        });
-    }
-    loads
-}
-
-/// Height of the fin centre of pressure above the fuselage axis [m] per
-/// fin case (order of `cases` = order of `cs23::fin_loads`), from the fin
-/// deck: the root MB/Q is the spanwise centre of the computed side-force
-/// distribution above the fin root (the fin's inertia relief is spread
-/// like its mass and changes the ratio little). It replaces the MAC
-/// height of the geometric centre, keeping the fuselage axis z at the
-/// geometric centre of pressure: h = h_geom + MB/Q - (z_cp,geom - z_root).
-/// A case without side force keeps the geometric height.
-fn fin_deck_center_heights(
-    project: &Project,
-    derived: &Derived,
-    ac: &Aircraft,
-    cases: &[ResolvedFinCase],
-) -> Result<Option<Vec<f64>>, Vec<InputError>> {
-    let (Some(vt), Some(geometry), Some(fin)) = (
-        &project.components.vertical_tail,
-        derived.vertical_tail,
-        ac.fin,
-    ) else {
-        return Ok(None);
-    };
-    let loads = ResolvedLoads {
-        vertical_tail: cases.to_vec(),
-        ..Default::default()
-    };
-    let Some(document) = build::fin_document(project, derived, &loads, FIN_CENTER_SOURCE)? else {
-        return Ok(None);
-    };
-    let output = run_document(project, &document, vt.deck_name.as_deref().unwrap_or("fin"))?;
-    let computed: Vec<&out::LoadCaseOut> = output
-        .load_cases
-        .iter()
-        .filter(|c| matches!(c.kind, LoadCaseKind::Last))
-        .collect();
-    if computed.len() != cases.len() {
-        return Err(vec![InputError::new(
-            "components.vertical_tail",
-            format!(
-                "fin deck: {} LAST cases computed, {} generated",
-                computed.len(),
-                cases.len()
-            ),
-        )]);
-    }
-    let mac_height_m = geometry.center_of_pressure_z_m - geometry.frame.origin_m[2];
-    Ok(Some(
-        computed
-            .iter()
-            .map(|case| match case.stations.first() {
-                Some(root) if root.shear_force_n.abs() >= FIN_CENTER_MIN_SHEAR_N => {
-                    fin.center_of_pressure_height_m + root.bending_moment_n_m / root.shear_force_n
-                        - mac_height_m
-                }
-                _ => fin.center_of_pressure_height_m,
-            })
-            .collect(),
-    ))
-}
-
 /// Take-off power [kW] and propeller speed [1/min] of `engine`
 /// (23.361(a)(1), 23.345(d)(2)): `takeoff_power_kw` /
 /// `takeoff_propeller_rpm`, absent: the maximum continuous values. The
@@ -1054,54 +898,6 @@ fn takeoff_power(engine: &crate::project::model::EngineInput) -> Result<(f64, f6
         ));
     }
     Ok((power, rpm))
-}
-
-/// Lever arm of the force couple that stands for a free moment of an engine
-/// in the fuselage deck [m]. The second force lies this far beyond the
-/// engine on the free side, so every cut between engine and clamp gets the
-/// exact moment and no shear force; the value only scales the two forces.
-const ENGINE_COUPLE_ARM_M: f64 = 0.1;
-
-/// The free moments of an engine as RUPL couples at the engine.
-fn engine_couple(
-    m: &cs23::EngineMoments,
-    forward: bool,
-    clamp_x_m: f64,
-) -> [FuselageDeckPointLoad; 2] {
-    let outward = if forward { -1.0 } else { 1.0 };
-    let x = round_decimals(m.x_m, LENGTH_DECIMALS);
-    // the deck moment is sum (x - x_cut) F: nose up is negative
-    let vertical = round_decimals(
-        -m.nose_up_n_m / (outward * ENGINE_COUPLE_ARM_M),
-        POINT_FORCE_DECIMALS,
-    );
-    let horizontal = round_decimals(
-        m.yawing_n_m / (outward * ENGINE_COUPLE_ARM_M),
-        POINT_FORCE_DECIMALS,
-    );
-    let load = |x_m: f64, sign: f64| FuselageDeckPointLoad {
-        x_m,
-        vertical_force_n: sign * vertical + 0.0,
-        horizontal_force_n: sign * horizontal + 0.0,
-        torsion_moment_n_m: 0.0,
-        clamp_x_m,
-        source: if sign < 0.0 {
-            format!(
-                "RUPL: couple of the engine moments at x = {x:.3} m, nose up {:.0} N m, yawing \
-                 {:.0} N m",
-                m.nose_up_n_m, m.yawing_n_m
-            )
-        } else {
-            String::new()
-        },
-    };
-    [
-        load(x, -1.0),
-        load(
-            round_decimals(x + outward * ENGINE_COUPLE_ARM_M, LENGTH_DECIMALS),
-            1.0,
-        ),
-    ]
 }
 
 /// The mass item named `name` of the mass breakdown.
@@ -1432,137 +1228,6 @@ fn apply_overrides(
     }
 }
 
-/// The V-tail of the project for the generator.
-struct VTailSetup<'a> {
-    data: v_tail::VTail,
-    panel: v_tail::PanelModel,
-    sweep: Option<sweep::SweepModel>,
-    /// The ruddervator.
-    surface: &'a ControlSurface,
-    half_span_m: f64,
-}
-
-impl VTailSetup<'_> {
-    /// Spanwise centre of the opposite panel load [m], sweep included.
-    fn opposite_center_m(&self, ac: &Aircraft, value: &v_tail::PanelValue) -> f64 {
-        let polygon =
-            build::deflection_polygon(self.surface, value.rudder_effective_deg, self.half_span_m);
-        let coefficient = panel_coefficient(ac, value);
-        let shift = self.sweep.as_ref().map_or(0.0, |s| {
-            s.center_shift_m(
-                0.5 * ac.tail_area_m2 * coefficient,
-                |y| crate::project::derive::interpolate(&polygon, y).unwrap_or(0.0) * DEG_TO_RAD,
-                Symmetry::Antisymmetric,
-            )
-        });
-        self.panel.antisymmetric_center_m(&polygon, coefficient) + shift
-    }
-}
-
-/// V-tail data from the project and the stage-1 coefficients; None for
-/// another tail ([`super::validate`] has checked the input).
-fn v_tail_setup<'a>(
-    project: &'a Project,
-    derived: &Derived,
-    ac: &Aircraft,
-) -> Option<VTailSetup<'a>> {
-    let tail = project
-        .components
-        .horizontal_tail
-        .as_ref()
-        .filter(|t| t.role.is_v_tail())?;
-    let geometry = derived.horizontal_tail.as_ref()?;
-    let surface = tail.control_surfaces.first()?;
-    let dihedral_rad = tail.placement.dihedral_deg * DEG_TO_RAD;
-    let panel = v_tail::PanelModel::new(tail, geometry);
-    let axis_z = project
-        .components
-        .fuselage
-        .as_ref()
-        .and_then(|f| f.height_at(ac.tail_x_m))
-        .map_or(0.0, |h| h.axis_z_m);
-    let rudder_limit_deg = surface.ruddervator.map_or(0.0, |r| r.rudder_limit_deg);
-    let elevator_full_effective_deg = ac.elevator_full_effective_deg * dihedral_rad.cos();
-    let chord_ratio = surface.mean_chord_ratio(&|y| geometry.chord_at(y).0);
-    let sweep = sweep::SweepModel::of_surface(tail, geometry);
-    // K of the swept panels: both slopes of the ratio change
-    let sweep_ratio = sweep.as_ref().map_or(1.0, |s| {
-        s.slope_ratio(Symmetry::Antisymmetric) / s.slope_ratio(Symmetry::Symmetric)
-    });
-    Some(VTailSetup {
-        data: v_tail::VTail {
-            dihedral_rad,
-            panel_lift_slope_per_rad: ac.aero.tail_lift_slope_per_rad / dihedral_rad.cos().powi(2),
-            antisymmetric_lift_ratio: panel.antisymmetric_lift_ratio() * sweep_ratio,
-            root_height_m: tail.placement.root_leading_edge_z_m - axis_z,
-            rudder_full_effective_deg: cs23_controls::flap_effectiveness(chord_ratio)
-                * rudder_limit_deg,
-            combined: v_tail::combined_inputs(surface, chord_ratio, elevator_full_effective_deg),
-        },
-        panel,
-        sweep,
-        surface,
-        half_span_m: geometry.half_span_m,
-    })
-}
-
-/// Coefficient A / (q S/2) of the opposite panel load [-].
-fn panel_coefficient(ac: &Aircraft, value: &v_tail::PanelValue) -> f64 {
-    value.antisymmetric_air_n
-        / (0.5 * ac.tail_area_m2 * cs23::dynamic_pressure_pa(ac.rho0, value.speed_kmh))
-}
-
-/// The tail-deck case of a panel value: the deck shows one panel and its
-/// load counts both halves, hence twice the net load normal to the panel.
-fn v_tail_deck_case(ac: &Aircraft, title: &str, value: &v_tail::PanelValue) -> ResolvedTailCase {
-    ResolvedTailCase {
-        title: title.into(),
-        mass_case: value.mass,
-        speed_kmh: value.speed_kmh,
-        tail_load_n: round_decimals(2.0 * value.net_n(), TAIL_LOAD_DECIMALS),
-        air_load_n: 2.0 * value.symmetric_air_n,
-        elevator_effective_deg: round_decimals(value.elevator_effective_deg, ELEVATOR_DECIMALS),
-        panel: (value.side_force_n != 0.0).then(|| super::loads::ResolvedPanelLoad {
-            antisymmetric_coefficient: panel_coefficient(ac, value),
-            rudder_effective_deg: round_decimals(value.rudder_effective_deg, ELEVATOR_DECIMALS),
-        }),
-        new_block: false,
-        point_loads: Vec::new(),
-    }
-}
-
-/// Report row of a panel case; the force is the net load normal to the
-/// shown panel.
-fn v_tail_report(
-    ac: &Aircraft,
-    v: &VTailSetup,
-    title: &str,
-    paragraph: &str,
-    value: &v_tail::PanelValue,
-) -> GeneratedCase {
-    GeneratedCase {
-        component: "V-Leitwerk".into(),
-        title: title.into(),
-        paragraph: paragraph.into(),
-        mass_case: Some(ac.masses[value.mass].name.clone()),
-        load_factor: Some(value.load_factor),
-        speed_kmh: Some(value.speed_kmh),
-        force_n: Some(round_decimals(value.net_n(), TAIL_LOAD_DECIMALS)),
-        detail: format!(
-            "Netto senkrecht zur Fläche (andere Fläche {:.0} N), SP {} ({:.3} m), L = {:.0} N, \
-             Y = {:.0} N, Ruder wirksam {:.2} {:+.2} Grad, K = {:.3}",
-            value.other_net_n(),
-            ac.cgs[value.cg].label,
-            ac.cgs[value.cg].at_mass(value.mass),
-            value.vertical_force_n,
-            value.side_force_n,
-            value.elevator_effective_deg,
-            value.rudder_effective_deg,
-            v.data.antisymmetric_lift_ratio
-        ),
-    }
-}
-
 fn code_title(input: &RegulationLoadInput) -> String {
     let category = match input.category {
         AirplaneCategory::Normal => "Normal",
@@ -1605,7 +1270,7 @@ fn generate_cs23(
         ac.engine_failure = Some(engine_failure(project, input, engine, &at));
     }
     // stage 2
-    let v_tail = v_tail_setup(project, derived, &ac);
+    let v_tail = v_tail::v_tail_setup(project, derived, &ac);
     let mut report = Vec::new();
     let mass_name = |m: usize| project.mass_cases[m].name.clone();
     let wing_cases = cs23::wing_cases(&ac, options);
@@ -1682,9 +1347,19 @@ fn generate_cs23(
         format!("{label} {} {}", ac.masses[v.mass].name, ac.cgs[v.cg].label)
     };
     let mut tail_values: Vec<(String, cs23::TailValue)> = Vec::new();
+    // every mass case and centre of gravity: the fuselage selects with the
+    // masses of the loading
+    let mut fuselage_tail_values: Vec<(String, cs23::TailValue)> = Vec::new();
+    let mut fuselage_lateral = Vec::new();
     let mut tail_cases = Vec::new();
     let mut panel_values: Vec<(String, &'static str, v_tail::PanelValue)> = Vec::new();
     for condition in cs23::tail_conditions(&ac) {
+        fuselage_tail_values.extend(
+            condition
+                .values
+                .iter()
+                .map(|value| (title(&condition.label, value), value.clone())),
+        );
         if let Some(v) = &v_tail {
             // the panel load: largest down and up over mass cases and CGs
             let panels: Vec<(v_tail::PanelValue, &cs23::TailValue)> = condition
@@ -1740,27 +1415,27 @@ fn generate_cs23(
         }
     }
     // V-tail: symmetric and lateral panel cases
-    let symmetric_count = panel_values.len();
     if let Some(v) = &v_tail {
         for condition in v.data.lateral_conditions(&ac) {
-            if let Some(value) = condition.critical() {
+            let titled = |value: &v_tail::PanelValue| {
                 let label = format!(
                     "{} {} {}",
                     condition.label, ac.masses[value.mass].name, ac.cgs[value.cg].label
                 );
-                panel_values.push((label, condition.paragraph, value.clone()));
-            }
+                (label, condition.paragraph, value.clone())
+            };
+            panel_values.extend(condition.critical().map(titled));
+            fuselage_lateral.push(condition.values.iter().map(titled).collect());
         }
         for (case_title, paragraph, value) in &panel_values {
-            report.push(v_tail_report(&ac, v, case_title, paragraph, value));
-            tail_cases.push(v_tail_deck_case(&ac, case_title, value));
+            report.push(v_tail::v_tail_report(&ac, v, case_title, paragraph, value));
+            tail_cases.push(v_tail::v_tail_deck_case(&ac, case_title, value));
         }
     }
     let panel_cases: Vec<(String, v_tail::PanelValue)> = panel_values
         .iter()
         .map(|(title, _, value)| (title.clone(), value.clone()))
         .collect();
-    let lateral = &panel_values[symmetric_count..];
     // vertical tail: fin deck cases (with a fin structure) and the
     // fuselage loads
     let mut fins = cs23::fin_loads(&ac);
@@ -1862,12 +1537,7 @@ fn generate_cs23(
     );
     // the transfer sets of the combined surface cases into the parent decks
     for transfer in super::control::parent_transfers(project, derived, &control_surfaces) {
-        let geometry = match transfer.parent {
-            ParentComponent::Wing => Some(&derived.wing),
-            ParentComponent::HorizontalTail => derived.horizontal_tail.as_ref(),
-            ParentComponent::VerticalTail => derived.vertical_tail_surface.as_ref(),
-        };
-        let Some(geometry) = geometry else {
+        let Some(geometry) = derived.surface(transfer.parent) else {
             continue;
         };
         let loads = deck_transfer_loads(&transfer, geometry);
@@ -1940,445 +1610,23 @@ fn generate_cs23(
     }
     // fuselage segments: ahead of the wing root engine/nose gear, behind
     // it the tail loads
-    let masses = mass_points(project, derived, input, false)?;
-    let ground_masses = mass_points(project, derived, input, true)?;
-    let mut fuselage = Vec::new();
-    let mut errors = Vec::new();
-    if let Some(engine) = &input.engine {
-        if !engine_on_wing(project) && !masses.iter().any(|(name, _)| *name == engine.mass) {
-            errors.push(InputError::new(
-                "load_cases.regulation.engine.mass",
-                format!("unknown concentrated mass \"{}\"", engine.mass),
-            ));
-        }
-    }
-    let nose_gear = match &input.nose_gear {
-        Some(gear) => {
-            let wheel = point(
-                derived,
-                &gear.wheel,
-                "load_cases.regulation.nose_gear.wheel",
-            );
-            let main = point(
-                derived,
-                &gear.main_gear,
-                "load_cases.regulation.nose_gear.main_gear",
-            );
-            match (wheel, main) {
-                (Ok((x, z)), Ok((main_x, _))) => {
-                    let axis_z = project
-                        .components
-                        .fuselage
-                        .as_ref()
-                        .and_then(|f| f.height_at(x))
-                        .map_or(0.0, |h| h.axis_z_m);
-                    Some(cs23::NoseGear {
-                        wheel_x_m: x,
-                        ground_below_axis_m: axis_z - z,
-                        main_gear_x_m: main_x,
-                    })
-                }
-                (a, b) => {
-                    errors.extend(a.err());
-                    errors.extend(b.err());
-                    None
-                }
-            }
-        }
-        None => None,
-    };
-    if !errors.is_empty() {
-        return Err(errors);
-    }
-    // the fuselage torsion lever of the fin cases from the fin deck's own
-    // centre of pressure (unless overridden)
-    let fin_heights = if fin_deck
-        && tip_model.is_none()
-        && input.vertical_tail_center_of_pressure_height_m.is_none()
-    {
-        fin_deck_center_heights(project, derived, &ac, &fin_cases)?
-    } else {
-        None
-    };
-    // spanwise centres of the opposite panel loads of the V-tail
-    let lateral_centers: Vec<f64> = v_tail.as_ref().map_or(Vec::new(), |v| {
-        lateral
-            .iter()
-            .map(|(_, _, value)| v.opposite_center_m(&ac, value))
-            .collect()
-    });
-    let wing_root_x = project.components.wing.placement.root_leading_edge_x_m;
-    let segments = project
-        .components
-        .fuselage
-        .as_ref()
-        .map_or(&[][..], |f| f.segments.as_slice());
-    // routing: each load to the cantilever whose free side (clamp frame
-    // to free end and beyond) contains its point of action
-    let installed = installation
-        .as_ref()
-        .filter(|_| !engine_on_wing(project))
-        .and_then(|(engine, name)| {
-            let (_, cs23::PointMass { mass_kg, x_m }) =
-                masses.iter().find(|(n, _)| n == name).cloned()?;
-            Some(cs23::InstalledEngine {
-                engine: engine.clone(),
-                x_m,
-                inside_mass_kg: mass_kg,
-                axis_z_m: project
-                    .components
-                    .fuselage
-                    .as_ref()
-                    .and_then(|f| f.height_at(x_m))
-                    .map_or(0.0, |h| h.axis_z_m),
-            })
-        });
-    // fins on the wing tips load the fuselage through the wing at the spar
-    // frames, not the rear cantilever
-    let fins_on_wing = project
-        .components
-        .vertical_tail
-        .as_ref()
-        .is_some_and(|f| f.wing_tips().is_some());
-    let beyond_free_end = |segment: &FuselageSegment, x: f64| {
-        if segment.is_forward(wing_root_x) {
-            x <= segment.sections.first().map_or(0.0, |s| s.x_m)
-        } else {
-            x >= segment.sections.last().map_or(0.0, |s| s.x_m)
-        }
-    };
-    let content_of = |segment: &FuselageSegment| -> cs23::CantileverContent {
-        let forward = segment.is_forward(wing_root_x);
-        let clamp = segment.clamp_x_m(forward);
-        let free_side = |x: f64| if forward { x <= clamp } else { x >= clamp };
-        cs23::CantileverContent {
-            horizontal_surface: free_side(ac.tail_x_m),
-            fin: !fins_on_wing && ac.fin.is_some_and(|f| free_side(f.center_of_pressure_x_m)),
-            landing_inertia: !forward,
-            engine: installed
-                .clone()
-                .filter(|e| free_side(e.x_m))
-                .map(|e| cs23::InstalledEngine {
-                    inside_mass_kg: if beyond_free_end(segment, e.x_m) {
-                        0.0
-                    } else {
-                        e.inside_mass_kg
-                    },
-                    ..e
-                }),
-            nose_gear: nose_gear.filter(|g| free_side(g.wheel_x_m)),
-        }
-    };
-    // the regulation cases of a cantilever: forward (free end first) or
-    // rear (free end last); a mass at the free-end section (e.g. on the
-    // firewall) is introduced by that frame: it counts on the free side
-    let cantilever_loads = |segment: &FuselageSegment| {
-        let masses_beyond = |masses: &[(String, cs23::PointMass)]| -> Vec<cs23::PointMass> {
-            masses
-                .iter()
-                .filter(|(_, p)| beyond_free_end(segment, p.x_m))
-                .map(|(_, p)| *p)
-                .collect()
-        };
-        let content = content_of(segment);
-        let horizontal_surface = content.horizontal_surface;
-        let free_masses = masses_beyond(&masses);
-        let mut loads = cs23::cantilever_fuselage_loads(
-            &ac,
-            content,
-            &tail_values,
-            &free_masses,
-            &masses_beyond(&ground_masses),
-            fin_heights.as_deref(),
+    let fuselage = fuselage_cases::fuselage_cases(
+        &fuselage_cases::FuselageCaseInput {
+            project,
+            derived,
+            input,
+            ac: &ac,
+            installation: installation.as_ref(),
+            tail_values: &fuselage_tail_values,
+            v_tail: v_tail.as_ref(),
+            lateral: &fuselage_lateral,
+            fin_deck,
+            fins_on_tips: tip_model.is_some(),
+            fin_cases: &fin_cases,
             n_landing,
-        );
-        if let Some(v) = v_tail.as_ref().filter(|_| horizontal_surface) {
-            loads.extend(v.data.fuselage_loads(
-                &ac,
-                lateral,
-                &lateral_centers,
-                v.panel.symmetric_center_m(),
-                &free_masses,
-            ));
-        }
-        loads
-    };
-    let cuts_of = |segment: &FuselageSegment| -> Vec<f64> {
-        segment.sections.iter().map(|s| s.x_m).collect()
-    };
-    for (index, segment) in segments.iter().enumerate() {
-        let (Some(first), Some(last)) = (segment.sections.first(), segment.sections.last()) else {
-            continue;
-        };
-        if segment
-            .derived
-            .as_ref()
-            .is_some_and(|d| d.end == CantileverEnd::CarryThrough)
-        {
-            let (main_x, rear_x) = (first.x_m, last.x_m);
-            let bay_torque_fractions = super::carry_through::bay_torque_fractions(project, derived);
-            // the spar frame whose fittings react the side load
-            let side_load_main = project
-                .components
-                .wing
-                .carry_through
-                .as_ref()
-                .map_or(DEFAULT_SIDE_LOAD_FRAME, CarryThrough::side_load_frame)
-                == SparFrame::Main;
-            for source in segments.iter().filter(|s| {
-                s.derived
-                    .as_ref()
-                    .is_some_and(|d| d.end != CantileverEnd::CarryThrough)
-            }) {
-                if source.sections.is_empty() {
-                    continue;
-                }
-                let forward = source.is_forward(wing_root_x);
-                let mut cuts = cuts_of(source);
-                cuts.extend(cuts_of(segment));
-                cuts.sort_by(f64::total_cmp);
-                cuts.dedup_by(|b, a| (*b - *a).abs() < CUT_MERGE_M);
-                // support: the spar frame on the loaded side; clamp: the
-                // other one
-                let (support_x, clamp_x) = if forward {
-                    (main_x, rear_x)
-                } else {
-                    (rear_x, main_x)
-                };
-                for load in cantilever_loads(source) {
-                    let loading = load.mass_case.map_or(
-                        fuselage_mass::Loading::Largest,
-                        fuselage_mass::Loading::Case,
-                    );
-                    let lumps = fuselage_mass::line_mass(project, derived, loading, load.ground)
-                        .map(|mass| mass.lumps(&cuts, forward))
-                        .unwrap_or_default();
-                    let lumped_kg: f64 = lumps.iter().map(|l| l.mass_kg).sum();
-                    let mut point_loads = fuselage_point_loads(
-                        &lumps,
-                        load.inertia_load_factor,
-                        &cuts,
-                        forward,
-                        clamp_x,
-                    );
-                    for p in &mut point_loads {
-                        p.torsion_moment_n_m = 0.0;
-                    }
-                    point_loads.retain(|p| p.vertical_force_n != 0.0);
-                    // the yawing moment of an engine is reacted like the
-                    // side force below: by the x couple of the support frame
-                    if let Some(m) = load.engine_moments {
-                        let vertical_only = cs23::EngineMoments {
-                            yawing_n_m: 0.0,
-                            ..m
-                        };
-                        point_loads.extend(engine_couple(&vertical_only, forward, clamp_x));
-                    }
-                    let vertical = round_decimals(load.vertical_force_n, FORCE_DECIMALS);
-                    let x_v = round_decimals(load.vertical_force_x_m, LENGTH_DECIMALS);
-                    // the spar frame reaction from the moments about the
-                    // clamp frame: the cut moment vanishes there
-                    let moment: f64 = vertical * (x_v - clamp_x)
-                        + point_loads
-                            .iter()
-                            .map(|p| p.vertical_force_n * (p.x_m - clamp_x))
-                            .sum::<f64>();
-                    let reaction =
-                        round_decimals(-moment / (support_x - clamp_x), POINT_FORCE_DECIMALS);
-                    point_loads.push(FuselageDeckPointLoad {
-                        x_m: support_x,
-                        vertical_force_n: reaction + 0.0,
-                        horizontal_force_n: 0.0,
-                        torsion_moment_n_m: 0.0,
-                        clamp_x_m: clamp_x,
-                        source: format!(
-                            "RUPL: reaction of the {} spar frame x = {support_x} m (moments about \
-                             the {} spar frame x = {clamp_x} m)",
-                            if forward { "main" } else { "rear" },
-                            if forward { "rear" } else { "main" }
-                        ),
-                    });
-                    // lateral force: reacted at the support frame when its
-                    // fittings take y, else through the bay to the y
-                    // fittings of the other frame (input `side_load_frame`,
-                    // default the main spar), its moment about z reacted
-                    // by the x couple of the support frame; torsion:
-                    // reacted at the frames (z couples)
-                    let horizontal = if forward == side_load_main {
-                        0.0
-                    } else {
-                        round_decimals(load.horizontal_force_n, FORCE_DECIMALS)
-                    };
-                    let x_h = (horizontal != 0.0).then_some(support_x);
-                    // torsion: the share of the torque arriving at the
-                    // support frame that passes the bay to the other frame
-                    // (input, docs/PROJECT.md "Torque between the spar
-                    // frames"); the rest goes into the wing at the support
-                    let bay_torque_fraction = bay_torque_fractions[if forward { 0 } else { 1 }];
-                    let torsion = round_decimals(
-                        bay_torque_fraction * load.torsion_moment_n_m,
-                        MOMENT_DECIMALS,
-                    ) + 0.0;
-                    // the source side as a tag, the title cut to the RULA
-                    // title field
-                    let tag = if forward { " [v]" } else { " [h]" };
-                    let room = crate::section::fuselage::RULA_TITLE_COLS.len() - tag.len();
-                    let mut head = load.title.clone();
-                    while head.len() > room {
-                        head.pop();
-                    }
-                    let title = format!("{head}{tag}");
-                    report.push(GeneratedCase {
-                        component: format!(
-                            "{} {}",
-                            ComponentKind::FuselageSegment.label(),
-                            segment.name
-                        ),
-                        title: title.clone(),
-                        paragraph: load.paragraph.into(),
-                        mass_case: None,
-                        load_factor: None,
-                        speed_kmh: None,
-                        force_n: Some(vertical),
-                        detail: format!(
-                            "F_V bei x = {x_v:.3} m, Spantreaktion {reaction:.0} N bei x = \
-                             {support_x:.3} m, F_H = {horizontal:.0} N, M_D = {torsion:.0} N m \
-                             (Anteil {bay_torque_fraction} des Torsionsmoments {:.0} N m durch das \
-                             Feld zwischen den Holmspanten); Rumpfmassen {lumped_kg:.1} kg mit n = \
-                             {:.2}",
-                            load.torsion_moment_n_m, load.inertia_load_factor
-                        ),
-                    });
-                    fuselage.push(ResolvedFuselageCase {
-                        segment: index,
-                        title,
-                        vertical_force_n: vertical,
-                        horizontal_force_n: horizontal,
-                        torsion_moment_n_m: torsion,
-                        vertical_force_x_m: x_v,
-                        horizontal_force_x_m: x_h,
-                        point_loads,
-                    });
-                }
-            }
-            continue;
-        }
-        let forward = segment.is_forward(wing_root_x);
-        let loads = cantilever_loads(segment);
-        let cuts = cuts_of(segment);
-        let clamp_x = segment.clamp_x_m(forward);
-        for load in loads {
-            let loading = load.mass_case.map_or(
-                fuselage_mass::Loading::Largest,
-                fuselage_mass::Loading::Case,
-            );
-            let lumps = fuselage_mass::line_mass(project, derived, loading, load.ground)
-                .map(|mass| mass.lumps(&cuts, forward))
-                .unwrap_or_default();
-            let lumped_kg: f64 = lumps.iter().map(|l| l.mass_kg).sum();
-            let mut point_loads =
-                fuselage_point_loads(&lumps, load.inertia_load_factor, &cuts, forward, clamp_x);
-            if let Some(m) = load.engine_moments {
-                point_loads.extend(engine_couple(&m, forward, clamp_x));
-            }
-            // a surface or ground load point inside the segment (a canard or
-            // the nose wheel on the forward cantilever without a
-            // firewall): its part is a RUPL point load, which
-            // loads only the cuts between it and the clamp; the RULA
-            // resultant keeps the masses beyond the free end
-            let mut load = load;
-            let inside = |x: f64| {
-                cuts.iter().any(|&c| {
-                    if forward {
-                        c < x - CUT_MERGE_M
-                    } else {
-                        c > x + CUT_MERGE_M
-                    }
-                })
-            };
-            if let Some(part) = load.surface_point.filter(|p| inside(p.x_m)) {
-                let rest = load.vertical_force_n - part.vertical_force_n;
-                let rest_moment = load.vertical_force_n * load.vertical_force_x_m
-                    - part.vertical_force_n * part.x_m;
-                load.vertical_force_x_m = if rest.abs() > ROUNDING_NOISE {
-                    rest_moment / rest
-                } else if forward {
-                    first.x_m
-                } else {
-                    last.x_m
-                };
-                load.vertical_force_n = rest;
-                if part.horizontal_force_n != 0.0 {
-                    load.horizontal_force_n -= part.horizontal_force_n;
-                    load.horizontal_force_x_m = None;
-                }
-                load.torsion_moment_n_m -= part.torsion_moment_n_m;
-                point_loads.push(FuselageDeckPointLoad {
-                    x_m: round_decimals(part.x_m, LENGTH_DECIMALS),
-                    vertical_force_n: round_decimals(part.vertical_force_n, POINT_FORCE_DECIMALS)
-                        + 0.0,
-                    horizontal_force_n: round_decimals(
-                        part.horizontal_force_n,
-                        POINT_FORCE_DECIMALS,
-                    ) + 0.0,
-                    torsion_moment_n_m: round_decimals(
-                        part.torsion_moment_n_m,
-                        POINT_MOMENT_DECIMALS,
-                    ) + 0.0,
-                    clamp_x_m: clamp_x,
-                    source: format!(
-                        "RUPL: load at its point x = {:.3} m inside the segment (acts on \
-                         the cuts between it and the clamp)",
-                        part.x_m
-                    ),
-                });
-            }
-            let vertical = round_decimals(load.vertical_force_n, FORCE_DECIMALS);
-            let horizontal = round_decimals(load.horizontal_force_n, FORCE_DECIMALS);
-            let torsion = round_decimals(load.torsion_moment_n_m, MOMENT_DECIMALS);
-            let x_v = round_decimals(load.vertical_force_x_m, LENGTH_DECIMALS);
-            let x_h = load
-                .horizontal_force_x_m
-                .map(|x| round_decimals(x, LENGTH_DECIMALS));
-            report.push(GeneratedCase {
-                component: format!(
-                    "{} {}",
-                    ComponentKind::FuselageSegment.label(),
-                    segment.name
-                ),
-                title: load.title.clone(),
-                paragraph: load.paragraph.into(),
-                mass_case: None,
-                load_factor: None,
-                speed_kmh: None,
-                force_n: Some(vertical),
-                detail: format!(
-                    "F_V bei x = {x_v:.3} m, F_H = {horizontal:.0} N{}, M_D = {torsion:.0} N m{}",
-                    x_h.map(|x| format!(" bei x = {x:.3} m"))
-                        .unwrap_or_default(),
-                    if point_loads.is_empty() {
-                        String::new()
-                    } else {
-                        format!(
-                            "; Rumpfmassen im Segment {lumped_kg:.1} kg mit n = {:.2} als {} RUPL-Lasten",
-                            load.inertia_load_factor,
-                            point_loads.len()
-                        )
-                    }
-                ),
-            });
-            fuselage.push(ResolvedFuselageCase {
-                segment: index,
-                title: load.title,
-                vertical_force_n: vertical,
-                horizontal_force_n: horizontal,
-                torsion_moment_n_m: torsion,
-                vertical_force_x_m: x_v,
-                horizontal_force_x_m: x_h,
-                point_loads,
-            });
-        }
-    }
+        },
+        &mut report,
+    )?;
     let gust_factors = (0..ac.masses.len())
         .map(|m| {
             let (mu, k) = ac.gust_factor_in(m, &ac.gust_air(ac.vc_kmh));
@@ -2527,12 +1775,10 @@ fn tip_fin_cases(
         .unwrap_or(0.0)
         * DEG_TO_RAD;
     let overswing = cs23::FIN_OVERSWING_FACTOR * cs23::FIN_SIDESLIP_DEG * DEG_TO_RAD;
-    let side_area_slope = ac.fin.map_or(0.0, |f| f.area_m2) * ac.aero.fin_lift_slope_per_rad;
     fins.clear();
     for condition in conditions {
         let fin = condition.clone();
         condition.side_force_n = 0.0;
-        let q = cs23::dynamic_pressure_pa(ac.rho0, fin.speed_kmh);
         let (name, inputs): (String, Vec<(LateralInput, &str)>) = match fin.paragraph {
             "23.441(a)(1)" => (
                 "441 Ruder voll VA".into(),
@@ -2563,23 +1809,17 @@ fn tip_fin_cases(
                 }
                 ("441 Rud+Sch VA".into(), list)
             }
-            engine::FAILURE_PARAGRAPH => {
-                // the effective sideslip of the peak beside the rudder
-                let rudder_rad = fin.rudder_effective_deg * DEG_TO_RAD;
-                let share = ac.engine_failure.as_ref().map_or(1.0, |f| f.rudder_share);
-                (
-                    "367 Trw.-Ausfall".into(),
-                    vec![(
-                        LateralInput {
-                            sideslip_rad: fin.side_force_n / (q * side_area_slope)
-                                - share * rudder_rad,
-                            rudder_rad,
-                            other_rudder: if outward_only { 0.0 } else { 1.0 },
-                        },
-                        "",
-                    )],
-                )
-            }
+            engine::FAILURE_PARAGRAPH => (
+                "367 Trw.-Ausfall".into(),
+                vec![(
+                    LateralInput {
+                        sideslip_rad: fin.sideslip_rad,
+                        rudder_rad: fin.rudder_effective_deg * DEG_TO_RAD,
+                        other_rudder: if outward_only { 0.0 } else { 1.0 },
+                    },
+                    "",
+                )],
+            ),
             "23.441(a)(3)" => (
                 format!("441 Schieben {:.0} VA", cs23::FIN_SIDESLIP_DEG),
                 vec![(
@@ -2594,7 +1834,7 @@ fn tip_fin_cases(
                 format!("443 Boe VC {:.1} m/s", cs23::GUST_VC_M_PER_S),
                 vec![(
                     LateralInput {
-                        sideslip_rad: fin.side_force_n / (q * side_area_slope),
+                        sideslip_rad: fin.sideslip_rad,
                         ..Default::default()
                     },
                     "",
@@ -2630,6 +1870,7 @@ fn tip_fin_cases(
                     title: title.clone(),
                     side_force_n: loads.side_force_n,
                     rudder_effective_deg: rudder,
+                    sideslip_rad: lateral.sideslip_rad,
                     ..fin.clone()
                 });
                 if loads.side_force_n.abs() > condition.side_force_n.abs() {

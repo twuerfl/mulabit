@@ -6,7 +6,7 @@ only on request (`--apply`, GUI button *Übernehmen*), validated and with
 the previous file kept as `<file>.bak` (`project::save`). Library:
 `mulabit_core::project::optimizer`.
 
-    mulabit project optimize [--apply] [--json] [--list-variables] [--output <file>] p.json
+    mulabit project optimize [--apply] [--json] [--allow-core <zone>] [--list-variables] [--output <file>] p.json
     mulabit schema --project-optimization
 
 ## Design variables
@@ -18,7 +18,7 @@ Per zone, from the zone's own stack:
 | ply count of every `count` layer (a ply group: one ply material at one angle) | whole plies | 0 (group removed, `change_topology`) or 1 … `max_plies_per_group` (default 20) |
 | added ply group: every ply material **of the project** at 0°, ±45°, 90° not yet in the face (balanced fabric E1 = E2: 0° and 45° only) | whole plies, starts at 0 | admitted by the screening (below), at most `max_added_groups_per_zone` (2) per zone |
 | thickness of every core layer | multiples of `core_thickness_step_mm` (default 1 mm) | `core_thickness_min_mm` (2) … `core_thickness_max_mm` (30), or 0: no core, a solid laminate (`change_topology`, discrete stage) |
-| core material of every core layer | the **project's** core materials, ordered by density | categorical (discrete stage only) |
+| core material of every core layer | the **project's** core materials, ordered by density; not those with in-plane stiffness but without strengths (docs/PROJECT.md, `core_materials[]`) | categorical (discrete stage only) |
 | layer with `fixed: true` | none: it stays as entered | – |
 | tapered ply group (layer with a LIVT thickness distribution) | whole plies at every computed station | 1 … max(`max_plies_per_group`, input maximum) |
 
@@ -32,7 +32,8 @@ Per lifting surface (wing, horizontal and vertical tail):
 * **User decisions** (fixed by design, tested): angles of added groups only
   0/±45/90°; only ply and core materials already in the project, never
   from the library; every face keeps at least one ply; a core has at least
-  its smallest thickness or goes altogether, a solid laminate gets no core;
+  its smallest thickness or goes altogether, a solid laminate gets a core only
+  where the user switched it on (`core_allowed_zones`);
   fixed plies stay (docs/PROJECT.md "Fixed plies"); control-surface hinge spars
   stay where they are (control surfaces get no web variables); empty mass
   fixed (below).
@@ -50,6 +51,50 @@ Per lifting surface (wing, horizontal and vertical tail):
   station). The lightest design that holds is taken. Concentrated loads of
   hinges and fittings are not in this check: give such a web its core with
   `fixed: true`.
+* **Core in a solid zone** (`core_allowed_zones`, default none). A solid zone
+  is often solid on purpose, so it stays solid in every stage unless it is
+  listed, as `"<component>/<zone>"`. On the command line `--allow-core <zone>`
+  (repeatable), in MCP the parameter `core_allowed_zones` of `optimize`, in the
+  GUI the tick *Kern erlaubt* of the zone in the selection of the design
+  variables. A listed zone:
+  * The core goes into the middle of the entered laminate: half of the plies on
+    each side, an odd one more outside; a ply group across the middle is
+    divided. Order and surfaces stay as entered, fixed plies stay (a fixed group
+    may lie on both sides of the core). A laminate of one ply gets a second ply
+    of the same kind as inner face (at an angle other than 0/±45/90° there is
+    no such group: no core, remark). Every face keeps a ply. Added groups go next
+    to the core.
+  * Any core material of the project the optimizer may use, from
+    `core_thickness_min_mm` to `core_thickness_max_mm`, ribbon at 0°, with the
+    adhesive of the material.
+  * The move takes for every material and a ladder of thicknesses (ratio
+    `NEW_CORE_THICKNESS_RATIO` = 1.5) the fewest plies that hold, by bisection.
+    The plies go one by one from the thickest group. The lightest of these
+    designs is taken when it is lighter than the solid one; the single steps of
+    the search then refine core and plies.
+  * If the entered design is not feasible and the zone (or a constraint of the
+    whole component) violates, this move comes **before** the continuous stage.
+    That stage cannot see a core that is not there and would pile up plies. A
+    feasible design gets the move in the discrete stage, when no single step
+    helps any more. A new core can go again like any other.
+  * The generic start is computed with a core in all listed zones and in none;
+    the better one counts.
+  * With `rules.symmetric` the middle ply of an odd laminate goes with the core;
+    if it is fixed or tapered no core is possible (remark in the report). With
+    `rules.balanced` only groups balanced by themselves are divided.
+    An even laminate gets no middle ply: as a solid laminate it changes by two
+    plies at a time.
+  * Zones of the fuselage that the carry-through segment shares with another
+    segment (one structure range) can be listed under either name.
+  * Limits: one position of the core per zone; fewer plies are taken as weaker
+    in the bisection; two zones that need a core only together are not found.
+    Nor is a core that saves mass in its zone but needs one ply more in another
+    one, because plies of the solid laminate also carried a stiffness target or
+    supported a neighbour: such a zone stays solid.
+    `change_topology: false` or the zone's `topology` switched off also
+    switches this off (remark).
+  * Unknown zones, zones with a core and zones in `fixed_zones` are errors.
+    `--apply` takes a zone that got its core off the list.
 * **Web positions** move the STEG entry (upper and lower end by the same
   amount) and every EINT boundary on the upper/lower side within
   `ATTACHED_BOUNDARY_PCT` = 2 % chord of the web whose shells on both
@@ -276,7 +321,7 @@ compares the owner's constraints with the split held at the initial value.
 
 | constraint | definition |
 |---|---|
-| strength | per zone the p-norm aggregate of u = j J over all wall points (segment ends) of the zone at all stations and load cases (the section analysis smears every ply group as ±θ); per station for a zone with a tapered group |
+| strength | per zone the p-norm aggregate of u = j J over all wall points (segment ends, and the largest value between them where it exceeds both) of the zone at all stations and load cases (the section analysis smears every ply group as ±θ); per station for a zone with a tapered group |
 | ply strength | per zone the p-norm aggregate of u = j/λ of the governing ply of the zone per station (first-ply failure, docs/PROJECT.md "Per-ply strength") |
 | foreign shells | u = j J of the loaded shells of the owner's decks outside its zones (carry-through floor); the wing also takes the floor points into the zone of the floor stack |
 | buckling | per zone the p-norm aggregate of u = 1/RF over all panels of docs/BUCKLING.md (sandwich λ/j, solid λ; SP-8007 knock-down, cap crippling if switched on); per station for a zone with a tapered group |
@@ -372,7 +417,10 @@ design).
    solved as `subproblem` says, see "Subproblem".
 2. **Admission of added ply groups.** At the continuous optimum every
    candidate group of a zone with a response constraint below RF
-   `SCREENING_ACTIVE_RF` = 1.25 is evaluated with one ply. It is admitted
+   `SCREENING_ACTIVE_RF` = 1.25 is evaluated with one ply, first with all
+   panels predicted; only the candidates that come near the margin there
+   (`ADMISSION_NEAR` = 0.6, per zone one more than can be admitted) are
+   evaluated with the panels of their zone solved. A candidate is admitted
    when its gain of ln RF per kg for such a constraint exceeds that of the
    best existing variable of the zone by `ADMISSION_MARGIN` = 10 % (best
    first, at most `max_added_groups_per_zone`); then the continuous stage
@@ -380,7 +428,8 @@ design).
    at 0.
 3. **Discrete stage.** Round up to whole plies / core steps (web
    positions to the nearest step), repair the taper rules by raising
-   counts, then a deterministic local search on the grid: all single ±1
+   counts, then many steps at a time (see "Many steps at a time"), and from
+   there a deterministic local search on the grid: all single ±1
    moves (ply groups, cores, core materials, web positions); per taper one
    station-wise move down (the stations whose points all stay at RF ≥ 1 in
    the joint step down; as well its
@@ -391,12 +440,14 @@ design).
    their (violation, mass) is predicted to first order from the last
    sensitivities of the continuous stage (no evaluation), eight at a time
    (`RANK_CHUNK`), until one of a chunk improves; the best of the
-   evaluated ones is taken. A local minimum is still confirmed on all
-   neighbours. The prediction only sets the order, never a decision. When none improves, swaps of one step of a
+   evaluated ones is taken. This prediction only sets the order. Single
+   steps, swaps and trades that the model of the neighbourhood puts clearly
+   outside the constraints are not evaluated ("Convergence and limits").
+   When none improves, swaps of one step of a
    heavy ply/core variable for one step of a lighter one; then *trades*: one
    step less of such a variable together with the next heavier core material
    of a zone or one ply more of a tapered group (all stations or the inboard
-   half). Before the swaps the solid laminate is tried ("Solid or sandwich"). A web that buckles as soon as any skin loses a ply holds all skins;
+   half). Before the swaps a core in the listed solid zones and the solid laminate are tried ("Core in a solid zone", "Solid or sandwich"). A web that buckles as soon as any skin loses a ply holds all skins;
    only both changes together help. At a feasible design heavier neighbours
    and those against a linear row are not evaluated, the others only up to
    the first violated constraint, starting at the station that failed last;
@@ -422,7 +473,10 @@ design).
    the lay-up: a design on a thin margin can violate a constraint under
    its own loads. Every component that was feasible is therefore evaluated
    once more with the loads of the optimized project; if it violates a
-   constraint, the discrete search repairs it from there, one step at a
+   constraint, it is repaired from there. First with the model of the
+   neighbourhood ("Many steps at a time") in the environment with the
+   smallest margin; its design is taken if it holds in all environments.
+   Otherwise the discrete search repairs it one step at a
    time, each the one with the largest decrease of the violation per added
    mass (among the eight predicted best, as in step 3; then the next
    eight), and stops at the first feasible design (at most
@@ -430,6 +484,64 @@ design).
    remark in the report). The earlier repair took every improving step at
    once and left a wing of 32.6 kg where 22.0 kg had been feasible. The
    project is run again (at most `LOAD_UPDATE_PASSES` = 3 times).
+
+### Many steps at a time
+
+At a grid design every free variable is evaluated once with one step down and
+once with one step up (a taper: all stations together), the panels of the
+changed zone solved, the others predicted. The change of ln(1/RF) of every point
+of every constraint is kept, and the sum over the steps is a model of all
+combinations (`search/surrogate.rs`). In the model, without evaluations, the
+search repairs the design if it violates something, then takes steps, taper
+ranges and pairs of one step down and one up as long as they save mass. If
+that finds nothing, it forces one step down after the other and repairs it
+elsewhere. Bounds, taper and manufacturing rules are exact.
+
+The proposal gets **one complete evaluation**, and only that decides. If it is
+not better, what the model missed at the violated points is added and the number
+of steps allowed is halved (not below `LEAST_TRUST` = 4). No variable goes
+further than `TRUST_STEPS` = 3 from the design of the model; when nothing more is
+found, the model is made again at the design reached. Web positions stay with
+the single steps. Every proposal and every new model counts against
+`max_search_iterations`, every design against `max_evaluations`. The search in
+the model runs in parallel; its result does not depend on the number of threads.
+With made-up changes for the 110 variables of the Starship wing one round of it
+took 0.3 s on 8 threads.
+
+The search before 2026-12-28 and the present one (with the shortcuts under "Panels that
+cannot decide") running at the same time on a loaded machine, one run each:
+
+| Case | CPU s before | CPU s after | evaluations | mass per half [kg] |
+|---|---|---|---|---|
+| Legacy wing, sized | 406 | 217 | 152 → 222 | 12.635 → 12.561 |
+| V-tail wing, sized | 1008 | 462 | 136 → 146 | 22.914 → 22.692 |
+| Starship wing, 3 zones free | 844 | 413 | 261 → 233 | 119.794 → 119.553 |
+| Starship wing, 5 zones free | 1208 | 550 | 348 → 338 | 119.794 → 118.237 |
+| Legacy without the wing | 481 | 206 | 484 → 543 | every component the same |
+| Starship canard | 320 | 336 | 101 → 175 | 22.171 → 19.862 |
+
+Other components, the search of 9040c07 (2026-12-27) against the present one, in
+the same way:
+
+| Case | start | CPU s before | CPU s after | evaluations | mass per half [kg] |
+|---|---|---|---|---|---|
+| V-tail surface | input | 355 | 200 | 82 → 100 | 3.809 → 3.749 |
+| | generic | 405 | 307 | 218 → 184 | 3.809 → 3.746 |
+| V-tail forward fuselage | input | 363 | 202 | 92 → 95 | 3.558, same |
+| | generic | 291 | 195 | 223 → 157 | 3.548 → 3.543 |
+| V-tail wing flap | input | 128 | 105 | 49 → 51 | 3.523, same |
+| | generic | 145 | 123 | 91 → 102 | 3.523, same |
+| Legacy rear fuselage | generic | 319 | 173 | 140 → 148 | 10.788, same |
+
+The whole Starship wing (110 free variables, from the lay-up before the
+optimization of 2026-12-27): 8126 → 2557 evaluations, 7537 → 2094 CPU s for the
+whole command, 118.139 → 116.588 kg per half. It took 529 s on a machine with a
+mean load of 15 on 8 threads, about half of which it got; on an idle machine it
+was not measured. The runs of the two searches were not made at the same time.
+
+`confirm_all_neighbours` found nothing lighter in three of the cases of the first
+table (Legacy 222, V-tail 171, Starship with 5 zones 469 evaluations; on the
+Legacy wing nothing had been left out).
 
 ### Starting design
 
@@ -450,6 +562,9 @@ The generic start:
    webs where they are. The lightest level that holds every constraint counts.
 3. Every zone goes alone to the lowest level at which the component still holds.
    If the zones do not hold together, all go up again level by level.
+
+A component whose plies are all fixed is not optimized with either start: enter a
+free ply group in the zone that is too thin.
 
 Fixed plies, deselected variables and the limits of the settings hold as usual. If
 no level holds, the one closest to the constraints is the start. Steps 2 and 3 cost
@@ -474,8 +589,22 @@ and passed as a design without mass).
 ### Convergence and limits
 
 A component has **converged** when its design holds every constraint and no
-single step, no combination of them and no swap of two steps makes it
-lighter. Two limits end the search before that, both per component:
+single step, no combination of them, no swap and no trade **that the search
+evaluated** makes it lighter. Not evaluated are the neighbours that the model of
+the neighbourhood ("Many steps at a time") puts clearly outside the constraints:
+single steps with a predicted RF below 1/1.005, their own zone solved, and swaps
+and trades with a predicted ln(1/RF) above `RULED_OUT` = 0.03. This concerns
+the mass, never the safety: the design a search ends with is always solved
+completely. In a test on four wings 195 of 204 swaps and trades were ruled out,
+none of them lighter; the model was wrong by up to 0.2 there, so this is no
+proof.
+
+`"confirm_all_neighbours": true` (default false; in the GUI "Confirm all
+neighbouring designs") evaluates these neighbours too before the search ends. If
+one is lighter, the search goes on from it. This costs up to one evaluation per
+swap and trade, whose number grows with the square of the number of variables.
+
+Two limits end the search before that, both per component:
 `max_iterations` (25, continuous stage), `max_search_iterations` (100,
 discrete search; the Starship canard needs more than 25) and
 `max_evaluations` (1500, both together). The examples need at most
@@ -583,7 +712,8 @@ below). It is used
   evaluated completely. A mode kept gives an upper bound of the buckling load, so
   that a prediction rather lets a design pass than rejects it wrongly.
 
-No design is accepted on a prediction. Measured on an idle machine:
+No design is accepted on a prediction in the discrete search, and the design a
+search ends with is always solved completely. Measured on an idle machine:
 
 | Case | before | after |
 |---|---|---|
@@ -593,8 +723,40 @@ No design is accepted on a prediction. Measured on an idle machine:
 | Legacy wing from the applied design | 45 s | 32 s, same design |
 | whole Starship wing (3000 evaluations, the limit) | about 1100 s | 640 s |
 
+**Panels that cannot decide** (2026-12-28). Most panels solved have a large
+reserve. Two uses keep the prediction for them:
+
+* The trial designs of the continuous stage (`PanelSolve::Decide`): a panel
+  whose predicted reserve factor is above `DECIDED_RF` = 1.5, whose plate factor
+  has moved by less than `DECIDED_CHANGE` = 0.2 (in ln) since it was solved and
+  that has the same layers keeps the prediction and its record. The
+  sensitivities at such a design predict it too, so that a difference quotient
+  never mixes a solution with a prediction. The prediction keeps the governing
+  case and mode and can be well too high (up to 1.41 times, one ply on the
+  Legacy box skin); a trial design is therefore never a result.
+* The report of what stops one step less (`PanelSolve::Explain`): the panels of
+  the changed zone and every panel with a predicted reserve factor below 1.5 are
+  solved, so the reserve factors named in the report are those of solutions. A
+  step that holds is evaluated completely, in all environments. Steps of a web
+  position are solved completely.
+
+An evaluation builds only the decks it needs (its own, the carry-through and the
+floor), and the shear centre that the beam axis follows comes from one load case:
+it depends on walls and cells, not on the loads.
+
+Old and new search running at the same time on a loaded machine, wing alone
+(the same final project file in the first four cases; one run each):
+
+| Case | CPU s before | CPU s after | mass per half |
+|---|---|---|---|
+| Legacy wing, sized | 416 | 178 | 12.635 kg, same |
+| V-tail wing, sized | 1026 | 585 | 22.914 kg, same |
+| Starship wing, three zones free | 888 | 445 | 119.794 kg, same |
+| Starship wing, five zones free | 1266 | 528 | 119.794 kg, same |
+| Legacy wing, former lay-up | 1359 | 943 | 13.778 -> 13.771 kg |
+
 `optimizer.sensitivities`: `"finite_difference"` (default: the panels of the
-changed zone solved, the reference) or `"analytic"` (faster, but it may
+changed zone solved, but for those above; the reference) or `"analytic"` (faster, but it may
 end at a heavier design, see the comparison below). One evaluation of a design
 spends ~95 % of its time in the Ritz buckling solves (Legacy wing:
 0.82 s of 0.86 s, the decks and section analysis 0.03 s), so the
@@ -642,7 +804,9 @@ analytic mode removes the eigenvalue solves from the perturbed designs:
   membrane loads of the panels: **dN/dp is included**, the load term
   λ qᵀ dG q from the change of the governing case's load), predicts every
   plate factor as λ · exp(d ln λ) at the base's governing load case and
-  shear direction (knock-down γ from the new A, D) and evaluates the
+  shear direction (knock-down γ from the new A, D and the new loads of the
+  case, by the same rule as in the solution, so that the prediction at the
+  unchanged design is the solution) and evaluates the
   closed-form modes (wrinkling, dimpling, cap crippling, column buckling
   of the caps) exactly at that case. A panel without a record is solved.
   The difference quotient over the one-ply step is then the analytic
@@ -652,8 +816,8 @@ analytic mode removes the eigenvalue solves from the perturbed designs:
   redistribution with it).
 * **Web positions** move the section geometry and the panel widths:
   they keep a full evaluation per step.
-* The candidate designs of the continuous stage are recorded (the next
-  base); in the discrete stage see above. Linearized
+* The trial designs of the continuous stage are recorded (the next
+  base, also of the admission); in the discrete stage see above. Linearized
   evaluations count as evaluations (`max_evaluations`).
 * When `max_evaluations` leaves no room for the discrete stage, the
   reported design (the rounded continuous optimum) is still evaluated,
@@ -688,9 +852,24 @@ bay torque split (2026-12-15, one run after the other; both feasible):
 
 Here the continuous stage of the wing stops much earlier with `analytic`
 (main web at 30.5 % instead of 35 % chord), and the local search does not
-recover it: 1.8 kg heavier. The cause is not investigated. Both modes stay
-below 10 minutes, so the lighter and more reliable one,
+recover it: 1.8 kg heavier. The cause was not investigated at that time. Both
+modes stay below 10 minutes, so the lighter and more reliable one,
 `finite_difference`, is the default.
+
+Both tables were measured with a defect of the analytic mode, corrected on
+2026-12-27: the prediction took the axial knock-down for curved panels in shear
+without compression, so that their gradients started at a wrong value. Whether
+this caused the difference above is not shown. The Legacy wing alone (current
+input, webs fixed, 8 threads):
+
+| sensitivities | wing | continuous stage | evaluations |
+|---|---|---|---|
+| `analytic`, before | 13.078 → 13.339 kg | iteration limit (25) | 253 |
+| `analytic`, corrected | 13.078 → 13.350 kg | converged after 22 iterations | 205 |
+| `finite_difference` | 13.078 → 13.350 kg | converged after 22 iterations | 205 |
+
+(The input violates its limits, so the mass rises.) One wing is no proof for
+other projects; the default stays.
 
 **Time per component** (2026-12-16, 8 threads, default settings, after the
 buckling solver was made faster; limit: 5 minutes per component, the total
@@ -765,7 +944,9 @@ on the hand-checked case).
   "core_thickness_step_mm": 1.0, "core_thickness_min_mm": 2.0,
   "core_thickness_max_mm": 30.0, "max_plies_per_group": 20,
   "max_iterations": 25, "max_search_iterations": 100, "max_evaluations": 1500,
+  "confirm_all_neighbours": false,
   "fixed_zones": ["wing/spar_web"],
+  "core_allowed_zones": ["wing/rear_web"],
   "inactive_variables": ["wing/spar_cap/plies/1", "wing/web/2"],
   "excluded_checks": ["crippling"],
   "move_webs": true, "spar_position_range_pct": 5.0,
@@ -811,9 +992,11 @@ Listing (default) or JSON (`--json`, schema
   either way; `tapers`: per tapered group the plies per station before →
   after and the proposed LIVT distribution; per component the added ply
   groups;
+* `added_cores`: the solid zones that got a core, with material and thickness;
 * `stacks`: the changed or added stacks of the proposal.
 
-**Apply.** A zone whose stack is used only by itself gets the new stack in place; otherwise a new stack
+**Apply.** A zone whose stack is used only by itself gets the new stack in place; otherwise (another zone, window
+posts, a pressure bulkhead, a sill flange or, outside the wing, the carry-through floor uses it too) a new stack
 `<component>_<zone>` (label "… (optimiert)") is added and the zone points
 to it. Web positions go into the component's spar lines
 (`box_layout`) or its `webs` and `partition` steps, the tapers into its `linear_distributions` (the deck geometry
@@ -845,13 +1028,28 @@ loaded zones became solid, the large skins stayed sandwich with cores of 3 to 8 
 
 Carbon fabric, carbon UD and two honeycombs (48 and 32 kg/m³) with minimum
 face thicknesses of 0.4 mm outside and 0.2 mm inside (decision of the user).
+With the corrected checks of panels, wrinkling, webs and fuselage loads
+(2026-12-27): Legacy 51.16 kg, VariEze 28.30 kg; six thin solid webs and one hinge
+spar needed a core. In the Legacy the start decided: the box skin of the wing is
+also the floor of the carry-through, and the wing is sized with the fuselage as
+entered. From the former lay-ups the run ended at 53.26 kg with one ply more in that
+skin, from stronger cockpit walls without this ply at 51.58 kg. The search changes
+one or two groups at a time and `max_plies_per_group` limits each: by hand, UD in
+place of fabric in two fuselage zones of the Legacy saved another 0.42 kg, and
+±45° fabric in place of UD at +45° in the canard nose skin of the VariEze 0.08 kg.
+Sized again with the faster search (2026-12-28), two runs each on a loaded machine
+(run times as the optimizer reports them): Legacy 51.01 kg in 61 and 67 s, its wing
+spar cap became lighter; VariEze 28.28 kg in 73 and 84 s.
 "Glass" is the earlier sizing with glass fabric, the Legacy with the same
 honeycombs, the other two with PVC foam. The runs started from designs that
 met every constraint; evaluations and times are the sums of the runs.
 
 The Starship has a variant in the same materials
-(`examples/starship/STARSHIP_OPTIMIZED_PROJECT.json`, 422 kg with both halves and adhesive, feasible; its
-wing stopped at the evaluation limit). With 18 wing zones the start decides:
+(`examples/starship/STARSHIP_OPTIMIZED_PROJECT.json`, 476.2 kg with both halves
+and adhesive, feasible; before 489.2 kg, when its wing needed raised limits to converge;
+they are still in the file, 15000 evaluations). It was sized 2026-12-28 in two runs of
+937 and 442 s on a loaded machine. The V-tail four-seater weighs 94.18 kg (before 95.66 kg; 2026-12-28, two
+runs of 269 and 302 s on a loaded machine). With 18 wing zones the start decides:
 from a heavy feasible start the wing ended at 168.5 kg, from a start trimmed
 to the zone margins at 130.8 kg.
 
@@ -911,7 +1109,8 @@ remark).
 * **Appearing panels.** A wall run counts as a plate from a width of 10
   stack thicknesses (`MIN_PANEL_WIDTH_PER_THICKNESS`, docs/BUCKLING.md).
   When a skin gets thinner, a run crosses this limit and its buckling
-  constraint appears at once, possibly violated: in the Legacy forward
+  constraint appears at once, possibly violated (the face checks of a
+  sandwich hold on both sides of the limit): in the Legacy forward
   fuselage two carry-through skin runs (station 2.447 m, 156.5 mm) at
   15.65 mm thickness with RF 0.97. No sensitivity can foresee the jump;
   the trust region shrinks until the continuous stage stops there

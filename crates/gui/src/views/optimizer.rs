@@ -17,7 +17,7 @@ use mulabit_core::project::optimizer::selection::{self, SelectionEntry, Selectio
 use mulabit_core::project::optimizer::{
     self, Governing, Optimization, OptimizationReport, Progress,
 };
-use mulabit_core::project::{Project, StartDesign, SubproblemMethod};
+use mulabit_core::project::{layup, Project, StartDesign, SubproblemMethod};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -765,6 +765,54 @@ pub fn set_active(project: &mut Project, ids: &[String], active: bool) {
     settings.inactive_variables = list;
 }
 
+/// Is the zone "<component>/<zone>" a solid laminate? None: no such zone.
+fn is_solid(project: &Project, component: &str, zone: &str) -> Option<bool> {
+    let owners = layup::zone_owners(project);
+    let owner = owners.iter().find(|o| o.key == component)?;
+    let zone = owner.zones.iter().find(|z| z.name == zone)?;
+    let stack = layup::stack(project.laminates.as_ref()?, &zone.stack)?;
+    Some(stack.layers.iter().all(|l| l.core.is_none()))
+}
+
+/// Let the optimizer add a core to a solid zone, or not
+/// (`optimizer.core_allowed_zones`).
+fn set_core_allowed(project: &mut Project, zone: &str, allowed: bool) {
+    let settings = project.optimizer.get_or_insert_with(Default::default);
+    settings.core_allowed_zones.retain(|z| z != zone);
+    if allowed {
+        settings.core_allowed_zones.push(zone.to_string());
+    }
+}
+
+/// The tick "may get a core" of a solid zone (off by default); also shown for
+/// a listed zone that has a core by now, to take the entry back.
+fn core_checkbox(
+    ui: &mut egui::Ui,
+    project: &Project,
+    (component, zone, fixed): (&str, &str, bool),
+    cores: &mut Vec<(String, bool)>,
+) {
+    let key = format!("{component}/{zone}");
+    let settings = project.optimizer.as_ref();
+    let mut allowed = settings.is_some_and(|o| o.core_allowed_zones.contains(&key));
+    let possible = is_solid(project, component, zone) == Some(true);
+    if !possible && !allowed {
+        return;
+    }
+    let topology = settings.is_none_or(|o| o.change_topology);
+    let text = RichText::new(tr("Kern erlaubt")).small().weak();
+    let enabled = allowed || topology && !fixed;
+    let response = ui.add_enabled(enabled, egui::Checkbox::new(&mut allowed, text));
+    if response
+        .on_hover_text(tr(
+            "Der Optimierer darf in diesem Volllaminat einen Kern vorsehen, wenn es dadurch leichter wird oder erst trägt. Ohne Haken bleibt die Zone massiv. Gespeichert als optimizer.core_allowed_zones.",
+        ))
+        .changed()
+    {
+        cores.push((key, allowed));
+    }
+}
+
 /// The checks that are constraints of the optimization, one checkbox each
 /// (unchecked: `optimizer.excluded_checks`). Returns true when the project
 /// changed.
@@ -815,7 +863,23 @@ fn method_section(ui: &mut egui::Ui, project: &mut Project) -> bool {
             StartDesign::Input
         };
     }
-    changed || start_changed
+    let mut confirm = project
+        .optimizer
+        .as_ref()
+        .is_some_and(|o| o.confirm_all_neighbours);
+    let confirm_changed = ui
+        .checkbox(&mut confirm, tr("Alle Nachbarentwürfe bestätigen"))
+        .on_hover_text(tr(
+            "Rechnet am Ende jeden Nachbarentwurf (ein Schritt weniger oder ein Tausch zweier Schritte) nach, auch die, die das Modell der Suche deutlich außerhalb der Nebenbedingungen sieht; dauert länger. Der Endentwurf wird immer vollständig gerechnet. Gespeichert als optimizer.confirm_all_neighbours.",
+        ))
+        .changed();
+    if confirm_changed {
+        project
+            .optimizer
+            .get_or_insert_with(Default::default)
+            .confirm_all_neighbours = confirm;
+    }
+    changed || start_changed || confirm_changed
 }
 
 fn checks_section(ui: &mut egui::Ui, project: &mut Project) -> bool {
@@ -894,6 +958,7 @@ fn selection_section(ui: &mut egui::Ui, project: &mut Project, open: bool) -> bo
         (a + ca, t + ct)
     });
     let mut toggles: Vec<(Vec<String>, bool)> = Vec::new();
+    let mut cores: Vec<(String, bool)> = Vec::new();
     let mut settings = project.optimizer.clone().unwrap_or_default();
     let mut masters_changed = false;
     egui::CollapsingHeader::new(trf!(
@@ -999,6 +1064,7 @@ fn selection_section(ui: &mut egui::Ui, project: &mut Project, open: bool) -> bo
                                 for e in &zone_entries {
                                     entry_checkbox(ui, e, project, &mut toggles);
                                 }
+                                core_checkbox(ui, project, (component, zone, fixed), &mut cores);
                             });
                         }
                         let webs: Vec<&SelectionEntry> = entries
@@ -1027,7 +1093,10 @@ fn selection_section(ui: &mut egui::Ui, project: &mut Project, open: bool) -> bo
     for (ids, active) in &toggles {
         set_active(project, ids, *active);
     }
-    masters_changed || !toggles.is_empty()
+    for (zone, allowed) in &cores {
+        set_core_allowed(project, zone, *allowed);
+    }
+    masters_changed || !toggles.is_empty() || !cores.is_empty()
 }
 
 #[cfg(test)]
@@ -1038,6 +1107,23 @@ mod tests {
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/legacy/LEGACY_PROJECT.json");
         mulabit_core::project::from_json(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    /// The tick of a solid zone writes the setting and takes it back; the
+    /// file keeps it.
+    #[test]
+    fn a_core_is_allowed_per_solid_zone() {
+        let mut project = legacy();
+        assert_eq!(is_solid(&project, "wing/aileron", "hinge_spar"), Some(true));
+        assert_eq!(is_solid(&project, "wing", "box_skin"), Some(false));
+        set_core_allowed(&mut project, "wing/aileron/hinge_spar", true);
+        assert!(mulabit_core::project::validate(&project).is_empty());
+        let text = mulabit_core::project::to_json(&project);
+        let mut saved = mulabit_core::project::from_json(&text).unwrap();
+        let zones = |p: &Project| p.optimizer.as_ref().unwrap().core_allowed_zones.clone();
+        assert_eq!(zones(&saved), ["wing/aileron/hinge_spar"]);
+        set_core_allowed(&mut saved, "wing/aileron/hinge_spar", false);
+        assert!(zones(&saved).is_empty());
     }
 
     #[test]
@@ -1075,14 +1161,14 @@ mod tests {
             fixed_zones: vec!["wing".into()],
             ..Default::default()
         });
-        set_active(&mut whole, &["wing/rear_web/plies/2".into()], true);
+        set_active(&mut whole, &["wing/rear_web/core_thickness/2".into()], true);
         assert!(mulabit_core::project::validate(&whole).is_empty());
         let active: Vec<String> = selection::catalog(&whole)
             .into_iter()
             .filter(|e| e.component == "wing" && e.active())
             .map(|e| e.id)
             .collect();
-        assert_eq!(active, ["wing/rear_web/plies/2"]);
+        assert_eq!(active, ["wing/rear_web/core_thickness/2"]);
         // all on again: the list is empty and not written
         let ids: Vec<String> = rear.iter().map(|e| e.id.clone()).collect();
         set_active(&mut project, &ids, true);

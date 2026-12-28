@@ -7,7 +7,8 @@ use crate::trf;
 
 pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
     ui.heading(tr("Parameter"));
-    let model = &app.run_options.params.model;
+    let params = app.deck_params();
+    let model = &params.model;
     ui.label(trf!(
         "Luftdichte ρ = {:.5} kg/m³ ({})   g = {} m/s²",
         "Air density ρ = {:.5} kg/m³ ({})   g = {} m/s²",
@@ -18,7 +19,7 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
         },
         model.gravity_m_per_s2
     ));
-    let strength = &app.run_options.params.strength;
+    let strength = &params.strength;
     ui.label(trf!(
         "Festigkeit: Sicherheitsfaktor j = {} auf die sicheren Lasten, Anzeige {} ({})",
         "Strength: safety factor j = {} on the limit loads, shown as {} ({})",
@@ -27,11 +28,16 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
         strength.margin.formula()
     ))
     .on_hover_text(super::margin_hover(strength));
+    if app.project_of_deck().is_some() {
+        ui.label(tr(
+            "Festigkeitseinstellungen aus der Projektdatei, wie auf allen Projektseiten",
+        ));
+    }
     ui.weak(tr(
         "Einheiten und Herkunft: docs/PARAMETERS.md. Ändern über eine TOML-Datei.",
     ));
     ui.separator();
-    let mut text = app.run_options.params.to_toml();
+    let mut text = params.to_toml();
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {

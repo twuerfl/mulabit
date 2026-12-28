@@ -16,6 +16,7 @@ use mulabit_core::aero::polar::cache::{self, Coefficients};
 use mulabit_core::aero::polar::{self, Contour, Flap, Flow};
 use mulabit_core::project::airfoil_files;
 use mulabit_core::project::airfoils::{self, thickness_ratio, Use};
+use mulabit_core::project::definition_edit::{self, DefinitionKind};
 use mulabit_core::project::section_values;
 use mulabit_core::project::{Airfoil, AirfoilStation, ParentComponent, Project};
 use std::path::Path;
@@ -324,27 +325,12 @@ fn list(ui: &mut egui::Ui, project: &Project, uses: &[Use], shown: &mut usize) {
     }
 }
 
-/// A name not yet in `airfoils`: `name`, else with a number.
-fn free_name(project: &Project, name: &str) -> String {
-    let taken = |n: &str| project.airfoils.iter().any(|a| a.name == n);
-    if !taken(name) {
-        return name.to_string();
-    }
-    (2..)
-        .map(|k| format!("{name} ({k})"))
-        .find(|n| !taken(n))
-        .unwrap_or_default()
-}
-
-/// Puts `airfoil` into the project under a free name.
-fn add_airfoil(app: &mut MulabitApp, mut airfoil: Airfoil) {
-    let Some(project) = app.project.as_ref().map(|s| s.built.input_project()) else {
-        return;
-    };
-    airfoil.name = free_name(project, &airfoil.name);
-    let name = airfoil.name.clone();
+/// Puts `airfoil` into the project under a free name and selects it in the
+/// list of definitions.
+fn add_airfoil(app: &mut MulabitApp, airfoil: Airfoil) {
+    let mut name = String::new();
     let added = app.edit_project(None, |p| {
-        p.airfoils.push(airfoil);
+        name = definition_edit::add_airfoil(p, airfoil);
         true
     });
     if added {
@@ -356,6 +342,7 @@ fn add_airfoil(app: &mut MulabitApp, mut airfoil: Airfoil) {
             ),
             false,
         ));
+        app.definitions.select(DefinitionKind::Airfoil, name);
     }
 }
 
@@ -383,66 +370,43 @@ fn import_airfoil(app: &mut MulabitApp, path: &Path) {
     }
 }
 
-/// The airfoils of the project: new ones and those no station uses.
+/// A new airfoil: NACA four-digit or from a coordinate file.
+pub(super) fn new_airfoil(ui: &mut egui::Ui, app: &mut MulabitApp) {
+    ui.horizontal(|ui| {
+        ui.label("NACA");
+        ui.add(egui::TextEdit::singleline(&mut app.airfoils.naca).desired_width(48.0));
+        if ui
+            .button(tr("anlegen"))
+            .on_hover_text(tr("vierstellige Reihe, z. B. 2412"))
+            .clicked()
+        {
+            let code = app.airfoils.naca.clone();
+            add_naca(app, &code);
+        }
+    });
+    if ui
+        .button(tr("Koordinatendatei importieren …"))
+        .on_hover_text(tr(
+            "Selig- oder Lednicer-Format (.dat), wie UIUC-Datenbank und XFOIL",
+        ))
+        .clicked()
+    {
+        let dialog = app
+            .background
+            .file_dialog()
+            .add_filter(tr("Profilkoordinaten"), &["dat", "txt", "csv"]);
+        app.choose_path(dialog, crate::background::PathChoice::Open, import_airfoil);
+    }
+}
+
+/// The airfoils of the project: the list of the definitions and new ones.
 fn project_airfoils(ui: &mut egui::Ui, app: &mut MulabitApp, project: &Project) {
     egui::CollapsingHeader::new(tr("Profile des Projekts"))
         .id_salt("airfoils_of_the_project")
         .show(ui, |ui| {
-            let used = |name: &str| {
-                [
-                    ParentComponent::Wing,
-                    ParentComponent::HorizontalTail,
-                    ParentComponent::VerticalTail,
-                ]
-                .iter()
-                .any(|c| stations(project, *c).iter().any(|s| s.airfoil == name))
-            };
-            let mut removed = None;
-            for airfoil in &project.airfoils {
-                ui.horizontal(|ui| {
-                    ui.label(&airfoil.name);
-                    if !used(&airfoil.name)
-                        && ui
-                            .small_button("🗑")
-                            .on_hover_text(tr("Profil löschen (keine Station nutzt es)"))
-                            .clicked()
-                    {
-                        removed = Some(airfoil.name.clone());
-                    }
-                });
-            }
-            if let Some(name) = removed {
-                app.edit_project(None, |p| {
-                    p.airfoils.retain(|a| a.name != name);
-                    true
-                });
-            }
+            super::definitions::list(ui, app, project, DefinitionKind::Airfoil);
             ui.separator();
-            ui.horizontal(|ui| {
-                ui.label("NACA");
-                ui.add(egui::TextEdit::singleline(&mut app.airfoils.naca).desired_width(48.0));
-                if ui
-                    .button(tr("anlegen"))
-                    .on_hover_text(tr("vierstellige Reihe, z. B. 2412"))
-                    .clicked()
-                {
-                    let code = app.airfoils.naca.clone();
-                    add_naca(app, &code);
-                }
-            });
-            if ui
-                .button(tr("Koordinatendatei importieren …"))
-                .on_hover_text(tr(
-                    "Selig- oder Lednicer-Format (.dat), wie UIUC-Datenbank und XFOIL",
-                ))
-                .clicked()
-            {
-                let dialog = app
-                    .background
-                    .file_dialog()
-                    .add_filter(tr("Profilkoordinaten"), &["dat", "txt", "csv"]);
-                app.choose_path(dialog, false, import_airfoil);
-            }
+            ui.add_enabled_ui(app.project_locked().is_none(), |ui| new_airfoil(ui, app));
         });
 }
 
@@ -679,6 +643,7 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
         ui.weak(source);
     }
     station_editor(ui, app, &project, used);
+    super::section_values::show(app, ui, &project);
 
     let at_vc = section_values::reynolds(&project, used.chord_m);
     let own = at_vc.unwrap_or(DEFAULT_REYNOLDS);

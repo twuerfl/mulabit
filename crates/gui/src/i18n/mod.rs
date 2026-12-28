@@ -17,8 +17,11 @@
 
 mod aircraft;
 mod common;
+mod definitions;
+mod input_tables;
 mod input_views;
 mod output_views;
+mod project_editing;
 mod section;
 
 use std::collections::HashMap;
@@ -78,12 +81,15 @@ pub fn set_lang(lang: Lang) {
 }
 
 /// All translation tables (German key, English text).
-const TABLES: [&[(&str, &str)]; 5] = [
+const TABLES: [&[(&str, &str)]; 8] = [
     common::TABLE,
     input_views::TABLE,
     output_views::TABLE,
     section::TABLE,
     aircraft::TABLE,
+    project_editing::TABLE,
+    definitions::TABLE,
+    input_tables::TABLE,
 ];
 
 /// Lookup German -> English, built once.

@@ -19,9 +19,20 @@
 //! * [`layup`]: lay-up zones from ply/core stacks (SCHI/SCHA generation,
 //!   ABD, minimum lay-up),
 //! * [`layup_edit`]: changes of the stacks by hand (GUI),
+//! * [`condition_edit`]: changes of the material data sets and environments
+//!   by hand (GUI),
+//! * [`definition_edit`]: names of the stacks, airfoils, materials, mass
+//!   cases, points, speeds, load cases ...: used by, copy, rename, delete,
+//!   choices, unknown names,
+//! * [`table_edit`]: rows of the input tables by hand (GUI),
+//! * [`new_project`]: a new project from a template,
+//! * [`cross_section_edit`]: named cross sections of the fuselage by hand
+//!   (GUI),
+//! * [`profile_edit`]: named cap profiles by hand (GUI),
 //! * [`geometry_edit`]: changes of planform, ribs, webs, frames and cutouts
 //!   by hand (GUI),
 //! * [`frames`]: ribs and frames (panel boundaries, load introduction),
+//! * [`frame_rings`]: frames with a profile (ring mass, bending stiffness),
 //! * [`fuselage_segments`]: the forward and rear fuselage cantilevers
 //!   derived from the structure over the whole length,
 //! * [`pressurization`]: cabin pressure between the pressure bulkheads,
@@ -46,13 +57,18 @@ pub mod build;
 pub mod canard;
 pub mod carry_through;
 pub mod checks;
+pub mod condition_edit;
 pub mod control;
 pub mod critical;
+pub mod cross_section_edit;
 pub mod damage_tolerance;
+pub mod definition_edit;
 pub mod derive;
 pub mod drag;
+pub mod drag_fit;
 pub mod environment;
 pub mod flight_modes;
+pub mod frame_rings;
 pub mod frames;
 pub mod fuel;
 pub mod fuselage_mass;
@@ -69,11 +85,14 @@ pub mod masses;
 pub mod maximum_lift;
 pub mod model;
 pub mod modes;
+pub mod new_project;
 pub mod optimizer;
+mod owner;
 pub mod performance;
 pub mod ply_strength;
 pub mod pressure_bulkhead;
 pub mod pressurization;
+pub mod profile_edit;
 pub mod regulation;
 pub mod section_values;
 pub mod shear_center;
@@ -83,6 +102,7 @@ pub mod stability;
 pub mod stiffness;
 pub mod summary;
 pub mod sweep;
+pub mod table_edit;
 pub mod tip_fins;
 pub mod window_row;
 
@@ -695,6 +715,16 @@ pub fn validate(project: &Project) -> Vec<InputError> {
             "components.fuselage.segments",
             &mut error,
         );
+        cross_section_rules(fuselage, &mut error);
+        unique(
+            fuselage
+                .cross_sections
+                .iter()
+                .map(|s| s.name.as_str())
+                .collect(),
+            CROSS_SECTIONS_PATH,
+            &mut error,
+        );
         let range = derive::SHAPE_FACTOR_RANGE;
         for (i, point) in fuselage.height.iter().enumerate() {
             for (key, factor) in [
@@ -747,6 +777,7 @@ pub fn validate(project: &Project) -> Vec<InputError> {
     if let Some(p) = &aero.drag_penalty {
         for (name, value) in [
             ("fraction", p.fraction),
+            ("induced_fraction", p.induced_fraction.unwrap_or(0.0)),
             ("landing_gear_area_m2", p.landing_gear_area_m2),
             ("other_area_m2", p.other_area_m2),
         ] {
@@ -757,6 +788,9 @@ pub fn validate(project: &Project) -> Vec<InputError> {
                 );
             }
         }
+    }
+    if let Some(m) = &aero.drag_measurements {
+        drag_fit::validate(m, &mut error);
     }
     if let Some(p) = &project.performance {
         let positive = |v: f64| v.is_finite() && v > 0.0;
@@ -772,13 +806,23 @@ pub fn validate(project: &Project) -> Vec<InputError> {
                 "must be > 0".into(),
             );
         }
-        if let model::PowerLapse::DensityPower(n) = p.power_lapse {
-            if !positive(n) {
+        match p.power_lapse {
+            model::PowerLapse::DensityPower(n) if !positive(n) => error(
+                "performance.power_lapse.density_power",
+                "must be > 0".into(),
+            ),
+            model::PowerLapse::FlatRated {
+                up_to_altitude_m,
+                density_power,
+            } if !(positive(density_power)
+                && (0.0..=crate::consts::ISA_TROPOPAUSE).contains(&up_to_altitude_m)) =>
+            {
                 error(
-                    "performance.power_lapse.density_power",
-                    "must be > 0".into(),
-                );
+                    "performance.power_lapse.flat_rated",
+                    "density_power must be > 0, up_to_altitude_m between 0 and 11000 m".into(),
+                )
             }
+            _ => {}
         }
         if !(0.0..=crate::consts::ISA_TROPOPAUSE).contains(&p.cruise_altitude_m) {
             error(
@@ -1168,6 +1212,102 @@ pub const MAX_TIP_FIN_CANT_DEG: f64 = 60.0;
 
 /// Largest toe angle of a wing-tip fin [deg]: range of the linear lift.
 pub const MAX_TIP_FIN_TOE_DEG: f64 = 15.0;
+
+/// Path of the named cross sections in the project file.
+const CROSS_SECTIONS_PATH: &str = "components.fuselage.cross_sections";
+
+/// Largest size of a named cross section (half width, half height) [m]: the
+/// bound of the fields for entering it.
+pub(crate) const MAX_SECTION_SIZE_M: f64 = 5.0;
+
+/// The named cross sections and the stations of the side outline: a station
+/// has either a cross section (with scales) or its own numbers.
+fn cross_section_rules(fuselage: &Fuselage, error: &mut dyn FnMut(&str, String)) {
+    let (shapes, scales) = (derive::SHAPE_FACTOR_RANGE, derive::SECTION_SCALE_RANGE);
+    let outside = |value: f64, range: &std::ops::RangeInclusive<f64>| {
+        (!range.contains(&value)).then(|| {
+            let (start, end) = (range.start(), range.end());
+            format!("{value} liegt nicht zwischen {start} und {end}")
+        })
+    };
+    for (i, section) in fuselage.cross_sections.iter().enumerate() {
+        let path = format!("{CROSS_SECTIONS_PATH}[{i}]");
+        if section.name.trim().is_empty() {
+            error(&format!("{path}.name"), "Name fehlt".into());
+        }
+        for (key, size) in [
+            ("half_width_m", section.half_width_m),
+            ("upper_m", section.upper_m),
+            ("lower_m", section.lower_m),
+        ] {
+            if !(size > 0.0 && size <= MAX_SECTION_SIZE_M) {
+                error(
+                    &format!("{path}.{key}"),
+                    format!("muss zwischen 0 und {MAX_SECTION_SIZE_M} m liegen"),
+                );
+            }
+        }
+        for (key, factor) in [
+            ("upper_shape_factor", section.upper_shape_factor),
+            ("lower_shape_factor", section.lower_shape_factor),
+        ] {
+            if let Some(message) = factor.and_then(|f| outside(f, &shapes)) {
+                error(&format!("{path}.{key}"), message);
+            }
+        }
+    }
+    for (i, point) in fuselage.height.iter().enumerate() {
+        let path = |key: &str| format!("components.fuselage.height[{i}].{key}");
+        let sizes = [("upper_m", point.upper_m), ("lower_m", point.lower_m)];
+        let factors = [
+            ("upper_shape_factor", point.upper_shape_factor),
+            ("lower_shape_factor", point.lower_shape_factor),
+        ];
+        let entered_scales = [
+            ("width_scale", point.width_scale),
+            ("height_scale", point.height_scale),
+        ];
+        let Some(name) = &point.cross_section else {
+            for (key, _) in sizes.iter().filter(|s| s.1.is_none()) {
+                let message = "fehlt: eigene Höhe oder cross_section nötig";
+                error(&path(key), message.into());
+            }
+            for (key, _) in entered_scales.iter().filter(|s| s.1.is_some()) {
+                error(&path(key), "nur zusammen mit cross_section".into());
+            }
+            continue;
+        };
+        if fuselage.cross_section(name).is_none() {
+            error(
+                &path("cross_section"),
+                format!("Querschnitt „{name}“ nicht in {CROSS_SECTIONS_PATH}"),
+            );
+        }
+        for (key, _) in sizes.iter().chain(&factors).filter(|s| s.1.is_some()) {
+            error(
+                &path(key),
+                format!("nicht zusammen mit cross_section („{name}“)"),
+            );
+        }
+        for (key, scale) in entered_scales {
+            if let Some(message) = scale.and_then(|s| outside(s, &scales)) {
+                error(&path(key), message);
+            }
+        }
+        for (k, width) in fuselage.half_width.iter().enumerate() {
+            if (width.x_m - point.x_m).abs() < derive::SAME_OUTLINE_STATION_M {
+                error(
+                    &format!("components.fuselage.half_width[{k}]"),
+                    format!(
+                        "die Halbbreite bei x = {} m kommt aus dem Querschnitt „{name}“ \
+                         (height[{i}])",
+                        point.x_m
+                    ),
+                );
+            }
+        }
+    }
+}
 
 /// The attachment of the vertical tail: what contradicts the chosen place
 /// is an error.

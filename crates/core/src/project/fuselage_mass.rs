@@ -5,8 +5,9 @@
 //! attached to the fuselage or the vertical tail: the derived fuselage
 //! structure, distributed like the shell of the stick model (perimeter of
 //! the section, ramp-weighted to an entered empty CG), the exterior
-//! finish (the same shell distribution without the ramp), and the items at
-//! their positions (spread uniformly over the x length of an
+//! finish (the same shell distribution without the ramp), the rings of the
+//! frames with a profile at their stations, and the items at their positions
+//! (spread uniformly over the x length of an
 //! `inertia_box`, else points). A cantilever cut sees the masses on its
 //! free side. Per interval between two neighbouring cuts (and beyond the
 //! free-end section) the masses are lumped into one load at their centre
@@ -52,7 +53,8 @@ pub struct FuselageMassPart {
     pub y_m: f64,
     pub spread: MassSpread,
     /// A concentrated mass of the fuselage cases (an empty item of the
-    /// fuselage or a row of the vertical tail): at or beyond the free-end
+    /// fuselage, the ring of a frame or a row of the vertical tail): at or
+    /// beyond the free-end
     /// section it is in the RULA resultant, not in the RUPL loads.
     pub concentrated: bool,
 }
@@ -152,7 +154,12 @@ pub fn line_mass(
             .iter()
             .filter(|r| project.components.carried_by_fuselage(&r.attached_to))
         {
-            match rows.iter_mut().find(|r| r.name == row.name) {
+            // an item may have the name of a control surface: the kind tells
+            // them apart
+            match rows
+                .iter_mut()
+                .find(|r| r.name == row.name && r.kind == row.kind)
+            {
                 Some(kept) if kept.mass_kg < row.mass_kg => *kept = row.clone(),
                 Some(_) => {}
                 None => rows.push(row.clone()),
@@ -240,6 +247,13 @@ pub fn line_mass(
 }
 
 impl FuselageLineMass {
+    /// The concentrated masses. Those at or beyond the free-end section of a
+    /// cantilever belong to the resultant of its cases; [`Self::lumps`]
+    /// leaves out exactly the same parts.
+    pub fn concentrated(&self) -> impl Iterator<Item = &FuselageMassPart> {
+        self.parts.iter().filter(|p| p.concentrated)
+    }
+
     /// Total mass [kg].
     pub fn total_kg(&self) -> f64 {
         self.parts.iter().map(|p| p.mass_kg).sum()

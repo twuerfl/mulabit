@@ -13,6 +13,13 @@
 //! ends at ribs/frames ([`super::frames::panel_boundaries`]); without them
 //! it is a long panel (wavelength from the solution).
 
+pub(crate) mod crippling;
+mod faces;
+mod membrane;
+mod worker_slots;
+
+pub use crippling::CANTILEVER_SPRING_FACTOR;
+
 use super::build::ComponentKind;
 use super::checks::{CheckDiagnostic, CheckSeverity};
 use super::frames::{panel_boundaries, PanelAxis, PanelBoundaries};
@@ -20,19 +27,24 @@ use super::layup::{self, Construction};
 use super::model::*;
 use super::summary::DeckRun;
 use super::Built;
+use crate::buckling::local_wave::local_wave_factor;
 use crate::buckling::ritz::{
     self, Along, Edges, LoadDistribution, Panel, PanelPiece, PieceLoad, Terms,
 };
-use crate::buckling::{foundation, imperfection, sandwich, stiffness_from_abd};
+use crate::buckling::{imperfection, sandwich, stiffness_from_abd};
 use crate::consts::{CM_PER_M, MM_PER_CM, PI};
-
-/// Millimetres per metre.
-const MM_PER_M: f64 = MM_PER_CM * CM_PER_M;
 use crate::input::json::{InputError, SpanValue};
 use crate::laminate::{self, Lamina};
 use crate::output::json::{SectionOut, SectionRun, SegmentOut};
+use crippling::{crippling, sill_crippling, sill_run};
+use faces::{closed_form_outcome, face_check, smallest_crimping, FaceCheck};
+use membrane::{membrane_loads, piece_spans, section_depth_cm, segment_curvature};
 use schemars::JsonSchema;
 use serde::Serialize;
+use worker_slots::WorkerSlot;
+
+/// Millimetres per metre.
+const MM_PER_M: f64 = MM_PER_CM * CM_PER_M;
 
 /// Smallest panel width in multiples of the stack thickness [-]: narrower
 /// runs (spar caps, longerons, short flanges between connectors) are
@@ -54,23 +66,66 @@ pub const LONG_PANEL_ASPECT: f64 = 3.0;
 /// of 9.34 (validation tests use more); the convergence check adds
 /// [`CONVERGENCE_EXTRA_TERMS`].
 pub const FINITE_TERMS: usize = 6;
-/// Upper bound of the terms per direction of the finite model [-]
-/// (cost ~ (terms^2)^3 per load case). Chosen by the port.
+/// Upper bound of the terms per direction of a flat finite panel [-]
+/// (cost ~ (terms^2)^3 per load case). Chosen by the port: 6 x 8 terms are
+/// within 0.5 % of 8 x 30 up to an aspect ratio of 6, in compression as in
+/// shear (validation tests).
 pub const MAX_FINITE_TERMS: usize = 8;
+/// Upper bounds of the terms of a curved panel [-], per direction and of their
+/// product (the unknowns of w): first of the solution over all load cases, then
+/// of its check with the governing case. Chosen by the port for the run time,
+/// which grows with the third power of the product; what the second bound cuts
+/// off shows in the convergence check.
+pub const CURVED_TERM_LIMITS: [(usize, usize); 2] = [(12, 96), (24, 240)];
+/// Terms of a curved panel per natural half-wave of its shell
+/// ([`shell_half_wave_mm`]) along and across the panel [-]. Under axial
+/// compression the shell buckles in these waves along the panel, so the series
+/// must reach them with a reserve; the waves across the panel (shear) are
+/// longer. Chosen by the port: with them a sandwich panel of R = 1 m is within
+/// 0.5 % of 30 terms; 8 terms gave 38 % too much in shear at b/a = 4 and 7 %
+/// too much in compression at a/b = 3.
+pub const CURVED_TERMS_PER_WAVE: [f64; 2] = [1.15, 0.85];
 /// Series terms across a long panel [-] (shear: k = 5.35 within 1 %).
 pub const LONG_TERMS: usize = 8;
-/// Additional terms of the convergence check of the governing case [-].
+/// Additional terms of the convergence check of the governing case [-], at
+/// least.
 pub const CONVERGENCE_EXTRA_TERMS: usize = 2;
-/// Relative change of lambda with [`CONVERGENCE_EXTRA_TERMS`] more terms
-/// above which the result is flagged as not converged [-]. Chosen by the
+/// Up to this multiple of the governing face mode the plate factor of a panel
+/// is checked for convergence too [-]: a value that falls with more terms may
+/// govern then. Chosen by the port; larger values cost time.
+pub const CONVERGENCE_REACH: f64 = 1.25;
+/// Relative change of lambda with more terms above which the series goes on
+/// ([`REFINEMENT_GROWTH`]) and, at its limit, is not converged [-]. Chosen by the
 /// port: 2 % is below the scatter of the stiffness data; the larger-series
 /// value (the Ritz value converges from above) is reported in any case.
 pub const CONVERGENCE_TOLERANCE: f64 = 0.02;
 
+/// Growth of the terms per direction in every further step of a series that
+/// still changes by more than [`CONVERGENCE_TOLERANCE`] [-]. Chosen by the port:
+/// smaller steps hide a slow convergence, larger ones cost time.
+const REFINEMENT_GROWTH: f64 = 1.25;
+/// Upper bound of the products of a finite panel and of the terms across a long
+/// panel in these steps [-]. Chosen by the port for the run time: 400 products
+/// take about 0.1 s, 600 three times as long, and the panels that are not
+/// converged by then (buckles close to shear crimping, error ~ 1/terms) are not
+/// converged with 1000 either.
+const REFINEMENT_LIMITS: [usize; 2] = [400, 32];
+/// Terms per direction of the flat panel without core shear deformation in the
+/// value from below ([`Conservative`]) [-]: its series converges fast, 8 terms
+/// are within 0.3 % of 20 for the panels of the examples. Chosen by the port.
+const BENDING_TERMS: usize = 12;
+/// Terms across a bay that is short and wide, per natural wave length a
+/// (D22/D11)^(1/4) of a buckle across it [-]: under shear it has a row of oblique
+/// waves that [`BENDING_TERMS`] do not reach (width = 20 lengths: 32 % too
+/// much). Along the bay [`FINITE_TERMS`] are enough there. Chosen by the port:
+/// within 1 % of 48 terms.
+const BENDING_TERMS_PER_WAVE: f64 = 1.5;
+
 /// A chord shorter than the arc by less than this fraction counts as a
-/// straight segment (curvature 0) [-]: 1e-4 corresponds to R > ~40 b, where
-/// the curvature parameter Z = b^2/(R t) stays below 1 for b/t < 40 --
-/// no effect on lambda. Chosen by the port.
+/// straight segment (curvature 0) [-]: 1 - c/s = s^2/(24 R^2) = 1e-4 is
+/// R = 20 s. The curvature parameter Z = s^2/(R t) is then s/(20 t): below 1,
+/// without effect on lambda, up to s/t = 20, and a small gain left out
+/// (conservative) for thinner walls. Chosen by the port.
 pub const FLAT_ARC_CHORD: f64 = 1e-4;
 
 /// Criterion of a construction.
@@ -195,8 +250,9 @@ pub struct PanelResult {
     pub classical_panel_factor: Option<f64>,
     /// SP-8007 knock-down factor gamma applied to the curvature gain of
     /// the governing case (curved panel under axial compression: the
-    /// axial factor; under shear without compression: 0.67); null: flat
-    /// panel, tension only, or no gain from the curvature.
+    /// axial factor, with shear between it and 0.67 where it is above
+    /// 0.67; under shear without compression: 0.67); null: flat panel,
+    /// tension only, or no gain from the curvature.
     pub knock_down: Option<f64>,
     /// Face wrinkling and dimpling factors of the governing case (null:
     /// not a sandwich, no compression, or not evaluable).
@@ -214,8 +270,10 @@ pub struct PanelResult {
     pub margin: Option<f64>,
     /// Criterion fulfilled (null = no instability = fulfilled).
     pub sufficient: Option<bool>,
-    /// The Ritz value changed by less than 2 % with more terms (checked
-    /// where the panel mode governs).
+    /// The Ritz value changed by less than 2 % with more terms, or it cannot
+    /// govern (checked where the panel mode governs or is close to the
+    /// governing one). False: `panel_factor` is a conservative value from below
+    /// (docs/BUCKLING.md "What does not converge"), not the Ritz value.
     pub converged: bool,
     /// Spar-cap crippling details (mode "crippling" only).
     pub cap: Option<CapCrippling>,
@@ -354,11 +412,45 @@ pub struct BucklingReport {
     pub zones: Vec<ZoneBuckling>,
     /// Every panel at every computed station.
     pub panels: Vec<PanelResult>,
+    /// Zones with strips too narrow for a plate, and what is checked there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub narrow_zones: Vec<NarrowZone>,
+    /// Bays between two ribs or frames without a computed station, or with
+    /// one only at the end with the smaller bending moment: the panels have no
+    /// result, or none under the largest load of the bay.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bays_without_station: Vec<UncheckedBay>,
     /// First-order models of the plate factors ([`PanelSolve::Record`];
     /// the optimizer's sensitivities, not part of the document).
     #[serde(skip)]
     #[schemars(skip)]
     pub linearizations: Vec<PanelLinearization>,
+}
+
+/// The strips of a zone narrower than [`MIN_PANEL_WIDTH_PER_THICKNESS`]
+/// thicknesses, over all stations and without the caps checked as columns.
+/// Slivers narrower than the wall itself (where two walls meet at a corner) are
+/// neither listed nor checked.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+pub struct NarrowZone {
+    pub component: String,
+    pub zone: String,
+    /// A sandwich: wrinkling, dimpling and crimping of its faces are checked.
+    /// A solid strip has no stability check.
+    pub faces_checked: bool,
+    /// Number of strips (one per station and side).
+    pub strips: usize,
+    /// Smallest and largest width [mm].
+    pub width_range_mm: [f64; 2],
+}
+
+/// A bay without a computed station at its more loaded end or inside.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+pub struct UncheckedBay {
+    pub component: String,
+    pub axis: PanelAxis,
+    pub start_m: f64,
+    pub end_m: f64,
 }
 
 /// How the plate factors of the panels are computed.
@@ -382,12 +474,47 @@ pub enum PanelSolve<'a> {
     /// As `Linearized` where only the loads of the panel changed; a panel with
     /// another lay-up than in the base report is solved. A step of one zone
     /// so costs the panels of that zone, not those of the whole component.
+    /// A panel whose record was kept there ([`PanelSolve::Decide`]) stays
+    /// predicted: its value in the base is a prediction too, and the
+    /// difference of a solution to it would be the error of the prediction.
     Redistributed(&'a BucklingReport),
+    /// As `Full`, but a panel far from its limit keeps the prediction from its
+    /// linearization in `base`, whatever changed: predicted reserve factor
+    /// above [`DECIDED_RF`], plate factor within [`DECIDED_CHANGE`] of the
+    /// solution it was recorded at, no layer gone or new. Recorded as with
+    /// `Record`; a predicted panel keeps its record. For the way to a design,
+    /// never for the design itself, and not for a base of other geometry (moved
+    /// webs).
+    Decide(&'a BucklingReport),
+    /// As `Redistributed`, but a panel near its limit (as in `Decide`) is
+    /// solved too: every reserve factor reported below [`DECIDED_RF`] is that of
+    /// a solution. For the report of what stops a step.
+    Explain(&'a BucklingReport),
     /// As `Full`, but the remaining cuts are left out as soon as the panels
     /// of one are rejected: the report is complete only if none is. For a
     /// search that only asks whether a design holds.
     Screen(Screen<'a>),
 }
+
+impl PanelSolve<'_> {
+    /// Is the report the base of further predictions?
+    pub(super) fn records(&self) -> bool {
+        matches!(self, PanelSolve::Record | PanelSolve::Decide(_))
+    }
+}
+
+/// Predicted reserve factor above which a panel does not decide about a design
+/// [-]. The prediction keeps the governing case and mode, so it is too high
+/// where another one takes over: measured with one ply more or less on the
+/// Legacy box skin, up to 1.41 times the solution. With 1.5 none of these panels
+/// is below 1 in the solution. About 70 % of the panels lie above it.
+const DECIDED_RF: f64 = 1.5;
+
+/// Largest change of ln(plate factor) since the panel was solved [-]. Chosen by
+/// the port: the prediction is first order, its error in the mode kept grows with
+/// the square of the change (0.02 at 0.2); steps that add up beyond it lead to a
+/// new solution.
+const DECIDED_CHANGE: f64 = 0.2;
 
 /// See [`PanelSolve::Screen`].
 #[derive(Clone, Copy)]
@@ -415,23 +542,39 @@ pub struct PanelLinearization {
     /// Layers of the stack at the station and the core layer index.
     layers: Vec<Lamina>,
     core_index: Option<usize>,
+    /// Layers in the design of the report, where the panel was not solved but
+    /// predicted from this older record ([`PanelSolve::Decide`]).
+    predicted_layers: Option<Vec<Lamina>>,
     /// Stiffness and curvature of every piece and the membrane load of
     /// the case.
     stiffness: ritz::PanelStiffness,
     curvatures: Vec<f64>,
     load: LoadDistribution,
+    /// Length of the panel (long panel: the start of its half-wave).
+    along: Along,
     /// Classical plate factor (curved panel) and its sensitivity.
     curved_value: f64,
     curved: ritz::ModeSensitivity,
     /// Knock-down applied: plate factor of the flat twin and its
     /// sensitivity.
     flat: Option<(f64, ritz::ModeSensitivity)>,
+    /// The series did not converge: the value is that of [`Conservative`], with
+    /// the factor of its flat panel without core shear deformation and the
+    /// sensitivity of it (None: that panel does not buckle).
+    conservative: Option<Option<(f64, ritz::ModeSensitivity)>>,
 }
 
 /// Validate the buckling inputs: the cap-crippling zone names and the
 /// core materials.
 pub fn validate(project: &Project, errors: &mut Vec<InputError>) {
     if let Some(settings) = &project.buckling {
+        let k = settings.honeycomb_wrinkling_coefficient;
+        if !(k.is_finite() && k > 0.0) {
+            errors.push(InputError::new(
+                "buckling.honeycomb_wrinkling_coefficient",
+                format!("must be > 0 (found {k})"),
+            ));
+        }
         let owners = layup::zone_owners(project);
         for (i, name) in settings.cap_crippling_zones.iter().enumerate() {
             if !owners
@@ -449,10 +592,18 @@ pub fn validate(project: &Project, errors: &mut Vec<InputError>) {
         return;
     };
     for (i, core) in laminates.core_materials.iter().enumerate() {
-        for (name, value) in [
-            ("e_through_thickness_mpa", core.e_through_thickness_mpa),
-            ("cell_size_mm", core.cell_size_mm),
-        ] {
+        let base = [
+            (
+                "e_through_thickness_mpa".to_string(),
+                core.e_through_thickness_mpa,
+            ),
+            ("cell_size_mm".to_string(), core.cell_size_mm),
+        ];
+        let sets = core.conditions.iter().enumerate().map(|(k, set)| {
+            let name = format!("conditions[{k}].e_through_thickness_mpa");
+            (name, set.e_through_thickness_mpa)
+        });
+        for (name, value) in base.into_iter().chain(sets) {
             if let Some(value) = value {
                 if !(value.is_finite() && value > 0.0) {
                     errors.push(InputError::new(
@@ -485,6 +636,18 @@ pub(super) struct Cut<'a> {
     pub(super) position_m: f64,
     pub(super) runs: Vec<RunBasis<'a>>,
     pub(super) cases: Vec<CutCase>,
+}
+
+impl Cut<'_> {
+    /// Resultant of the envelope bending moments of the runs [N m].
+    fn bending_moment_n_m(&self) -> f64 {
+        let moment = |section: &SectionOut| match section.run {
+            SectionRun::FuselageHorizontal => section.loads.bending_moment_z_n_m,
+            _ => section.loads.bending_moment_x_n_m,
+        };
+        let moments = self.runs.iter().map(|run| moment(run.section));
+        moments.fold(0.0, f64::hypot)
+    }
 }
 
 fn ratio(value: f64, reference: f64) -> f64 {
@@ -611,6 +774,16 @@ struct SegmentRun {
     /// The run starts / ends at an opening of the contour (a free edge).
     open_start: bool,
     open_end: bool,
+}
+
+impl SegmentRun {
+    /// Width along the contour [mm]; `segments`: the contour of the cut.
+    fn width_mm(&self, segments: &[SegmentOut]) -> f64 {
+        self.segments
+            .iter()
+            .map(|&i| segments[i].arc_length_cm * MM_PER_CM)
+            .sum()
+    }
 }
 
 /// Two contour points [cm] of the section result count as the same point
@@ -785,103 +958,6 @@ fn thickness(layers: &[Lamina]) -> f64 {
     layers.iter().map(|l| l.thickness_mm).sum()
 }
 
-/// One face of a sandwich with its own allowable stresses.
-struct Face {
-    /// A matrix [N/mm] and thickness [mm].
-    a: laminate::Matrix3,
-    thickness_mm: f64,
-    wrinkling_mpa: Option<f64>,
-    dimpling_mpa: Option<f64>,
-}
-
-/// Local face checks of a sandwich.
-struct FaceCheck {
-    faces: Vec<Face>,
-    /// Transverse shear stiffness for the crimping check [N/mm].
-    crimping_stiffness: Option<[f64; 3]>,
-    /// Inverse of the A matrix of the whole stack.
-    a_inverse: laminate::Matrix3,
-}
-
-fn face_check(layup: &ZoneLayup, notes: &mut Vec<String>) -> Option<FaceCheck> {
-    let (outer, inner, _, core) = layup.sandwich.as_ref()?;
-    let a_inverse = laminate::invert3(&laminate::abd(&layup.layers).a)?;
-    let g_c = core.shear_modulus_xz_mpa.min(core.shear_modulus_yz_mpa);
-    let e_c = core.e_through_thickness_mpa.or(match core.kind {
-        CoreKind::Foam => Some(2.0 * (1.0 + sandwich::FOAM_POISSON) * g_c),
-        CoreKind::Honeycomb => None,
-    });
-    let mut faces = Vec::new();
-    for face in [outer, inner] {
-        if face.is_empty() {
-            continue;
-        }
-        let stack = laminate::abd(face);
-        let t = thickness(face);
-        let constants = stack.membrane_constants();
-        let e_f = constants.as_ref().map(|c| c.e_x_mpa.min(c.e_y_mpa));
-        let cell = core
-            .cell_size_mm
-            .filter(|_| core.kind == CoreKind::Honeycomb);
-        faces.push(Face {
-            wrinkling_mpa: e_f
-                .zip(e_c)
-                .map(|(e_f, e_c)| sandwich::wrinkling_stress(e_f, e_c, g_c)),
-            dimpling_mpa: constants
-                .zip(e_f)
-                .zip(cell)
-                .map(|((c, e_f), cell)| sandwich::dimpling_stress(e_f, c.nu_xy, t, cell)),
-            a: stack.a,
-            thickness_mm: t,
-        });
-    }
-    if faces.is_empty() {
-        return None;
-    }
-    if e_c.is_none() {
-        notes.push(format!(
-            "Knittern nicht bewertet: Wabenkern {} ohne e_through_thickness_mpa",
-            core.name
-        ));
-    }
-    if core.kind == CoreKind::Honeycomb && core.cell_size_mm.is_none() {
-        notes.push(format!(
-            "Dimpling nicht bewertet: Wabenkern {} ohne cell_size_mm",
-            core.name
-        ));
-    }
-    Some(FaceCheck {
-        faces,
-        crimping_stiffness: transverse_shear_of(layup),
-        a_inverse,
-    })
-}
-
-/// Smallest factors [wrinkling, dimpling] of the faces under the membrane
-/// load n [N/mm]: every face with its own principal compressive stress
-/// (strains from the whole stack, face share A_f eps) and its own
-/// allowable. None: no compression or not evaluated.
-fn face_factors(check: &FaceCheck, n: [f64; 3]) -> [Option<f64>; 2] {
-    let eps: [f64; 3] =
-        [0, 1, 2].map(|i| (0..3).map(|j| check.a_inverse[i][j] * n[j]).sum::<f64>());
-    let mut factors = [None, None];
-    for face in &check.faces {
-        let s: [f64; 3] = [0, 1, 2]
-            .map(|i| (0..3).map(|j| face.a[i][j] * eps[j]).sum::<f64>() / face.thickness_mm);
-        let compression = sandwich::principal_compression(s[0], s[1], s[2]);
-        if compression > 0.0 {
-            factors[0] = smaller(factors[0], face.wrinkling_mpa.map(|a| a / compression));
-            factors[1] = smaller(factors[1], face.dimpling_mpa.map(|a| a / compression));
-        }
-    }
-    factors
-}
-
-/// The smaller of two factors that may be missing.
-fn smaller(a: Option<f64>, b: Option<f64>) -> Option<f64> {
-    a.into_iter().chain(b).min_by(f64::total_cmp)
-}
-
 /// One evaluated panel: model and loads.
 struct PanelModel {
     panel: Panel,
@@ -916,51 +992,6 @@ impl PanelModel {
     }
 }
 
-/// The load extremes and the face checks (wrinkling, dimpling) of a load
-/// case; the plate factor is not set.
-fn closed_form_outcome(
-    model: &PanelModel,
-    cut: &Cut,
-    case: usize,
-    face: Option<&FaceCheck>,
-) -> PanelOutcome {
-    let mut outcome = PanelOutcome {
-        case,
-        shear_sign: 1.0,
-        ..Default::default()
-    };
-    let c = model.coefficients(cut, case, 1.0);
-    let points = model.point_loads(&c);
-    outcome.nx_min = points.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
-    outcome.nxy_max = points.iter().map(|p| p[2].abs()).fold(0.0, f64::max);
-    if let Some(face) = face {
-        for &n in &points {
-            let [wrinkling, dimpling] = face_factors(face, n);
-            outcome.wrinkling = smaller(outcome.wrinkling, wrinkling);
-            outcome.dimpling = smaller(outcome.dimpling, dimpling);
-        }
-        outcome.crimping = face.crimping_stiffness.and_then(|s| {
-            points
-                .iter()
-                .filter_map(|&n| sandwich::crimping_factor(s, n))
-                .reduce(f64::min)
-        });
-    }
-    outcome
-}
-
-/// Load case (index) and factor of the smallest crimping factor of a panel.
-fn smallest_crimping(
-    model: &PanelModel,
-    cut: &Cut,
-    face: Option<&FaceCheck>,
-) -> Option<(usize, f64)> {
-    face?.crimping_stiffness?;
-    (0..cut.cases.len())
-        .filter_map(|case| Some((case, closed_form_outcome(model, cut, case, face).crimping?)))
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-}
-
 /// Knock-down of a curved panel: SP-8007 axial factor gamma (None: not
 /// evaluable) and the same panel without curvature
 /// ([`crate::buckling::imperfection`]); the factor of a load case follows
@@ -970,19 +1001,307 @@ struct KnockDown<'a> {
     flat: &'a PanelModel,
 }
 
-/// Series terms of the first solution of a panel of width `width` [mm].
-fn base_terms(along: Along, width: f64) -> Terms {
+/// Natural half-wave of a curved wall under axial compression [mm]: the
+/// axisymmetric buckle of a cylinder, a wall strip D = D11 on the elastic
+/// foundation C = 1/(a22 R^2) of the hoops. The minimum of N = D k^2/(1 + D
+/// k^2/S) + C/k^2 over the wave number k is at pi/k = pi (D/C)^(1/4) sqrt(1 -
+/// N0/(2 S)), N0 = 2 sqrt(D C) (isotropic: 1.73 sqrt(R t)). A soft core
+/// (transverse shear stiffness S) shortens the wave down to shear crimping; the
+/// square root is limited to 1/2, where the load is already within 7 % of the
+/// crimping load S that has its own check. None: a flat piece.
+fn shell_half_wave_mm(piece: &PanelPiece) -> Option<f64> {
+    let stiffness = &piece.stiffness;
+    let bending = stiffness.d[0][0];
+    let hoops = piece.curvature_per_mm.powi(2) / laminate::invert3(&stiffness.a)?[1][1];
+    let load = 2.0 * (bending * hoops).sqrt();
+    let core = stiffness
+        .transverse_shear
+        .map_or(0.0, |s| load / (2.0 * s[0].min(s[1])));
+    let wave = PI * (bending / hoops).powf(0.25) * (1.0 - core).max(0.25).sqrt();
+    (wave > 0.0 && wave.is_finite()).then_some(wave)
+}
+
+/// Series terms a panel needs: those of a flat one and, if it is curved, those
+/// for the half-waves of its shell (along the panel for the shortest one).
+fn needed_terms(along: Along, panel: &Panel) -> Terms {
+    let width = panel.width_mm();
+    let waves: Vec<(f64, f64)> = panel
+        .pieces
+        .iter()
+        .filter_map(|p| Some((shell_half_wave_mm(p)?, p.width_mm)))
+        .collect();
+    let shortest = waves.iter().map(|w| w.0).fold(f64::INFINITY, f64::min);
+    let [per_wave_along, per_wave_across] = CURVED_TERMS_PER_WAVE;
+    let across = per_wave_across * waves.iter().map(|(wave, b)| b / wave).sum::<f64>();
+    let flat = |ratio: f64| {
+        ((FINITE_TERMS as f64 * ratio).ceil() as usize).clamp(FINITE_TERMS, MAX_FINITE_TERMS)
+    };
     match along {
         Along::Finite { length_mm } => Terms {
-            along: ((FINITE_TERMS as f64 * length_mm / width).ceil() as usize)
-                .clamp(FINITE_TERMS, MAX_FINITE_TERMS),
-            across: ((FINITE_TERMS as f64 * width / length_mm).ceil() as usize)
-                .clamp(FINITE_TERMS, MAX_FINITE_TERMS),
+            along: flat(length_mm / width)
+                .max((per_wave_along * length_mm / shortest).ceil() as usize),
+            across: flat(width / length_mm).max(across.ceil() as usize),
         },
         Along::Wave { .. } => Terms {
             along: 1,
-            across: LONG_TERMS,
+            across: LONG_TERMS.max(across.ceil() as usize),
         },
+    }
+}
+
+/// `terms` within the bounds (per direction, product) of
+/// [`CURVED_TERM_LIMITS`]; the terms of a flat panel always fit.
+fn limited(terms: Terms, (each, product): (usize, usize)) -> Terms {
+    let along = terms.along.min(each);
+    let across = terms.across.min(each);
+    if along * across <= product {
+        return Terms { along, across };
+    }
+    // both are above the flat bound or one is far above it: keep the ratio,
+    // but not less than a flat panel gets
+    let shrink = (product as f64 / (along * across) as f64).sqrt();
+    let part = |count: usize| ((count as f64 * shrink) as usize).max(MAX_FINITE_TERMS.min(count));
+    let along = part(along).min(product / MAX_FINITE_TERMS.min(across));
+    Terms {
+        along,
+        across: across.min(product / along),
+    }
+}
+
+/// Series terms of the first solution of a panel over all load cases.
+fn base_terms(along: Along, panel: &Panel) -> Terms {
+    limited(needed_terms(along, panel), CURVED_TERM_LIMITS[0])
+}
+
+/// Series terms of the convergence check: all a curved panel needs within the
+/// second bound of [`CURVED_TERM_LIMITS`], and more than the `first` ones.
+fn check_terms(along: Along, panel: &Panel, first: Terms) -> Terms {
+    let limited = limited(needed_terms(along, panel), CURVED_TERM_LIMITS[1]);
+    Terms {
+        along: match along {
+            Along::Finite { .. } => limited.along.max(first.along + CONVERGENCE_EXTRA_TERMS),
+            Along::Wave { .. } => first.along,
+        },
+        across: limited.across.max(first.across + CONVERGENCE_EXTRA_TERMS),
+    }
+}
+
+/// The terms of the next step of a series that has not converged with `terms`;
+/// None beyond [`REFINEMENT_LIMITS`].
+fn further_terms(along: Along, terms: Terms) -> Option<Terms> {
+    let more = |count: usize| {
+        (count + CONVERGENCE_EXTRA_TERMS).max((count as f64 * REFINEMENT_GROWTH).round() as usize)
+    };
+    let across = more(terms.across);
+    let [products, long] = REFINEMENT_LIMITS;
+    match along {
+        Along::Finite { .. } => {
+            let along = more(terms.along);
+            (along * across <= products).then_some(Terms { along, across })
+        }
+        Along::Wave { .. } => (across <= long).then_some(Terms { across, ..terms }),
+    }
+}
+
+/// Limit of a series that converges slowly, from its last step from `before` to
+/// `after` terms and values: an error proportional to 1/(terms per direction),
+/// as buckles close to shear crimping have it, leaves
+/// (v_before - v_after) n_before/(n_after - n_before) to go; a faster
+/// convergence leaves less, so the value is on the safe side. It says nothing
+/// where the terms do not resolve the waves ([`Conservative::resolved`]).
+fn extrapolated(along: Along, before: (Terms, f64), after: (Terms, f64)) -> Option<f64> {
+    let size = |t: Terms| match along {
+        Along::Finite { .. } => ((t.along * t.across) as f64).sqrt(),
+        Along::Wave { .. } => t.across as f64,
+    };
+    let (n0, n1) = (size(before.0), size(after.0));
+    let limit = after.1 - (before.1 - after.1).max(0.0) * n0 / (n1 - n0);
+    (n1 > n0 && limit > 0.0).then_some(limit)
+}
+
+/// Value from below for a panel whose series does not converge
+/// (docs/BUCKLING.md "What does not converge").
+///
+/// * Curved: the smallest factor of a plane wave under the local load
+///   ([`local_wave_factor`]).
+/// * Flat (also the flat twin of the knock-down): shear deformation of the core
+///   and bending in series, 1/lambda = 1/lambda_bending + 1/lambda_crimping,
+///   with the Ritz value of the panel without shear deformation, whose series
+///   converges fast, and the smallest crimping factor of all points. The sum
+///   lets the faces slide in the direction of the slope only, which is too
+///   stiff if D or S differ along and across; the same sum for the plane wave,
+///   whose exact factor is known, gives the reduction for that. So the value is
+///   exact in uniform compression and nowhere below the plane wave.
+struct Conservative<'a> {
+    model: &'a PanelModel,
+    along: Along,
+    /// Load of the case.
+    load: LoadDistribution,
+}
+
+impl Conservative<'_> {
+    /// The panel flat and without core shear deformation.
+    fn bending_panel(&self) -> Panel {
+        let mut panel = self.model.panel.clone();
+        for piece in &mut panel.pieces {
+            piece.curvature_per_mm = 0.0;
+            piece.stiffness.transverse_shear = None;
+        }
+        panel
+    }
+
+    /// Series terms of [`Self::bending_panel`].
+    fn bending_terms(&self) -> Terms {
+        let Along::Finite { length_mm } = self.along else {
+            return Terms {
+                along: 1,
+                across: BENDING_TERMS,
+            };
+        };
+        let waves: f64 = self
+            .model
+            .panel
+            .pieces
+            .iter()
+            .map(|p| {
+                let d = &p.stiffness.d;
+                p.width_mm / length_mm * (d[0][0] / d[1][1]).powf(0.25)
+            })
+            .sum();
+        let across = (BENDING_TERMS_PER_WAVE * waves).ceil() as usize;
+        if across <= BENDING_TERMS {
+            return Terms {
+                along: BENDING_TERMS,
+                across: BENDING_TERMS,
+            };
+        }
+        Terms {
+            along: FINITE_TERMS,
+            across: across.min(REFINEMENT_LIMITS[0] / FINITE_TERMS),
+        }
+    }
+
+    /// Load factor of [`Self::bending_panel`] and its half-wave (long panel);
+    /// None: it does not buckle.
+    fn bending(&self) -> Option<(f64, Along)> {
+        let (panel, loads) = (self.bending_panel(), std::slice::from_ref(&self.load));
+        match self.along {
+            Along::Finite { .. } => {
+                let terms = self.bending_terms();
+                ritz::single_critical_factor(&panel, loads, &[1.0], self.along, terms)
+                    .map(|value| (value, self.along))
+            }
+            Along::Wave { .. } => {
+                let long = ritz::prepare_long(&panel, loads, self.bending_terms());
+                let (value, half_wavelength_mm) = ritz::long_critical_factor(&long, &[1.0])?;
+                Some((value, Along::Wave { half_wavelength_mm }))
+            }
+        }
+    }
+
+    /// [`Self::bending`] with its sensitivity.
+    fn bending_sensitivity(&self) -> Option<(f64, ritz::ModeSensitivity)> {
+        let (value, along) = self.bending()?;
+        let terms = self.bending_terms();
+        let loads = std::slice::from_ref(&self.load);
+        let sensitivity =
+            ritz::mode_sensitivity(&self.bending_panel(), loads, &[1.0], along, terms)?;
+        Some((value, sensitivity))
+    }
+
+    /// Longest half-waves of the panel along and across [mm].
+    fn longest_waves_mm(&self) -> [f64; 2] {
+        let width = self.model.panel.width_mm();
+        match self.along {
+            Along::Finite { length_mm } => [length_mm, width],
+            Along::Wave { .. } => [ritz::LONG_PANEL_LONGEST_WAVE * width, width],
+        }
+    }
+
+    /// Smallest shear-crimping factor of all points [-]; infinite: none.
+    fn crimping(&self) -> f64 {
+        let pieces = self.model.panel.pieces.iter().zip(&self.load.pieces);
+        pieces
+            .filter_map(|(piece, l)| Some((piece.stiffness.transverse_shear?, l)))
+            .flat_map(|(shear, l)| {
+                [0, 1].map(|e| sandwich::crimping_factor(shear, [l.nx[e], l.ny[e], l.nxy[e]]))
+            })
+            .flatten()
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// Whether a series of `terms` with the plate factor `value` sees the waves
+    /// that can govern: it has the terms needed ([`needed_terms`]), or no plane
+    /// wave shorter than it resolves ([`CURVED_TERMS_PER_WAVE`]) buckles below
+    /// `value` under the local load. Waves at shear crimping do not count, it
+    /// has its own check.
+    fn resolved(&self, terms: Terms, value: f64) -> bool {
+        let panel = &self.model.panel;
+        let needed = needed_terms(self.along, panel);
+        let finite = matches!(self.along, Along::Finite { .. });
+        if terms.across >= needed.across && (!finite || terms.along >= needed.along) {
+            return true;
+        }
+        let longest = self.longest_waves_mm();
+        let [per_wave_along, per_wave_across] = CURVED_TERMS_PER_WAVE;
+        let shorter = [
+            finite.then(|| [longest[0] * per_wave_along / terms.along as f64, longest[1]]),
+            Some([
+                longest[0],
+                longest[1] * per_wave_across / terms.across as f64,
+            ]),
+        ];
+        let least = value.min(self.crimping()) / (1.0 + CONVERGENCE_TOLERANCE);
+        shorter
+            .into_iter()
+            .flatten()
+            .filter_map(|longest| local_wave_factor(panel, &self.load, longest))
+            .all(|wave| wave >= least)
+    }
+
+    /// Set the plate factor of `outcome` to the value from below, with the
+    /// knock-down `gamma` of the load case and the factor `bending` of
+    /// [`Self::bending`]. False: no such value.
+    fn apply(&self, outcome: &mut PanelOutcome, bending: Option<f64>, gamma: Option<f64>) -> bool {
+        let panel = &self.model.panel;
+        let (longest, crimping) = (self.longest_waves_mm(), self.crimping());
+        let wave = |panel: &Panel| {
+            local_wave_factor(panel, &self.load, longest)
+                .unwrap_or(f64::INFINITY)
+                .min(crimping)
+        };
+        let curved_panel = panel.pieces.iter().any(|p| p.curvature_per_mm != 0.0);
+        let flat = || {
+            let mut flat = panel.clone();
+            for piece in &mut flat.pieces {
+                piece.curvature_per_mm = 0.0;
+            }
+            let exact = wave(&flat);
+            // no buckling in bending: the wave alone
+            let Some(bending) = bending else {
+                return exact;
+            };
+            let in_series = |bending: f64| 1.0 / (1.0 / bending + 1.0 / crimping);
+            let without_shear = local_wave_factor(&self.bending_panel(), &self.load, longest);
+            let reduction = without_shear.map_or(1.0, |w| exact / in_series(w));
+            (in_series(bending) * reduction.min(1.0)).max(exact)
+        };
+        let value = if curved_panel { wave(panel) } else { flat() };
+        if !value.is_finite() {
+            return false;
+        }
+        outcome.curved_panel = Some(value);
+        outcome.panel = Some(value);
+        outcome.knock_down = None;
+        if let Some(gamma) = gamma.filter(|_| curved_panel) {
+            let flat = flat();
+            if value > flat {
+                outcome.panel = Some(imperfection::knocked_down(flat, value, gamma));
+                outcome.knock_down = Some((gamma, flat));
+            }
+        }
+        outcome.settle();
+        true
     }
 }
 
@@ -997,7 +1316,7 @@ fn evaluate_panel(
     plate_mode: bool,
 ) -> (PanelOutcome, bool) {
     let width = model.panel.width_mm();
-    let terms = base_terms(along, width);
+    let terms = base_terms(along, &model.panel);
     enum Prepared {
         Finite(Option<ritz::Prepared>),
         Long(ritz::LongPanel),
@@ -1028,12 +1347,10 @@ fn evaluate_panel(
     let flat = knock_down
         .as_ref()
         .map(|k| (k.axial_gamma, prepare(k.flat)));
-    // knock-down factor of a load case (compression: axial gamma, shear
-    // without compression: SP-8007 torsion)
+    // knock-down factor of a load case from its compression and shear
     let case_factor = |nx_min: f64, nxy_max: f64| {
-        flat.as_ref().and_then(|(axial, _)| {
-            imperfection::load_case_factor(*axial, nx_min < 0.0, nxy_max > 0.0)
-        })
+        flat.as_ref()
+            .and_then(|(axial, _)| imperfection::load_case_factor(*axial, nx_min, nxy_max))
     };
     let plate = |coefficients: &[f64]| plate_of(&prepared, coefficients);
     // lower bound of the (knocked-down) plate factor: the knocked value
@@ -1122,23 +1439,17 @@ fn evaluate_panel(
     let Some(mut best) = best else {
         return (PanelOutcome::default(), true);
     };
-    // convergence: the governing case with more terms, where the plate
-    // mode governs (otherwise its accuracy does not change the margin)
+    // convergence: the governing case with more terms, where the plate mode
+    // governs or nearly does (otherwise its accuracy does not change the
+    // margin)
     let mut converged = true;
-    if let Some(panel_factor) = best
-        .curved_panel
-        .filter(|_| best.mode == Some(BucklingMode::Panel))
-    {
-        let more = Terms {
-            along: if matches!(along, Along::Finite { .. }) {
-                terms.along + CONVERGENCE_EXTRA_TERMS
-            } else {
-                1
-            },
-            across: terms.across + CONVERGENCE_EXTRA_TERMS,
-        };
+    let near = best
+        .panel
+        .zip(best.factor)
+        .is_some_and(|(plate, governing)| plate <= CONVERGENCE_REACH * governing);
+    if let Some(first) = best.curved_panel.filter(|_| near) {
         let c = model.coefficients(cut, best.case, best.shear_sign);
-        let refined = match along {
+        let solve = |more: Terms, half_wavelength: Option<f64>| match along {
             Along::Finite { .. } => {
                 ritz::single_critical_factor(&model.panel, &model.loads, &c, along, more)
                     .map(|l| (l, None))
@@ -1148,13 +1459,30 @@ fn evaluate_panel(
                 &model.loads,
                 &c,
                 more,
-                best.half_wavelength.unwrap_or(width),
+                half_wavelength.unwrap_or(width),
             )
             .map(|(l, w)| (l, Some(w))),
         };
-        if let Some((value, wave)) = refined {
-            converged = (panel_factor - value).abs() <= CONVERGENCE_TOLERANCE * value;
-            if value < panel_factor {
+        let conservative = Conservative {
+            model,
+            along,
+            load: ritz::combined_load(&model.loads, &c),
+        };
+        let gamma = case_factor(best.nx_min, best.nxy_max);
+        // the value from below, computed once
+        let mut lower: Option<Option<PanelOutcome>> = None;
+        let (mut value, mut next) = (first, Some(check_terms(along, &model.panel, terms)));
+        let (mut last, mut limit) = ((terms, first), None);
+        while let Some(more) = next {
+            let Some((refined, wave)) = solve(more, best.half_wavelength) else {
+                break;
+            };
+            let resolved = conservative.resolved(more, refined);
+            converged = resolved && (value - refined).abs() <= CONVERGENCE_TOLERANCE * refined;
+            limit = extrapolated(along, last, (more, refined)).filter(|_| resolved);
+            last = (more, refined);
+            if refined < value {
+                value = refined;
                 best.curved_panel = Some(value);
                 best.terms = Some(more);
                 best.panel = Some(match best.knock_down {
@@ -1168,6 +1496,52 @@ fn evaluate_panel(
                 }
             }
             best.settle();
+            if converged {
+                break;
+            }
+            let lower = lower.get_or_insert_with(|| {
+                let mut lower = best.clone();
+                let bending = conservative.bending().map(|b| b.0);
+                conservative
+                    .apply(&mut lower, bending, gamma)
+                    .then_some(lower)
+            });
+            // a local mode is below the plate factor whatever its exact value,
+            // or both values enclose it
+            let reach = |factor: f64| factor / (1.0 + CONVERGENCE_TOLERANCE);
+            if let Some(lowest) = lower.as_ref().and_then(|l| l.panel) {
+                let local = [best.wrinkling, best.dimpling, best.crimping]
+                    .into_iter()
+                    .flatten()
+                    .chain(best.panel)
+                    .fold(f64::INFINITY, f64::min);
+                if lowest >= reach(local) {
+                    converged = true;
+                    break;
+                }
+            }
+            next = further_terms(along, more);
+        }
+        if !converged {
+            // the larger of the two values from below
+            let knocked = |value: f64| match best.knock_down {
+                Some((gamma, flat)) => imperfection::knocked_down(flat, value, gamma),
+                None => value,
+            };
+            let limit = limit.map(|l| (l, knocked(l)));
+            let lower = lower
+                .flatten()
+                .filter(|l| l.panel < best.panel && l.panel > limit.map(|l| l.1));
+            if let Some(lower) = lower {
+                best = PanelOutcome {
+                    conservative: true,
+                    ..lower
+                };
+            } else if let Some((curved, panel)) = limit {
+                best.curved_panel = Some(curved);
+                best.panel = Some(panel);
+                best.settle();
+            }
         }
     }
     (best, converged)
@@ -1200,7 +1574,15 @@ fn linearize_panel(
         wave(outcome.half_wavelength)?,
         terms,
     )?;
-    let flat = match outcome.knock_down {
+    let conservative = outcome.conservative.then(|| {
+        Conservative {
+            model,
+            along,
+            load: ritz::combined_load(&model.loads, &c),
+        }
+        .bending_sensitivity()
+    });
+    let flat = match outcome.knock_down.filter(|_| !outcome.conservative) {
         Some((_, flat_value)) => {
             // the flat twin's value is the one of the first series terms
             let sens = ritz::mode_sensitivity(
@@ -1208,7 +1590,7 @@ fn linearize_panel(
                 &model.loads,
                 &c,
                 wave(outcome.flat_half_wavelength)?,
-                base_terms(along, model.panel.width_mm()),
+                base_terms(along, &model.panel),
             )?;
             Some((flat_value, sens))
         }
@@ -1223,6 +1605,7 @@ fn linearize_panel(
         shear_sign: outcome.shear_sign,
         layers: lay.layers.clone(),
         core_index: lay.core_index,
+        predicted_layers: None,
         stiffness,
         curvatures: model
             .panel
@@ -1231,10 +1614,21 @@ fn linearize_panel(
             .map(|p| p.curvature_per_mm)
             .collect(),
         load: ritz::combined_load(&model.loads, &c),
+        along,
         curved_value,
         curved,
         flat,
+        conservative,
     })
+}
+
+/// Do the layers of the record and of the lay-up correspond one to one, but for
+/// their thicknesses?
+fn same_layers(base: &PanelLinearization, lay: &ZoneLayup) -> bool {
+    let mut layers = base.layers.iter().zip(&lay.layers);
+    base.layers.len() == lay.layers.len()
+        && base.core_index == lay.core_index
+        && layers.all(|(a, b)| a.elastic == b.elastic && a.angle_deg == b.angle_deg)
 }
 
 /// Stiffness change of a panel from the base linearization to the lay-up
@@ -1245,14 +1639,7 @@ fn stiffness_change(
     lay: &ZoneLayup,
     stack_abd: &laminate::Abd,
 ) -> ritz::PanelStiffness {
-    let aligned = base.layers.len() == lay.layers.len()
-        && base.core_index == lay.core_index
-        && base
-            .layers
-            .iter()
-            .zip(&lay.layers)
-            .all(|(a, b)| a.elastic == b.elastic && a.angle_deg == b.angle_deg);
-    if !aligned {
+    if !same_layers(base, lay) {
         let shear = base
             .stiffness
             .transverse_shear
@@ -1382,20 +1769,28 @@ fn predict_panel(
         .iter()
         .map(|p| p.curvature_per_mm)
         .fold(0.0, f64::max);
+    // the factor of the load case as in `evaluate_panel`: the prediction at the
+    // unchanged design is the solution
+    let (a, d) = (&stack_abd.a, &stack_abd.d);
+    let axial_gamma = (max_curvature > 0.0)
+        .then(|| {
+            imperfection::knock_down_factor(1.0 / max_curvature, a[0][0], a[1][1], d[0][0], d[1][1])
+        })
+        .flatten();
+    let gamma = imperfection::load_case_factor(axial_gamma, outcome.nx_min, outcome.nxy_max);
+    if let Some(bending) = &base.conservative {
+        // the value from below: exact but for the factor in bending
+        let bending = bending.as_ref().map(|(value, sens)| predict(*value, sens));
+        outcome.conservative = Conservative {
+            model,
+            along: base.along,
+            load,
+        }
+        .apply(&mut outcome, bending, gamma.filter(|_| max_curvature > 0.0));
+        return Some(outcome);
+    }
     if let Some((flat_value, sens)) = &base.flat {
         let flat = predict(*flat_value, sens);
-        let (a, d) = (&stack_abd.a, &stack_abd.d);
-        let gamma = (max_curvature > 0.0)
-            .then(|| {
-                imperfection::knock_down_factor(
-                    1.0 / max_curvature,
-                    a[0][0],
-                    a[1][1],
-                    d[0][0],
-                    d[1][1],
-                )
-            })
-            .flatten();
         if let Some(gamma) = gamma {
             outcome.panel = Some(imperfection::knocked_down(flat, curved, gamma));
             outcome.knock_down = Some((gamma, flat));
@@ -1405,11 +1800,22 @@ fn predict_panel(
     Some(outcome)
 }
 
+/// Is the predicted panel far enough from its limit, and near enough to its
+/// solution, to keep the prediction ([`PanelSolve::Decide`])? `required`: the
+/// load factor of RF 1.
+fn cannot_decide(predicted: &PanelOutcome, base: &PanelLinearization, required: f64) -> bool {
+    let change = |f: f64| (f / base.curved_value).ln().abs();
+    predicted.factor.is_some_and(|f| f > DECIDED_RF * required)
+        && predicted
+            .curved_panel
+            .is_some_and(|f| change(f) < DECIDED_CHANGE)
+}
+
 /// Result of the load-case loop of a panel.
 #[derive(Clone, Debug, Default)]
 struct PanelOutcome {
     case: usize,
-    /// Plate factor (knocked down for a curved panel in compression).
+    /// Plate factor (knocked down for a curved panel in compression or shear).
     panel: Option<f64>,
     /// Classical plate factor of the (curved) panel.
     curved_panel: Option<f64>,
@@ -1430,6 +1836,8 @@ struct PanelOutcome {
     terms: Option<Terms>,
     /// Half-wavelength of the flat twin's value (long panel).
     flat_half_wavelength: Option<f64>,
+    /// `panel` is the value of [`Conservative`].
+    conservative: bool,
 }
 
 impl PanelOutcome {
@@ -1611,10 +2019,37 @@ pub fn evaluate_parts_with(
         }
         let distributions = layup::linear_distributions(owner.structure);
         let bounds = boundaries.iter().find(|b| b.owner == owner_cuts.owner);
+        if let Some(bounds) = bounds {
+            let stations: Vec<(f64, f64)> = owner_cuts
+                .cuts
+                .iter()
+                .map(|cut| (cut.position_m, cut.bending_moment_n_m()))
+                .collect();
+            let bays = bays_without_station(bounds, &stations);
+            report.bays_without_station.extend(bays);
+        }
         for cut in &owner_cuts.cuts {
-            jobs.push((owner, distributions.clone(), bounds, owner_cuts.axis, cut));
+            for bay_length_mm in bay_lengths_mm(bounds, cut.position_m) {
+                jobs.push(CutJob {
+                    project,
+                    laminates,
+                    owner,
+                    distributions: distributions.clone(),
+                    bay_length_mm,
+                    axis: owner_cuts.axis,
+                    cut,
+                });
+            }
         }
     }
+    let cut_settings = CutSettings {
+        edges,
+        cap_zones: &settings.cap_crippling_zones,
+        sill_zones: &sill_zones,
+        honeycomb_wrinkling_coefficient: settings.honeycomb_wrinkling_coefficient,
+        solve,
+        modes,
+    };
     let next = std::sync::atomic::AtomicUsize::new(0);
     let rejected = std::sync::atomic::AtomicBool::new(false);
     let first = match solve {
@@ -1624,140 +2059,332 @@ pub fn evaluate_parts_with(
     let threads = std::thread::available_parallelism()
         .map_or(1, |n| n.get())
         .min(jobs.len().max(1));
-    #[allow(clippy::type_complexity)]
-    let mut results: Vec<(usize, Vec<PanelResult>, Vec<PanelLinearization>)> =
-        std::thread::scope(|scope| {
-            let workers: Vec<_> = (0..threads)
-                .map(|_| {
-                    scope.spawn(|| {
-                        let mut done = Vec::new();
-                        loop {
-                            if rejected.load(std::sync::atomic::Ordering::Relaxed) {
-                                break;
-                            }
-                            let turn = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                            if turn >= jobs.len() {
-                                break;
-                            }
-                            let i = (first + turn) % jobs.len();
-                            let (owner, distributions, bounds, axis, cut) = &jobs[i];
-                            let mut panels = Vec::new();
-                            let mut linearizations = Vec::new();
-                            evaluate_cut(
-                                project,
-                                laminates,
-                                owner,
-                                distributions,
-                                *bounds,
-                                *axis,
-                                cut,
-                                edges,
-                                &settings.cap_crippling_zones,
-                                &sill_zones,
-                                solve,
-                                modes,
-                                &mut panels,
-                                &mut linearizations,
-                            );
-                            if let PanelSolve::Screen(screen) = solve {
-                                if (screen.reject)(&panels) {
-                                    let order = std::sync::atomic::Ordering::Relaxed;
-                                    rejected.store(true, order);
-                                    screen.hint.store(i, order);
-                                }
-                            }
-                            done.push((i, panels, linearizations));
+    let mut results: Vec<(usize, CutResult)> = std::thread::scope(|scope| {
+        let open = || next.load(std::sync::atomic::Ordering::Relaxed) < jobs.len();
+        let workers: Vec<_> = (0..threads)
+            .map_while(|_| {
+                // no further worker once the others have taken all jobs
+                let slot = open().then(WorkerSlot::wait)?;
+                open().then_some(slot)
+            })
+            .map(|slot| {
+                scope.spawn(|| {
+                    let _slot = slot;
+                    let mut done = Vec::new();
+                    loop {
+                        if rejected.load(std::sync::atomic::Ordering::Relaxed) {
+                            break;
                         }
-                        done
-                    })
+                        let turn = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if turn >= jobs.len() {
+                            break;
+                        }
+                        let i = (first + turn) % jobs.len();
+                        let result = evaluate_cut(&jobs[i], cut_settings);
+                        if let PanelSolve::Screen(screen) = solve {
+                            if (screen.reject)(&result.panels) {
+                                let order = std::sync::atomic::Ordering::Relaxed;
+                                rejected.store(true, order);
+                                screen.hint.store(i, order);
+                            }
+                        }
+                        done.push((i, result));
+                    }
+                    done
                 })
-                .collect();
-            workers
-                .into_iter()
-                .flat_map(|w| w.join().expect("buckling worker"))
-                .collect()
-        });
-    results.sort_by_key(|(i, _, _)| *i);
-    for (_, panels, linearizations) in results {
-        report.panels.extend(panels);
-        report.linearizations.extend(linearizations);
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().expect("buckling worker"))
+            .collect()
+    });
+    results.sort_by_key(|(i, _)| *i);
+    // a cut on a rib or frame has a job for each of its two bays: the worse
+    // of both counts, panel by panel
+    let same_cut = |a: usize, b: usize| std::ptr::eq(jobs[a].cut, jobs[b].cut);
+    let mut per_cut: Vec<(usize, CutResult)> = Vec::new();
+    for (i, result) in results {
+        match per_cut.last_mut() {
+            Some((k, first)) if same_cut(*k, i) => first.keep_the_worse(result),
+            _ => per_cut.push((i, result)),
+        }
+    }
+    for (_, result) in per_cut {
+        report.panels.extend(result.panels);
+        report.linearizations.extend(result.linearizations);
+        for strip in result.narrow {
+            let known = report
+                .narrow_zones
+                .iter_mut()
+                .find(|z| z.component == strip.component && z.zone == strip.zone);
+            match known {
+                Some(zone) => {
+                    zone.strips += strip.strips;
+                    let ([low, high], [a, b]) = (zone.width_range_mm, strip.width_range_mm);
+                    zone.width_range_mm = [low.min(a), high.max(b)];
+                }
+                None => report.narrow_zones.push(strip),
+            }
+        }
     }
     report.zones = zone_summary(project, &report.panels);
     report
 }
 
-/// Length of the bay at `position` [mm]; None: long panel.
-fn bay_length_mm(bounds: Option<&PanelBoundaries>, position_m: f64) -> Option<f64> {
-    let bounds = bounds?;
-    let stations = &bounds.stations_m;
-    if stations.len() < 2 || (stations.len() == 2 && !bounds.ends_on_frames) {
-        return None;
-    }
-    let i = stations
-        .windows(2)
-        .position(|w| {
-            position_m >= w[0] - crate::tolerance::DERIVED_POSITION_M && position_m < w[1]
-        })
-        .unwrap_or(stations.len() - 2);
-    Some((stations[i + 1] - stations[i]) * 1000.0)
+/// Ribs or frames divide the owner into bays (else its panels are long).
+fn has_bays(bounds: &PanelBoundaries) -> bool {
+    bounds.stations_m.len() > 2 || (bounds.stations_m.len() == 2 && bounds.ends_on_frames)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn evaluate_cut(
-    project: &Project,
-    laminates: &Laminates,
-    owner: &layup::ZoneOwner,
-    distributions: &[&[SpanValue]],
-    bounds: Option<&PanelBoundaries>,
+/// Indices of the bays of a station; empty: a long panel without bays. A
+/// station on a rib or frame is the end of two bays: the loads may grow in
+/// either direction (wing: inwards, forward fuselage: aft), so it belongs to
+/// both. A station beyond the ends belongs to the last bay.
+fn bays_of(bounds: &PanelBoundaries, position_m: f64) -> Vec<usize> {
+    if !has_bays(bounds) {
+        return Vec::new();
+    }
+    let stations = &bounds.stations_m;
+    let tolerance = crate::tolerance::DERIVED_POSITION_M;
+    let touches = |w: &[f64]| position_m >= w[0] - tolerance && position_m <= w[1] + tolerance;
+    let bays: Vec<usize> = (0..stations.len() - 1)
+        .filter(|&i| touches(&stations[i..=i + 1]))
+        .collect();
+    if bays.is_empty() {
+        return vec![stations.len() - 2];
+    }
+    bays
+}
+
+/// The panel lengths [mm] to evaluate at a station, one per bay of a
+/// different length; None: a long panel.
+fn bay_lengths_mm(bounds: Option<&PanelBoundaries>, position_m: f64) -> Vec<Option<f64>> {
+    let mut lengths: Vec<f64> = Vec::new();
+    if let Some(bounds) = bounds {
+        for i in bays_of(bounds, position_m) {
+            let length = (bounds.stations_m[i + 1] - bounds.stations_m[i]) * MM_PER_M;
+            let tolerance = crate::tolerance::DERIVED_POSITION_M * MM_PER_M;
+            if !lengths.iter().any(|l| (l - length).abs() < 2.0 * tolerance) {
+                lengths.push(length);
+            }
+        }
+    }
+    if lengths.is_empty() {
+        return vec![None];
+    }
+    lengths.into_iter().map(Some).collect()
+}
+
+/// The bays of an owner without a computed station, or with one only at the
+/// less loaded of their two ends. `stations`: position [m] and bending moment
+/// [N m] of the computed stations. The loads at the end without a station are
+/// not known; the next station beyond it tells in which direction they grow.
+fn bays_without_station(bounds: &PanelBoundaries, stations: &[(f64, f64)]) -> Vec<UncheckedBay> {
+    if !has_bays(bounds) {
+        return Vec::new();
+    }
+    let tolerance = crate::tolerance::DERIVED_POSITION_M;
+    let checked = |bay: usize, start: f64, end: f64| {
+        let own: Vec<&(f64, f64)> = stations
+            .iter()
+            .filter(|(position, _)| bays_of(bounds, *position).contains(&bay))
+            .collect();
+        let at = |rib: f64| own.iter().find(|(p, _)| (p - rib).abs() <= tolerance);
+        let (moment, beyond) = match (at(start), at(end)) {
+            (Some((_, moment)), None) if own.len() == 1 => {
+                let behind = stations.iter().filter(|(p, _)| *p > end);
+                (*moment, behind.min_by(|a, b| a.0.total_cmp(&b.0)))
+            }
+            (None, Some((_, moment))) if own.len() == 1 => {
+                let before = stations.iter().filter(|(p, _)| *p < start);
+                (*moment, before.max_by(|a, b| a.0.total_cmp(&b.0)))
+            }
+            // a station inside or at both ends, or none
+            _ => return !own.is_empty(),
+        };
+        beyond.is_none_or(|(_, next)| *next <= moment)
+    };
+    let bays = bounds.stations_m.windows(2).enumerate();
+    bays.filter(|(i, ends)| !checked(*i, ends[0], ends[1]))
+        .map(|(_, ends)| UncheckedBay {
+            component: bounds.owner.clone(),
+            axis: bounds.axis,
+            start_m: ends[0],
+            end_m: ends[1],
+        })
+        .collect()
+}
+
+/// One cross section to evaluate with the length of one of its bays, the
+/// owner and its lay-up zones.
+struct CutJob<'a> {
+    project: &'a Project,
+    laminates: &'a Laminates,
+    owner: &'a layup::ZoneOwner<'a>,
+    /// Linear thickness distributions of the owner's structure.
+    distributions: Vec<&'a [SpanValue]>,
+    /// Length of the bay at the cut [mm]; None: long panels.
+    bay_length_mm: Option<f64>,
     axis: PanelAxis,
-    cut: &Cut,
+    cut: &'a Cut<'a>,
+}
+
+impl<'a> CutJob<'a> {
+    /// The lay-up zone of a shell and its lay-up at the cut; None: a shell
+    /// without a zone or without a valid stack.
+    fn lay_of(&self, shell: i32) -> Option<(&'a LayupZone, ZoneLayup)> {
+        let zone = self
+            .owner
+            .zones
+            .iter()
+            .find(|z| z.shell == i64::from(shell))?;
+        Some((zone, self.lay_of_stack(&zone.stack)?))
+    }
+
+    /// The lay-up of the named stack at the cut.
+    fn lay_of_stack(&self, name: &str) -> Option<ZoneLayup> {
+        let stack = layup::stack(self.laminates, name)?;
+        zone_layup(
+            self.laminates,
+            stack,
+            &self.distributions,
+            self.cut.position_m,
+        )
+    }
+}
+
+/// What is evaluated at every cut, the same for all jobs.
+#[derive(Clone, Copy)]
+struct CutSettings<'a> {
     edges: Edges,
-    cap_zones: &[String],
-    sill_zones: &[String],
-    solve: PanelSolve,
+    /// Zones of the spar caps checked for column buckling.
+    cap_zones: &'a [String],
+    /// Zones of the sill longerons.
+    sill_zones: &'a [String],
+    /// `buckling.honeycomb_wrinkling_coefficient` [-].
+    honeycomb_wrinkling_coefficient: f64,
+    solve: PanelSolve<'a>,
     modes: BucklingModes,
-    out: &mut Vec<PanelResult>,
-    linearizations: &mut Vec<PanelLinearization>,
-) {
+}
+
+/// The results of one cut.
+#[derive(Default)]
+struct CutResult {
+    panels: Vec<PanelResult>,
+    linearizations: Vec<PanelLinearization>,
+    /// One entry per narrow strip.
+    narrow: Vec<NarrowZone>,
+}
+
+impl CutResult {
+    /// Take over every panel of `other` (the same cut with the length of its
+    /// other bay) that has the smaller load factor, with its linearization.
+    fn keep_the_worse(&mut self, other: CutResult) {
+        // the lay-up and the segments of the cut are the same, so the panels
+        // of both results are the same ones in the same order
+        debug_assert_eq!(self.panels.len(), other.panels.len());
+        let worse = |a: &PanelResult, b: &PanelResult| {
+            b.load_factor.unwrap_or(f64::INFINITY) < a.load_factor.unwrap_or(f64::INFINITY)
+        };
+        let of_panel = |l: &PanelLinearization, p: &PanelResult| {
+            l.component == p.component && l.zone == p.zone && l.segments == p.segments
+        };
+        let mut linearizations = other.linearizations;
+        for (panel, candidate) in self.panels.iter_mut().zip(other.panels) {
+            if panel.segments != candidate.segments || !worse(panel, &candidate) {
+                continue;
+            }
+            self.linearizations.retain(|l| !of_panel(l, &candidate));
+            if let Some(i) = linearizations.iter().position(|l| of_panel(l, &candidate)) {
+                self.linearizations.push(linearizations.swap_remove(i));
+            }
+            *panel = candidate;
+        }
+    }
+}
+
+/// Evaluate the panels and caps of one cut.
+fn evaluate_cut(job: &CutJob, settings: CutSettings) -> CutResult {
+    let mut result = CutResult::default();
+    let CutJob {
+        project,
+        owner,
+        axis,
+        cut,
+        ..
+    } = *job;
+    let CutSettings {
+        edges,
+        cap_zones,
+        sill_zones,
+        honeycomb_wrinkling_coefficient,
+        solve,
+        modes,
+    } = settings;
     let primary = cut.runs[0].section;
     let Some(solution) = &primary.solution else {
-        return;
+        return result;
     };
     let segments = &solution.segments;
     let runs = segment_runs(segments);
-    // narrow runs (spar caps, longerons): candidates of the cap crippling
-    let mut narrow: Vec<usize> = Vec::new();
+    let depth_cm = section_depth_cm(solution);
+    // a sill cap with a free edge at the opening: a column whatever its
+    // thickness (as a plate its free edge would count as supported, and a
+    // thinner cap would pass more easily)
+    let is_sill = |r: &SegmentRun| sill_run(owner, r, sill_zones) && (r.open_start || r.open_end);
+    let layups: Vec<Option<(&LayupZone, ZoneLayup)>> =
+        runs.iter().map(|run| job.lay_of(run.shell)).collect();
+    // narrow runs (spar caps, longerons): candidates of the cap checks
+    let narrow: Vec<usize> = (0..runs.len())
+        .filter(|&i| {
+            layups[i].as_ref().is_some_and(|(_, lay)| {
+                let least = MIN_PANEL_WIDTH_PER_THICKNESS * thickness(&lay.layers);
+                runs[i].width_mm(segments) < least || is_sill(&runs[i])
+            })
+        })
+        .collect();
+    let mut caps = Vec::new();
+    if !cap_zones.is_empty() {
+        crippling(job, &runs, &narrow, cap_zones, &mut caps);
+    }
     for (run_index, run) in runs.iter().enumerate() {
-        let Some(zone) = owner.zones.iter().find(|z| z.shell == i64::from(run.shell)) else {
+        let Some((zone, lay)) = &layups[run_index] else {
             continue;
         };
-        let Some(stack) = layup::stack(laminates, &zone.stack) else {
-            continue;
-        };
-        let Some(lay) = zone_layup(laminates, stack, distributions, cut.position_m) else {
-            continue;
-        };
-        let total_thickness = thickness(&lay.layers);
-        let width: f64 = run
-            .segments
-            .iter()
-            .map(|&i| segments[i].arc_length_cm * MM_PER_CM)
-            .sum();
-        // a sill cap with a free edge at the opening
-        let is_sill =
-            |r: &SegmentRun| sill_run(owner, r, sill_zones) && (r.open_start || r.open_end);
-        // it is a column whatever its thickness: as a plate its free edge
-        // would count as supported, and a thinner cap would pass more easily
-        if width < MIN_PANEL_WIDTH_PER_THICKNESS * total_thickness || is_sill(run) {
-            narrow.push(run_index);
-            continue;
+        let width = run.width_mm(segments);
+        let run_ends = [run.segments[0], *run.segments.last().expect("non-empty")];
+        let is_narrow = narrow.contains(&run_index);
+        if is_narrow {
+            // checked as a column, or no strip but a corner between two walls
+            let is_cap = is_sill(run) || caps.iter().any(|cap| cap.segments == run_ends);
+            if is_cap || width < thickness(&lay.layers) {
+                continue;
+            }
+            result.narrow.push(NarrowZone {
+                component: owner.key.clone(),
+                zone: zone.name.clone(),
+                faces_checked: lay.sandwich.is_some(),
+                strips: 1,
+                width_range_mm: [width; 2],
+            });
+            // the local modes of the faces do not depend on the width; a
+            // solid strip has none
+            if lay.sandwich.is_none() {
+                continue;
+            }
         }
         let mut notes = Vec::new();
         let neighbour = |offset: isize| {
             let n = runs.len() as isize;
             &runs[(run_index as isize + offset).rem_euclid(n) as usize]
         };
-        if run.open_start || run.open_end {
+        if is_narrow {
+            notes.push(format!(
+                "schmaler als {MIN_PANEL_WIDTH_PER_THICKNESS:.0} Dicken: nur Knittern, Dimpling \
+                 und Crimping, kein Plattenbeulen"
+            ));
+        } else if run.open_start || run.open_end {
             notes.push(
                 "freier Rand am Ausschnitt gelenkig angenommen (unkonservativ: kein Brüstungsgurt)"
                     .into(),
@@ -1768,18 +2395,16 @@ fn evaluate_cut(
             );
         }
         let stack_abd = laminate::abd(&lay.layers);
-        let stiffness = stiffness_from_abd(&stack_abd, transverse_shear_of(&lay));
-        let pieces: Vec<PanelPiece> = run
-            .segments
+        let stiffness = stiffness_from_abd(&stack_abd, transverse_shear_of(lay));
+        let spans = piece_spans(&run.segments, solution, depth_cm);
+        let pieces: Vec<PanelPiece> = spans
             .iter()
-            .map(|&i| {
-                let s = &segments[i];
-                let arc = s.arc_length_cm * MM_PER_CM;
-                let chord = (s.x2_cm - s.x1_cm).hypot(s.y2_cm - s.y1_cm) * MM_PER_CM;
+            .map(|span| {
+                let arc = segments[span.segment].arc_length_cm * MM_PER_CM;
                 PanelPiece {
-                    width_mm: arc,
+                    width_mm: arc * (span.to - span.from),
                     stiffness,
-                    curvature_per_mm: arc_curvature(arc, chord),
+                    curvature_per_mm: segment_curvature(solution, span.segment),
                 }
             })
             .collect();
@@ -1788,92 +2413,25 @@ fn evaluate_cut(
             .map(|p| p.curvature_per_mm)
             .fold(0.0, f64::max);
         // loads: per run three distributions [N/mm]
-        let mut loads = Vec::new();
-        for basis in &cut.runs {
-            let Some(sol) = &basis.section.solution else {
-                continue;
-            };
-            let per_cm_to_per_mm = 1.0 / MM_PER_CM;
-            let make = |pick: &dyn Fn(&SegmentOut) -> [f64; 2]| LoadDistribution {
-                pieces: run
-                    .segments
-                    .iter()
-                    .map(|&i| {
-                        let [start, end] = pick(&sol.segments[i]);
-                        [start, end]
-                    })
-                    .map(|v| PieceLoad {
-                        nx: v,
-                        ..Default::default()
-                    })
-                    .collect(),
-            };
-            let nx = make(&|s| {
-                [
-                    s.sigma_start_n_per_cm2 * s.thickness_cm * per_cm_to_per_mm,
-                    s.sigma_end_n_per_cm2 * s.thickness_cm * per_cm_to_per_mm,
-                ]
-            });
-            let to_shear = |d: LoadDistribution| LoadDistribution {
-                pieces: d
-                    .pieces
-                    .into_iter()
-                    .map(|p| PieceLoad {
-                        nxy: p.nx,
-                        ..Default::default()
-                    })
-                    .collect(),
-            };
-            let mut q = to_shear(make(&|s| {
-                [
-                    s.shear_flow_start_n_per_cm * per_cm_to_per_mm,
-                    s.shear_flow_end_n_per_cm * per_cm_to_per_mm,
-                ]
-            }));
-            // window row: the normal flow of the shear force
-            let q_normal = make(&|s| {
-                s.sigma_shear_n_per_cm2
-                    .unwrap_or_default()
-                    .map(|sigma| sigma * s.thickness_cm * per_cm_to_per_mm)
-            });
-            for (piece, normal) in q.pieces.iter_mut().zip(q_normal.pieces) {
-                piece.nx = normal.nx;
-            }
-            // torsion: its shear flow and, in a cutout bay, the normal
-            // flow of the side-wall couple (same load-case factor)
-            let mut t = to_shear(make(&|s| [s.torsion_flow_n_per_cm * per_cm_to_per_mm; 2]));
-            let t_normal = make(&|s| {
-                s.sigma_torsion_n_per_cm2.map_or([0.0; 2], |[a, b]| {
-                    [
-                        a * s.thickness_cm * per_cm_to_per_mm,
-                        b * s.thickness_cm * per_cm_to_per_mm,
-                    ]
-                })
-            });
-            for (piece, normal) in t.pieces.iter_mut().zip(t_normal.pieces) {
-                piece.nx = normal.nx;
-            }
-            loads.extend([nx, q, t]);
-        }
+        let loads: Vec<LoadDistribution> = cut
+            .runs
+            .iter()
+            .filter_map(|basis| basis.section.solution.as_ref())
+            .flat_map(|solution| membrane_loads(&spans, solution))
+            .collect();
         let model = PanelModel {
             panel: Panel { pieces, edges },
             loads,
         };
-        let length_mm = bay_length_mm(bounds, cut.position_m);
+        let length_mm = job.bay_length_mm;
         let along = match length_mm {
             Some(a) if a / width <= LONG_PANEL_ASPECT => Along::Finite { length_mm: a },
             _ => Along::Wave {
                 half_wavelength_mm: width,
             },
         };
-        let face = face_check(&lay, &mut notes).map(|mut f| {
-            for face in &mut f.faces {
-                face.wrinkling_mpa = face.wrinkling_mpa.filter(|_| modes.wrinkling);
-                face.dimpling_mpa = face.dimpling_mpa.filter(|_| modes.dimpling);
-            }
-            f.crimping_stiffness = f.crimping_stiffness.filter(|_| modes.crimping);
-            f
-        });
+        let face = face_check(lay, modes, honeycomb_wrinkling_coefficient, &mut notes);
+        let plate_mode = modes.panel && !is_narrow;
         let criterion = match lay.construction {
             Construction::Sandwich => Criterion::Ultimate,
             Construction::SolidLaminate => Criterion::Limit,
@@ -1912,11 +2470,13 @@ fn evaluate_cut(
             owner.key.as_str(),
             zone.name.as_str(),
             cut.section_index,
-            [run.segments[0], *run.segments.last().expect("non-empty")],
+            run_ends,
         );
         let base = match solve {
             PanelSolve::Linearized(report)
             | PanelSolve::Redistributed(report)
+            | PanelSolve::Decide(report)
+            | PanelSolve::Explain(report)
             | PanelSolve::Screen(Screen {
                 base: Some(report), ..
             }) => report.linearizations.iter().find(|l| {
@@ -1929,24 +2489,48 @@ fn evaluate_cut(
             }),
             _ => None,
         };
-        let base =
-            base.filter(|l| matches!(solve, PanelSolve::Linearized(_)) || l.layers == lay.layers);
+        let base = base.filter(|l| match solve {
+            PanelSolve::Linearized(_) => true,
+            PanelSolve::Decide(_) => same_layers(l, lay),
+            PanelSolve::Redistributed(_) if l.predicted_layers.is_some() => true,
+            _ => l.predicted_layers.as_ref().unwrap_or(&l.layers) == &lay.layers,
+        });
+        // a panel that has become too narrow for a plate has no plate factor
+        let base = base.filter(|_| !is_narrow);
         let predicted =
-            base.and_then(|base| predict_panel(base, &model, cut, &lay, &stack_abd, face.as_ref()));
+            base.and_then(|base| predict_panel(base, &model, cut, lay, &stack_abd, face.as_ref()));
+        let records = solve.records();
+        let predicted = match (solve, base) {
+            (PanelSolve::Decide(_) | PanelSolve::Explain(_), Some(base)) => {
+                let required = match criterion {
+                    Criterion::Ultimate => project.strength.safety_factor,
+                    Criterion::Limit => 1.0,
+                };
+                let kept = predicted.filter(|p| cannot_decide(p, base, required));
+                if kept.is_some() && records {
+                    result.linearizations.push(PanelLinearization {
+                        predicted_layers: Some(lay.layers.clone()),
+                        ..base.clone()
+                    });
+                }
+                kept
+            }
+            _ => predicted,
+        };
         let (outcome, converged) = match predicted {
             Some(outcome) => (outcome, true),
             None => {
                 let flat_panel = flat_model.as_ref().map(|f| f.panel.clone());
                 let (outcome, converged) =
-                    evaluate_panel(&model, cut, along, face.as_ref(), knock_down, modes.panel);
-                if matches!(solve, PanelSolve::Record) {
-                    linearizations.extend(linearize_panel(
+                    evaluate_panel(&model, cut, along, face.as_ref(), knock_down, plate_mode);
+                if records {
+                    result.linearizations.extend(linearize_panel(
                         &outcome,
                         &model,
                         flat_panel.as_ref(),
                         cut,
                         along,
-                        &lay,
+                        lay,
                         stiffness,
                         key,
                     ));
@@ -1955,7 +2539,11 @@ fn evaluate_cut(
             }
         };
         if !converged {
-            notes.push("Ritz-Reihe nicht konvergiert (> 2 % mit mehr Gliedern)".into());
+            notes.push(
+                "Ritz-Reihe nicht konvergiert (> 2 % mit mehr Gliedern): konservativer Wert \
+                 von unten"
+                    .into(),
+            );
         }
         let evaluated = outcome.factor.is_some();
         let margin_value = outcome.factor.map(|f| {
@@ -1987,7 +2575,7 @@ fn evaluate_cut(
                     sufficient,
                 }
             });
-        out.push(PanelResult {
+        result.panels.push(PanelResult {
             crimping,
             component: owner.key.clone(),
             zone: zone.name.clone(),
@@ -1997,7 +2585,7 @@ fn evaluate_cut(
             axis,
             station_m: cut.position_m,
             section_index: cut.section_index,
-            segments: [run.segments[0], *run.segments.last().expect("non-empty")],
+            segments: run_ends,
             width_mm: width,
             length_mm: length_mm.filter(|a| a / width <= LONG_PANEL_ASPECT),
             radius_mm: (max_curvature > 0.0).then(|| 1.0 / max_curvature),
@@ -2022,788 +2610,13 @@ fn evaluate_cut(
             notes,
         });
     }
-    if !cap_zones.is_empty() && modes.column_buckling {
-        crippling(
-            project,
-            laminates,
-            owner,
-            distributions,
-            bounds,
-            axis,
-            cut,
-            &runs,
-            &narrow,
-            cap_zones,
-            out,
-        );
+    if modes.column_buckling {
+        result.panels.append(&mut caps);
     }
     if !sill_zones.is_empty() && (modes.column_buckling || modes.crippling) {
-        sill_crippling(
-            project,
-            laminates,
-            owner,
-            distributions,
-            bounds,
-            axis,
-            cut,
-            &runs,
-            &narrow,
-            sill_zones,
-            modes,
-            out,
-        );
+        sill_crippling(job, &runs, &narrow, sill_zones, modes, &mut result.panels);
     }
-}
-
-/// The run is a cap of a sill longeron zone of the owner.
-fn sill_run(owner: &layup::ZoneOwner, run: &SegmentRun, sill_zones: &[String]) -> bool {
-    owner
-        .zones
-        .iter()
-        .any(|z| z.shell == i64::from(run.shell) && sill_zones.contains(&z.name))
-}
-
-/// Smallest compression (LIMIT, per load case) and its factor against
-/// `critical_n`: (case, lambda, force [N]) of the cap made of `members`.
-fn governing_compression(
-    cut: &Cut,
-    runs: &[SegmentRun],
-    members: &[usize],
-    critical_n: f64,
-) -> Option<(usize, f64, f64)> {
-    // compressive force per load case [N]: -SUM sigma t s over the cap,
-    // the bending stresses and, in a cutout bay, the normal stresses of
-    // the side-wall couple (the axial kick loads, torsion factor) and of
-    // the shear force (window row)
-    let force_of = |basis: &RunBasis| -> [f64; 3] {
-        let Some(sol) = &basis.section.solution else {
-            return [0.0; 3];
-        };
-        members
-            .iter()
-            .flat_map(|&r| &runs[r].segments)
-            .map(|&i| {
-                let s = &sol.segments[i];
-                let area = s.thickness_cm * s.arc_length_cm;
-                let couple = s
-                    .sigma_torsion_n_per_cm2
-                    .map_or(0.0, |[a, b]| 0.5 * (a + b));
-                [
-                    0.5 * (s.sigma_start_n_per_cm2 + s.sigma_end_n_per_cm2) * area,
-                    couple * area,
-                    0.5 * s.sigma_shear_n_per_cm2.map_or(0.0, |[a, b]| a + b) * area,
-                ]
-            })
-            .fold([0.0; 3], |acc, f| {
-                [acc[0] + f[0], acc[1] + f[1], acc[2] + f[2]]
-            })
-    };
-    let basis_forces: Vec<[f64; 3]> = cut.runs.iter().map(force_of).collect();
-    let mut governing: Option<(usize, f64, f64)> = None;
-    for case in 0..cut.cases.len() {
-        let force: f64 = -cut
-            .runs
-            .iter()
-            .zip(&basis_forces)
-            .map(|(basis, f)| {
-                let factors = basis.factors[case];
-                factors[0] * f[0] + factors[2] * f[1] + factors[1] * f[2]
-            })
-            .sum::<f64>();
-        if force > 0.0 {
-            let lambda = critical_n / force;
-            if governing.is_none_or(|g| lambda < g.1) {
-                governing = Some((case, lambda, force));
-            }
-        }
-    }
-    governing
-}
-
-/// One plate element of a cap profile (column buckling, crippling).
-#[derive(Clone, Debug)]
-pub(crate) struct ProfileElement {
-    /// Width b [mm].
-    pub width_mm: f64,
-    /// Lay-up properties of the element.
-    pub lay: ElementLaminate,
-    /// Bending stiffness of the element itself about the axis parallel
-    /// to the wall [N mm^2]: D*11 b parallel to the wall, E_xc t b^3/12
-    /// perpendicular to it.
-    pub own_bending_n_mm2: f64,
-    /// Distance of its centroid from the wall mid-plane [mm].
-    pub offset_mm: f64,
-    /// One edge free (else both edges supported).
-    pub one_edge_free: bool,
-    /// Element of the crippling check (not the acting wall).
-    pub crippling: bool,
-}
-
-/// Laminate properties of a profile element (MIL-HDBK-17-3F §5.7.2).
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ElementLaminate {
-    /// Thickness t [mm].
-    pub thickness_mm: f64,
-    /// Compressive (membrane) moduli E_xc = 1/(a11 t), E_yc = 1/(a22 t)
-    /// [MPa].
-    pub e_x_mpa: f64,
-    pub e_y_mpa: f64,
-    /// Effective bending modulus Ē = 12 (1 - nu_xy nu_yx) D*11 / t^3
-    /// [MPa], Eq. 5.7.2.3(b) with D* = D - B A^-1 B (Eq. 5.7.2.1(b)).
-    pub e_bar_mpa: f64,
-    /// Bending stiffness per width D*11 [N mm].
-    pub d11_n_mm: f64,
-    /// Compressive strength F_cu (first-ply failure under N_x) [MPa].
-    pub f_cu_mpa: Option<f64>,
-}
-
-impl ElementLaminate {
-    /// Properties of a lay-up; None: A singular.
-    pub fn of(layers: &[Lamina]) -> Option<Self> {
-        let abd = laminate::abd(layers);
-        let a = laminate::invert3(&abd.a)?;
-        let d = crate::buckling::reduced_bending_stiffness(&abd)?;
-        let t = thickness(layers);
-        let (nu_xy, nu_yx) = (-a[0][1] / a[0][0], -a[0][1] / a[1][1]);
-        let f_cu =
-            laminate::first_ply_failure(layers, [-1.0, 0.0, 0.0], layup::SCHI_FAILURE_CRITERION)
-                .map(|lambda| lambda / t);
-        Some(ElementLaminate {
-            thickness_mm: t,
-            e_x_mpa: 1.0 / (a[0][0] * t),
-            e_y_mpa: 1.0 / (a[1][1] * t),
-            e_bar_mpa: 12.0 * (1.0 - nu_xy * nu_yx) * d[0][0] / t.powi(3),
-            d11_n_mm: d[0][0],
-            f_cu_mpa: f_cu,
-        })
-    }
-
-    /// Axial stiffness per width E_xc t [N/mm].
-    pub fn membrane_n_per_mm(&self) -> f64 {
-        self.e_x_mpa * self.thickness_mm
-    }
-}
-
-/// Axial stiffness EA [N] and lateral bending stiffness EI [N mm^2]
-/// (out of the wall plane, about the profile's centroid) of the given
-/// elements.
-pub(crate) fn profile_stiffness<'a>(
-    elements: impl Iterator<Item = &'a ProfileElement> + Clone,
-) -> (f64, f64) {
-    let ea_of = |e: &ProfileElement| e.lay.membrane_n_per_mm() * e.width_mm;
-    let ea: f64 = elements.clone().map(ea_of).sum();
-    if ea <= 0.0 {
-        return (0.0, 0.0);
-    }
-    let first: f64 = elements.clone().map(|e| ea_of(e) * e.offset_mm).sum();
-    let second: f64 = elements
-        .map(|e| e.own_bending_n_mm2 + ea_of(e) * e.offset_mm.powi(2))
-        .sum();
-    (ea, second - first * first / ea)
-}
-
-/// Crippling stress of a profile (MIL-HDBK-17-3F §5.7.2): per element y =
-/// alpha x^-beta of its edge condition (Eq. 5.7.2.3(a), Fig.
-/// 5.7.2.4(a)/(b)), F_cc = y F_cu Ē/E_xc at most F_cu; the profile's
-/// F_cc,st = SUM F_cc,i b_i t_i / SUM b_i t_i (Eq. 5.7.2.4). Ok: (F_cc,st
-/// [MPa], area [mm^2], notes); Err: the German reason why it is not
-/// evaluated.
-pub(crate) fn crippling_stress(
-    elements: &[ProfileElement],
-    curve: &super::model::CripplingCurve,
-) -> Result<(f64, f64, Vec<String>), String> {
-    let mut force = 0.0;
-    let mut area = 0.0;
-    let mut notes = Vec::new();
-    for e in elements.iter().filter(|e| e.crippling) {
-        let edge = if e.one_edge_free {
-            "einem freien Rand"
-        } else {
-            "keinem freien Rand"
-        };
-        let c = if e.one_edge_free {
-            curve.one_edge_free
-        } else {
-            curve.no_edge_free
-        }
-        .ok_or_else(|| {
-            format!(
-                "Crippling-Beiwerte fehlen (MIL-HDBK-17 Bd. 3): Kurve „{}“ ohne Werte für \
-                 Elemente mit {edge}",
-                curve.name
-            )
-        })?;
-        let lay = &e.lay;
-        let f_cu = lay
-            .f_cu_mpa
-            .ok_or_else(|| "Crippling: Element ohne Druckfestigkeit".to_string())?;
-        let x = e.width_mm / lay.thickness_mm * lay.e_bar_mpa / lay.e_x_mpa
-            * (f_cu / (lay.e_x_mpa * lay.e_y_mpa).sqrt()).sqrt();
-        if x > c.x_max {
-            notes.push(format!(
-                "Crippling: Element mit {edge}, x = {x:.2} außerhalb des Datenbereichs (bis {}), \
-                 Kurve extrapoliert",
-                c.x_max
-            ));
-        }
-        let y = c.alpha * x.powf(-c.beta);
-        let f_cc = (y * lay.e_bar_mpa / lay.e_x_mpa * f_cu).min(f_cu);
-        let element_area = e.width_mm * lay.thickness_mm;
-        force += f_cc * element_area;
-        area += element_area;
-    }
-    if area <= 0.0 {
-        return Err("Crippling: keine Profilelemente".into());
-    }
-    Ok((force / area, area, notes))
-}
-
-/// Crippling-slenderness interaction of MIL-HDBK-17-3F Eq. 5.7.2.6(a),
-/// F_cr = F_cc [1 - F_cc (L'/rho)^2 / (4 pi^2 E_xc)], written with the
-/// elastic critical load P_e = pi^2 E_xc A / (L'/rho)^2 of the column:
-/// P_cr = P_cc (1 - P_cc / (4 P_e)) [N]. The equivalent length L' is that
-/// of the elastic column (with its foundation), so the interaction also
-/// holds for a bedded cap. The parabola meets the elastic load at P_e =
-/// P_cc/2; below that the elastic load governs.
-pub(crate) fn crippling_column_load(crippling_n: f64, elastic_n: f64) -> f64 {
-    if elastic_n >= 0.5 * crippling_n {
-        crippling_n * (1.0 - crippling_n / (4.0 * elastic_n))
-    } else {
-        elastic_n
-    }
-}
-
-/// Column buckling ("Gurtknicken") and crippling of the sill caps at an
-/// opening (docs/BUCKLING.md "Sill longerons"): a run of a sill
-/// longeron zone with a free edge at the opening. Column buckling: the
-/// profile (input `profile`, else the flat run) with the acting wall
-/// height as a column bending out of the wall plane on the side wall's
-/// Winkler foundation (cantilever spring 3 D22*/h^3 when the wall is
-/// clamped below, none when simply supported), pinned at the frames
-/// (bay of `frames::panel_boundaries`), else infinitely long; with a
-/// crippling curve also the crippling-slenderness interaction of
-/// MIL-HDBK-17-3F Eq. 5.7.2.6 over the half-wave, the smaller governs.
-/// Crippling: the profile's plate elements on the curve named by the
-/// profile (MIL-HDBK-17-3F §5.7.2). Both criterion ultimate
-/// (lambda/j). Caps inside closed walls are bedded on both sides and not
-/// checked.
-#[allow(clippy::too_many_arguments)]
-fn sill_crippling(
-    project: &Project,
-    laminates: &Laminates,
-    owner: &layup::ZoneOwner,
-    distributions: &[&[SpanValue]],
-    bounds: Option<&PanelBoundaries>,
-    axis: PanelAxis,
-    cut: &Cut,
-    runs: &[SegmentRun],
-    narrow: &[usize],
-    sill_zones: &[String],
-    modes: BucklingModes,
-    out: &mut Vec<PanelResult>,
-) {
-    use super::model::{ProfileShape, SillLongeron, DEFAULT_EFFECTIVE_WALL_HEIGHT_M};
-    let Some(solution) = &cut.runs[0].section.solution else {
-        return;
-    };
-    let sills: Vec<&SillLongeron> = project
-        .components
-        .fuselage
-        .iter()
-        .flat_map(|f| &f.cutouts)
-        .filter_map(|c| c.sill_longeron.as_ref())
-        .collect();
-    let segments = &solution.segments;
-    let lay_of_stack = |name: &str| {
-        let stack = layup::stack(laminates, name)?;
-        zone_layup(laminates, stack, distributions, cut.position_m)
-    };
-    let lay_of = |shell: i32| {
-        let zone = owner.zones.iter().find(|z| z.shell == i64::from(shell))?;
-        Some((zone, lay_of_stack(&zone.stack)?))
-    };
-    let width_of = |run: &SegmentRun| -> f64 {
-        run.segments
-            .iter()
-            .map(|&i| segments[i].arc_length_cm * MM_PER_CM)
-            .sum()
-    };
-    let length_mm = bay_length_mm(bounds, cut.position_m);
-    let n = runs.len();
-    for &r in narrow {
-        let run = &runs[r];
-        if !(sill_run(owner, run, sill_zones) && (run.open_start || run.open_end)) {
-            continue;
-        }
-        let Some((zone, lay)) = lay_of(run.shell) else {
-            continue;
-        };
-        let Some(cap_lay) = ElementLaminate::of(&lay.layers) else {
-            continue;
-        };
-        let width_mm = width_of(run);
-        let sill = sills.iter().find(|s| s.zone == zone.name);
-        let profile = sill.and_then(|s| s.profile.as_ref());
-        let shape = profile.map_or(ProfileShape::Rectangle, |p| p.shape);
-        // the wall below: the run on the closed side of the cap
-        let wall = &runs[if run.open_start {
-            (r + 1) % n
-        } else {
-            (r + n - 1) % n
-        }];
-        let wall_height_mm = width_of(wall);
-        let wall_lay = lay_of(wall.shell).and_then(|(_, l)| {
-            let props = ElementLaminate::of(&l.layers)?;
-            Some((l, props))
-        });
-        let edge = sill.and_then(|s| s.wall_lower_edge).unwrap_or_default();
-        let mut notes = Vec::new();
-        // the profile's elements: the cap in the wall (the section run)
-        // first
-        let mut elements = vec![ProfileElement {
-            width_mm,
-            lay: cap_lay,
-            own_bending_n_mm2: cap_lay.d11_n_mm * width_mm,
-            offset_mm: 0.0,
-            one_edge_free: shape == ProfileShape::Rectangle,
-            crippling: true,
-        }];
-        let flange_lay = match profile.and_then(|p| p.flange_stack.as_deref()) {
-            Some(name) => lay_of_stack(name).and_then(|l| ElementLaminate::of(&l.layers)),
-            None => Some(cap_lay),
-        };
-        if shape != ProfileShape::Rectangle {
-            match (
-                flange_lay,
-                profile.and_then(|p| p.flange_width_m).map(|w| w * MM_PER_M),
-            ) {
-                (Some(f), Some(depth)) if depth > 0.0 => {
-                    let perpendicular = ProfileElement {
-                        width_mm: depth,
-                        lay: f,
-                        own_bending_n_mm2: f.membrane_n_per_mm() * depth.powi(3) / 12.0,
-                        offset_mm: 0.5 * depth,
-                        one_edge_free: shape == ProfileShape::Angle,
-                        crippling: true,
-                    };
-                    elements.push(perpendicular.clone());
-                    if shape == ProfileShape::Hat {
-                        // the second leg and the crown at the depth
-                        elements.push(perpendicular);
-                        let crown = profile
-                            .and_then(|p| p.crown_width_m)
-                            .map_or(width_mm, |w| w * MM_PER_M);
-                        elements.push(ProfileElement {
-                            width_mm: crown,
-                            lay: f,
-                            own_bending_n_mm2: f.d11_n_mm * crown,
-                            offset_mm: depth,
-                            one_edge_free: false,
-                            crippling: true,
-                        });
-                    }
-                }
-                _ => notes.push(
-                    "Gurtprofil ohne Flanschbreite oder Flanschaufbau: nur der Gurt in der Wand"
-                        .into(),
-                ),
-            }
-        }
-        let acting_mm = profile
-            .and_then(|p| p.effective_wall_height_m)
-            .unwrap_or(DEFAULT_EFFECTIVE_WALL_HEIGHT_M)
-            * MM_PER_M;
-        if acting_mm > 0.0 {
-            if let Some((_, w)) = &wall_lay {
-                elements.push(ProfileElement {
-                    width_mm: acting_mm,
-                    lay: *w,
-                    own_bending_n_mm2: w.d11_n_mm * acting_mm,
-                    offset_mm: 0.0,
-                    one_edge_free: false,
-                    crippling: false,
-                });
-            }
-        }
-        let (ea, ei) = profile_stiffness(elements.iter());
-        let (ea_profile, _) = profile_stiffness(elements.iter().filter(|e| e.crippling));
-        // the strain of the cap run carries every element: the column's
-        // force is the run's force times EA / EA_run; the run's shell has
-        // the profile elements outside the wall smeared in (its force is
-        // the profile's, docs/PROJECT.md "Sill longerons")
-        let in_section = super::layup::sill_profile_factors(project, &zone.name, &zone.stack)
-            .map_or(1.0, |f| f.stiffness);
-        let scale = ea / (cap_lay.membrane_n_per_mm() * width_mm * in_section);
-        let foundation = match edge {
-            WallEdgeSupport::Clamped => wall_lay
-                .as_ref()
-                .and_then(|(l, _)| {
-                    crate::buckling::reduced_bending_stiffness(&laminate::abd(&l.layers))
-                })
-                .filter(|d| d[1][1] > 0.0 && wall_height_mm > 0.0)
-                .map(|d| CANTILEVER_SPRING_FACTOR * d[1][1] / wall_height_mm.powi(3)),
-            WallEdgeSupport::SimplySupported => None,
-        };
-        let k = foundation.unwrap_or(0.0);
-        let elastic = match length_mm {
-            Some(l) => crate::buckling::foundation::pinned(ei, k, l),
-            None => crate::buckling::foundation::infinite(ei, k),
-        };
-        // the crippling stress of the profile (curve of the input)
-        let curve_name = profile.and_then(|p| p.crippling_curve.as_deref());
-        let crippling = match curve_name {
-            None => {
-                Err("Crippling nicht bewertet: kein Gurtprofil mit Crippling-Kurve".to_string())
-            }
-            Some(name) => laminates
-                .crippling_curves
-                .iter()
-                .find(|c| c.name == name)
-                .ok_or_else(|| {
-                    format!("Crippling: Kurve „{name}“ nicht in laminates.crippling_curves")
-                })
-                .and_then(|curve| {
-                    crippling_stress(&elements, curve).map(|(f, a, n)| (f, a, n, curve))
-                }),
-        };
-        // column: the elastic foundation column and, with a crippling
-        // stress, its interaction over the half-wave (Eq. 5.7.2.6); the
-        // smaller
-        let interaction = match (&crippling, elastic) {
-            (Ok((f_cc, area, _, _)), Some((p_e, _))) if modes.crippling => {
-                // the column force when the profile elements cripple
-                let p_cc = f_cc * area * ea / ea_profile;
-                Some(crippling_column_load(p_cc, p_e))
-            }
-            _ => None,
-        };
-        let column_critical = match (elastic.map(|c| c.0), interaction) {
-            (Some(p), Some(q)) => Some(p.min(q)),
-            (p, q) => p.or(q),
-        };
-        notes.push(format!(
-            "Gurtknicken: Profil {} (EI = {ei:.3e} N mm², EA = {ea:.3e} N, mitwirkende Wandhöhe \
-             {acting_mm:.0} mm) als Knickstab aus der Wandebene auf der Seitenwand (Wand unten {}, \
-             Bettung {}), gelenkig an den Spanten{}; Kriterium Bruchlast",
-            match shape {
-                ProfileShape::Rectangle => "Rechteck",
-                ProfileShape::Angle => "Winkel",
-                ProfileShape::Hat => "Hut",
-            },
-            match edge {
-                WallEdgeSupport::Clamped => "eingespannt",
-                WallEdgeSupport::SimplySupported => "gelenkig",
-            },
-            foundation.map_or("keine".to_string(), |k| format!("{k:.3} N/mm²")),
-            match (elastic, interaction) {
-                (Some((p, _)), Some(q)) => format!(
-                    "; elastisch {p:.0} N, mit Crippling-Interaktion (MIL-HDBK-17-3F Gl. \
-                     5.7.2.6) {q:.0} N"
-                ),
-                _ => String::new(),
-            }
-        ));
-        if wall_lay.is_none() {
-            notes.push("Seitenwand ohne Lagenaufbau: keine Bettung".into());
-        }
-        let criterion = Criterion::Ultimate;
-        // the governing case: the largest compression of the run
-        let compression = governing_compression(cut, runs, &[r], 1.0);
-        let force = compression.map(|g| (g.0, g.2 * scale));
-        let column_lambda = column_critical.zip(force).map(|(p_cr, (_, p))| p_cr / p);
-        let case = force.map(|(c, _)| &cut.cases[c]);
-        let push = |mode: BucklingMode,
-                    lambda: Option<f64>,
-                    critical_n: Option<f64>,
-                    half_wave: Option<f64>,
-                    notes: Vec<String>,
-                    out: &mut Vec<PanelResult>| {
-            let margin_value = lambda.map(|l| {
-                margin(
-                    l,
-                    criterion,
-                    project.strength.safety_factor,
-                    project.strength.margin,
-                )
-            });
-            out.push(PanelResult {
-                component: owner.key.clone(),
-                zone: zone.name.clone(),
-                stack: zone.stack.clone(),
-                construction: lay.construction,
-                criterion,
-                axis,
-                station_m: cut.position_m,
-                section_index: cut.section_index,
-                segments: [run.segments[0], *run.segments.last().expect("non-empty")],
-                width_mm,
-                length_mm,
-                radius_mm: None,
-                load_case: lambda.and(case).map(|c| c.number),
-                load_case_title: lambda.and(case).and_then(|c| c.title.clone()),
-                mode: lambda.map(|_| mode),
-                load_factor: lambda,
-                panel_factor: None,
-                half_wavelength_mm: lambda.and(half_wave),
-                classical_panel_factor: None,
-                knock_down: None,
-                wrinkling_factor: None,
-                dimpling_factor: None,
-                crimping: None,
-                nx_min_n_per_mm: force.map(|(_, p)| -p / width_mm),
-                nxy_max_n_per_mm: None,
-                margin: margin_value.map(|m| m.0),
-                sufficient: margin_value.map(|m| m.1),
-                converged: true,
-                cap: Some(CapCrippling {
-                    bending_stiffness_n_mm2: ei,
-                    web_height_mm: wall_height_mm,
-                    foundation_modulus_n_per_mm2: foundation,
-                    critical_force_n: critical_n,
-                    compressive_force_n: force.map(|(_, p)| p),
-                    axial_stiffness_n: Some(ea),
-                }),
-                notes,
-            });
-        };
-        if modes.column_buckling {
-            push(
-                BucklingMode::ColumnBuckling,
-                column_lambda,
-                column_critical,
-                elastic.map(|c| c.1),
-                notes,
-                out,
-            );
-        }
-        if !modes.crippling {
-            continue;
-        }
-        // crippling of the profile's plate elements: the force on them
-        // against F_cc,st A
-        let (lambda, critical_n, notes) = match crippling {
-            Ok((f_cc, area, mut extra, curve)) => {
-                let on_profile = force.map(|(_, p)| p * ea_profile / ea);
-                let load = f_cc * area;
-                let mut notes = vec![format!(
-                    "Crippling der Profilelemente nach MIL-HDBK-17-3F §5.7.2 (Gl. 5.7.2.3(a), \
-                     Abb. 5.7.2.4(a)/(b), flächengewichtet Gl. 5.7.2.4): F_cc = {f_cc:.0} MPa, \
-                     Kurve „{}“; Kriterium Bruchlast",
-                    curve.name
-                )];
-                if let Some(text) = &curve.note {
-                    notes.push(format!("Kurve: {text}"));
-                }
-                notes.append(&mut extra);
-                (on_profile.map(|p| load / p), Some(load), notes)
-            }
-            Err(reason) => (None, None, vec![reason]),
-        };
-        push(
-            BucklingMode::Crippling,
-            lambda,
-            critical_n,
-            None,
-            notes,
-            out,
-        );
-    }
-}
-
-/// Factor of the lateral spring of a plate strip clamped at one edge and
-/// loaded at the free edge, k = 3 D22/h^3 per unit length (cantilever w =
-/// F h^3/(3 D)): the side wall's bedding of a sill cap (Hetényi 1946).
-pub const CANTILEVER_SPRING_FACTOR: f64 = 3.0;
-
-/// End of a web run at a cap: the web's point, its height and foundation.
-struct WebEnd {
-    point_cm: (f64, f64),
-    thickness_cm: f64,
-    height_mm: f64,
-    /// k = (1/a22)/h [N/mm^2]; None without a lay-up zone of the web.
-    foundation: Option<f64>,
-}
-
-/// Spar-cap crippling of the narrow runs that sit on a web: the runs of
-/// one shell touching the same web end form one cap (both sides of the
-/// web), checked as a column on the web's Winkler foundation, pinned at
-/// the ribs (infinitely long without ribs). Narrow runs away from webs
-/// (longerons, flanges) are not checked.
-#[allow(clippy::too_many_arguments)]
-fn crippling(
-    project: &Project,
-    laminates: &Laminates,
-    owner: &layup::ZoneOwner,
-    distributions: &[&[SpanValue]],
-    bounds: Option<&PanelBoundaries>,
-    axis: PanelAxis,
-    cut: &Cut,
-    runs: &[SegmentRun],
-    narrow: &[usize],
-    cap_zones: &[String],
-    out: &mut Vec<PanelResult>,
-) {
-    let Some(solution) = &cut.runs[0].section.solution else {
-        return;
-    };
-    let segments = &solution.segments;
-    let web_shells: Vec<i64> = owner.webs().iter().map(|w| w.1).collect();
-    let zone_lay = |shell: i32| {
-        let zone = owner.zones.iter().find(|z| z.shell == i64::from(shell))?;
-        let stack = layup::stack(laminates, &zone.stack)?;
-        Some((
-            zone,
-            zone_layup(laminates, stack, distributions, cut.position_m)?,
-        ))
-    };
-    // both ends of every web run
-    let mut web_ends: Vec<WebEnd> = Vec::new();
-    for run in runs
-        .iter()
-        .filter(|r| web_shells.contains(&i64::from(r.shell.abs())))
-    {
-        let first = &segments[run.segments[0]];
-        let last = &segments[*run.segments.last().expect("non-empty run")];
-        let height_mm: f64 = run
-            .segments
-            .iter()
-            .map(|&i| segments[i].arc_length_cm * MM_PER_CM)
-            .sum();
-        let foundation = zone_lay(run.shell.abs()).and_then(|(_, lay)| {
-            let a_inverse = laminate::invert3(&laminate::abd(&lay.layers).a)?;
-            let stiffness = 1.0 / a_inverse[1][1];
-            (stiffness > 0.0 && height_mm > 0.0).then(|| stiffness / height_mm)
-        });
-        for point_cm in [(first.x1_cm, first.y1_cm), (last.x2_cm, last.y2_cm)] {
-            web_ends.push(WebEnd {
-                point_cm,
-                thickness_cm: first.thickness_cm,
-                height_mm,
-                foundation,
-            });
-        }
-    }
-    // caps: narrow runs grouped by (web end, shell)
-    let mut caps: Vec<(usize, i32, Vec<usize>)> = Vec::new();
-    let is_cap = |shell: i32| {
-        owner
-            .zones
-            .iter()
-            .any(|z| z.shell == i64::from(shell) && cap_zones.contains(&z.name))
-    };
-    for &run_index in narrow {
-        let run = &runs[run_index];
-        if !is_cap(run.shell) {
-            continue;
-        }
-        let first = &segments[run.segments[0]];
-        let last = &segments[*run.segments.last().expect("non-empty run")];
-        let ends = [(first.x1_cm, first.y1_cm), (last.x2_cm, last.y2_cm)];
-        // the reference lines of cap and web are offset by up to the two
-        // half thicknesses (plus connectors): the web end counts as
-        // touching within the sum of both thicknesses
-        let touching = web_ends.iter().position(|web| {
-            ends.iter().any(|&(x, y)| {
-                (x - web.point_cm.0).hypot(y - web.point_cm.1)
-                    <= first.thickness_cm + web.thickness_cm
-            })
-        });
-        let Some(web) = touching else {
-            continue;
-        };
-        match caps
-            .iter_mut()
-            .find(|(w, shell, _)| *w == web && *shell == run.shell)
-        {
-            Some((_, _, members)) => members.push(run_index),
-            None => caps.push((web, run.shell, vec![run_index])),
-        }
-    }
-    let length_mm = bay_length_mm(bounds, cut.position_m);
-    for (web_index, shell, members) in caps {
-        let Some((zone, lay)) = zone_lay(shell) else {
-            continue;
-        };
-        let web = &web_ends[web_index];
-        let width_mm: f64 = members
-            .iter()
-            .flat_map(|&r| &runs[r].segments)
-            .map(|&i| segments[i].arc_length_cm * MM_PER_CM)
-            .sum();
-        let cap_abd = laminate::abd(&lay.layers);
-        let Some(d_star) = crate::buckling::reduced_bending_stiffness(&cap_abd) else {
-            continue;
-        };
-        let ei = d_star[0][0] * width_mm;
-        let mut notes = vec![
-            "Gurt als Stab auf elastischer Bettung durch den Steg; Kriterium Bruchlast (kein Nachbeulen)"
-                .to_string(),
-        ];
-        let critical = match web.foundation {
-            Some(k) => match length_mm {
-                Some(length) => foundation::pinned(ei, k, length),
-                None => foundation::infinite(ei, k),
-            },
-            None => {
-                notes.push("Steg ohne Lagenaufbau: Bettung unbekannt, nicht bewertet".into());
-                None
-            }
-        };
-        let governing = critical.and_then(|c| governing_compression(cut, runs, &members, c.0));
-        let criterion = Criterion::Ultimate;
-        let margin_value = governing.map(|g| {
-            margin(
-                g.1,
-                criterion,
-                project.strength.safety_factor,
-                project.strength.margin,
-            )
-        });
-        let case = governing.map(|g| &cut.cases[g.0]);
-        let cap = CapCrippling {
-            bending_stiffness_n_mm2: ei,
-            web_height_mm: web.height_mm,
-            foundation_modulus_n_per_mm2: web.foundation,
-            critical_force_n: critical.map(|c| c.0),
-            axial_stiffness_n: None,
-            compressive_force_n: governing.map(|g| g.2),
-        };
-        for &r in &members {
-            let run = &runs[r];
-            out.push(PanelResult {
-                component: owner.key.clone(),
-                zone: zone.name.clone(),
-                stack: zone.stack.clone(),
-                construction: lay.construction,
-                criterion,
-                axis,
-                station_m: cut.position_m,
-                section_index: cut.section_index,
-                segments: [run.segments[0], *run.segments.last().expect("non-empty")],
-                width_mm,
-                length_mm,
-                radius_mm: None,
-                load_case: case.map(|c| c.number),
-                load_case_title: case.and_then(|c| c.title.clone()),
-                mode: governing.map(|_| BucklingMode::ColumnBuckling),
-                load_factor: governing.map(|g| g.1),
-                panel_factor: None,
-                half_wavelength_mm: governing.and(critical).map(|c| c.1),
-                classical_panel_factor: None,
-                knock_down: None,
-                wrinkling_factor: None,
-                dimpling_factor: None,
-                crimping: None,
-                nx_min_n_per_mm: governing.map(|g| -g.2 / width_mm),
-                nxy_max_n_per_mm: None,
-                margin: margin_value.map(|m| m.0),
-                sufficient: margin_value.map(|m| m.1),
-                converged: true,
-                cap: Some(cap.clone()),
-                notes: notes.clone(),
-            });
-        }
-    }
+    result
 }
 
 /// Governing panel per zone (zones in the order of the zone owners).
@@ -2956,14 +2769,74 @@ pub fn checks(report: &BucklingReport, setting: MarginSetting) -> Vec<CheckDiagn
             zone.load_case_title.as_deref(),
         ));
     }
-    let not_converged = report.panels.iter().filter(|p| !p.converged).count();
-    if not_converged > 0 {
+    for zone in &report.narrow_zones {
+        let [low, high] = zone.width_range_mm;
+        out.push(CheckDiagnostic {
+            severity: CheckSeverity::Info,
+            component: zone.component.clone(),
+            check: "buckling_narrow".into(),
+            message: format!(
+                "Zone {}: {} Streifen mit {low:.0} … {high:.0} mm Breite, schmaler als \
+                 {MIN_PANEL_WIDTH_PER_THICKNESS:.0} Dicken: {}",
+                zone.zone,
+                zone.strips,
+                if zone.faces_checked {
+                    "nur Knittern, Dimpling und Crimping geprüft, kein Plattenbeulen"
+                } else {
+                    "kein Stabilitätsnachweis"
+                }
+            ),
+        });
+    }
+    if !report.bays_without_station.is_empty() {
+        let mut owners: Vec<(&str, Vec<String>)> = Vec::new();
+        for bay in &report.bays_without_station {
+            let range = format!("{:.3} … {:.3} m", bay.start_m, bay.end_m);
+            match owners.iter_mut().find(|(name, _)| *name == bay.component) {
+                Some((_, ranges)) => ranges.push(range),
+                None => owners.push((&bay.component, vec![range])),
+            }
+        }
+        let list: Vec<String> = owners
+            .iter()
+            .map(|(owner, ranges)| format!("{owner}: {}", ranges.join(", ")))
+            .collect();
         out.push(CheckDiagnostic {
             severity: CheckSeverity::Info,
             component: "buckling".into(),
+            check: "buckling_bays".into(),
+            message: format!(
+                "{} Felder zwischen Rippen oder Spanten ohne gerechneten Schnitt oder nur mit \
+                 einem am geringer belasteten Ende, dort kein vollständiger Beulnachweis: {}",
+                report.bays_without_station.len(),
+                list.join("; ")
+            ),
+        });
+    }
+    let not_converged = || report.panels.iter().filter(|p| !p.converged);
+    let margin_of = |p: &PanelResult| p.margin.unwrap_or(f64::INFINITY);
+    let least = not_converged().min_by(|a, b| margin_of(a).total_cmp(&margin_of(b)));
+    if let Some(least) = least {
+        out.push(CheckDiagnostic {
+            // a sufficient margin is safe, an insufficient one may be the fault
+            // of the value from below
+            severity: if least.sufficient == Some(false) {
+                CheckSeverity::Warning
+            } else {
+                CheckSeverity::Info
+            },
+            component: "buckling".into(),
             check: "buckling_convergence".into(),
             message: format!(
-                "{not_converged} Beulfelder: Ritz-Reihe ändert sich mit mehr Gliedern um mehr als 2 % (kleinerer Wert verwendet)"
+                "{} Beulfelder: Ritz-Reihe ändert sich mit mehr Gliedern noch um mehr als 2 %; \
+                 dafür gilt ein konservativer Wert von unten (Grenzwert der Reihe bei \
+                 langsamer Konvergenz oder ebene Welle unter der örtlichen Last); kleinster {label} darunter \
+                 {:.3}: {} {} bei {:.3} m",
+                not_converged().count(),
+                margin_of(least),
+                least.component,
+                least.zone,
+                least.station_m
             ),
         });
     }
@@ -2975,99 +2848,6 @@ mod tests {
     use super::*;
     use crate::tolerance::{FLOAT_EXACT, ROUNDING_NOISE};
 
-    /// An isotropic element (E, nu = 0, F_cu) of width b and thickness t.
-    fn isotropic(b: f64, t: f64, e: f64, f_cu: f64, one_edge_free: bool) -> ProfileElement {
-        ProfileElement {
-            width_mm: b,
-            lay: ElementLaminate {
-                thickness_mm: t,
-                e_x_mpa: e,
-                e_y_mpa: e,
-                e_bar_mpa: e,
-                d11_n_mm: e * t.powi(3) / 12.0,
-                f_cu_mpa: Some(f_cu),
-            },
-            own_bending_n_mm2: e * t.powi(3) / 12.0 * b,
-            offset_mm: 0.0,
-            one_edge_free,
-            crippling: true,
-        }
-    }
-
-    /// Synthetic crippling coefficients (TEST DATA, not from a source).
-    fn test_curve() -> CripplingCurve {
-        CripplingCurve {
-            name: "test".into(),
-            source: "synthetic test data".into(),
-            one_edge_free: Some(CripplingCoefficients {
-                alpha: 0.5,
-                beta: 1.0,
-                x_min: 0.5,
-                x_max: 5.0,
-            }),
-            no_edge_free: Some(CripplingCoefficients {
-                alpha: 1.0,
-                beta: 1.0,
-                x_min: 1.0,
-                x_max: 10.0,
-            }),
-            note: None,
-        }
-    }
-
-    #[test]
-    fn crippling_of_isotropic_elements() {
-        // E = 10000, F_cu = 100: x = (b/t) sqrt(100/10000) = (b/t)/10
-        let free = isotropic(20.0, 1.0, 1.0e4, 100.0, true);
-        // x = 2: y = 0.5/2 = 0.25 = F_cc/F_cu
-        let (f, area, notes) =
-            crippling_stress(std::slice::from_ref(&free), &test_curve()).unwrap();
-        assert!((f - 25.0).abs() < ROUNDING_NOISE, "{f}");
-        assert!((area - 20.0).abs() < FLOAT_EXACT);
-        assert!(notes.is_empty());
-        // stocky: y above 1 is limited to F_cu
-        let stocky = isotropic(5.0, 1.0, 1.0e4, 100.0, false);
-        let (f, _, _) = crippling_stress(std::slice::from_ref(&stocky), &test_curve()).unwrap();
-        assert!((f - 100.0).abs() < ROUNDING_NOISE);
-        // area-weighted (Eq. 5.7.2.4): (25 * 20 + 100 * 5) / 25 = 40
-        let (f, _, _) = crippling_stress(&[free, stocky], &test_curve()).unwrap();
-        assert!((f - 40.0).abs() < ROUNDING_NOISE, "{f}");
-        // beyond the data: extrapolated with a note
-        let slender = isotropic(80.0, 1.0, 1.0e4, 100.0, true);
-        let (_, _, notes) = crippling_stress(&[slender], &test_curve()).unwrap();
-        assert!(notes[0].contains("Datenbereich"));
-        // no coefficients: not evaluated
-        let mut empty = test_curve();
-        empty.one_edge_free = None;
-        let err = crippling_stress(&[isotropic(20.0, 1.0, 1.0e4, 100.0, true)], &empty);
-        assert!(err.unwrap_err().contains("Crippling-Beiwerte fehlen"));
-    }
-
-    #[test]
-    fn angle_profile_stiffness() {
-        // an L of two equal legs 20 x 1, E = 1: EA = 40; centroid 5 from
-        // the wall; EI = 20/12 (wall leg, plate) + 20^3/12 + 20*10^2 - 40*5^2
-        let e = 1.0;
-        let wall = isotropic(20.0, 1.0, e, 1.0, false);
-        let mut flange = isotropic(20.0, 1.0, e, 1.0, true);
-        flange.own_bending_n_mm2 = 20.0_f64.powi(3) / 12.0;
-        flange.offset_mm = 10.0;
-        let (ea, ei) = profile_stiffness([wall, flange].iter());
-        assert!((ea - 40.0).abs() < FLOAT_EXACT);
-        let expected = 20.0 / 12.0 + 8000.0 / 12.0 + 2000.0 - 1000.0;
-        assert!((ei - expected).abs() < ROUNDING_NOISE, "{ei} {expected}");
-    }
-
-    #[test]
-    fn crippling_column_interaction() {
-        // stocky: the crippling load; at P_e = P_cc/2 both branches meet;
-        // slender: the elastic load
-        assert!((crippling_column_load(100.0, 1.0e15) - 100.0).abs() < ROUNDING_NOISE);
-        assert!((crippling_column_load(100.0, 50.0) - 50.0).abs() < FLOAT_EXACT);
-        assert!((crippling_column_load(100.0, 100.0) - 75.0).abs() < FLOAT_EXACT);
-        assert!((crippling_column_load(100.0, 20.0) - 20.0).abs() < FLOAT_EXACT);
-    }
-
     #[test]
     fn arc_curvature_of_a_circle() {
         // quarter circle R = 100: arc 50 pi, chord 100 sqrt 2
@@ -3076,234 +2856,286 @@ mod tests {
         assert_eq!(arc_curvature(100.0, 100.0), 0.0);
     }
 
-    #[test]
-    fn margins_by_criterion() {
-        let (rf, ok) = margin(1.2, Criterion::Ultimate, 1.5, MarginSetting::Rf);
-        assert!((rf - 0.8).abs() < FLOAT_EXACT && !ok);
-        let (mos, ok) = margin(1.2, Criterion::Limit, 1.5, MarginSetting::Mos);
-        assert!((mos - 0.2).abs() < FLOAT_EXACT && ok);
-    }
-
-    /// Faces and core of the hand-calculated sandwich.
-    const FACE_E_MPA: f64 = 6.0e4;
-    const FACE_NU: f64 = 0.3;
-    const INNER_MM: f64 = 0.2;
-    const OUTER_PLIES: u32 = 2;
-    const CORE_MM: f64 = 10.0;
-
-    /// Isotropic faces of 0.4 mm (outside) and 0.2 mm on a core without
-    /// in-plane stiffness; the ribbon along x (G_xz = 40, G_yz = 24 MPa).
-    fn sandwich_layup(core: serde_json::Value) -> ZoneLayup {
-        let strength = serde_json::json!({
-            "tension_1_mpa": 500.0, "compression_1_mpa": 500.0,
-            "tension_2_mpa": 500.0, "compression_2_mpa": 500.0, "shear_12_mpa": 300.0
-        });
-        let laminates: Laminates = serde_json::from_value(serde_json::json!({
-            "ply_materials": [{
-                "name": "face", "form": "fabric",
-                "e1_mpa": FACE_E_MPA, "e2_mpa": FACE_E_MPA,
-                "g12_mpa": FACE_E_MPA / (2.0 * (1.0 + FACE_NU)), "nu12": FACE_NU,
-                "density_g_per_cm3": 1.5, "ply_thickness_mm": INNER_MM, "strength": strength
+    /// Sandwich of the term tests: faces 0.25 mm each of E = 70 GPa, face
+    /// distance 8 mm, core shear stiffness 480 N/mm.
+    fn sandwich_panel(width_mm: f64, radius_mm: Option<f64>) -> Panel {
+        let membrane = 70_000.0 * 0.5 / (1.0 - 0.09);
+        let a = [
+            [membrane, 0.3 * membrane, 0.0],
+            [0.3 * membrane, membrane, 0.0],
+            [0.0, 0.0, 0.35 * membrane],
+        ];
+        let stiffness = ritz::PanelStiffness {
+            a,
+            b: [[0.0; 3]; 3],
+            d: a.map(|row| row.map(|v| v * 8.0 * 8.0 / 4.0)),
+            transverse_shear: Some([480.0, 480.0, 0.0]),
+        };
+        Panel {
+            pieces: vec![PanelPiece {
+                width_mm,
+                stiffness,
+                curvature_per_mm: radius_mm.map_or(0.0, |r| 1.0 / r),
             }],
-            "core_materials": [core],
-            "stacks": [{"name": "panel", "layers": [
-                {"ply": "face", "angle_deg": 0.0, "count": OUTER_PLIES},
-                {"core": "core", "thickness_mm": CORE_MM},
-                {"ply": "face", "angle_deg": 0.0, "count": 1}
-            ]}]
-        }))
-        .unwrap();
-        zone_layup(&laminates, &laminates.stacks[0], &[], 0.0).unwrap()
+            edges: Edges::SimplySupported,
+        }
     }
 
-    fn honeycomb() -> serde_json::Value {
-        serde_json::json!({
-            "name": "core", "kind": "honeycomb", "density_kg_per_m3": 48.0,
-            "shear_modulus_xz_mpa": 40.0, "shear_modulus_yz_mpa": 24.0,
-            "e_through_thickness_mpa": 138.0, "cell_size_mm": 4.8
-        })
+    fn factor(panel: &Panel, length_mm: f64, nx: f64, nxy: f64, terms: Option<Terms>) -> f64 {
+        let along = Along::Finite { length_mm };
+        let terms = terms.unwrap_or_else(|| check_terms(along, panel, base_terms(along, panel)));
+        let load = LoadDistribution::uniform(1, nx, 0.0, nxy);
+        ritz::single_critical_factor(panel, &[load], &[1.0], along, terms).unwrap()
     }
 
-    /// The closed-form modes of a panel of this lay-up under a uniform load
-    /// (N_x, N_xy) [N/mm]. The panel carries half of it as reference load;
-    /// the load case is twice the reference load.
-    fn closed_form(lay: &ZoneLayup, nx: f64, nxy: f64) -> PanelOutcome {
-        let zero = crate::output::json::SectionLoadInput {
-            bending_moment_x_n_m: 0.0,
-            bending_moment_z_n_m: 0.0,
-            shear_force_n: 0.0,
-            horizontal_shear_force_n: 0.0,
-            torsion_moment_n_m: 0.0,
-            bending_moment_load_case: None,
-            shear_force_load_case: None,
-            torsion_moment_load_case: None,
+    /// Curved sandwich under axial compression. The energy of the buckle
+    /// cos(k x) of a cylinder is N = D k^2/(1 + D k^2/S) + C/k^2 with the hoop
+    /// foundation C = E t/R^2; its minimum over k is N0 - N0^2/(4 S) with N0 =
+    /// 2 sqrt(D C): D = 16 * 38462 = 615385 N mm, C = 35000/1000^2 = 0.035
+    /// N/mm^3, N0 = 293.52, S = 480: 293.52 - 44.87 = 248.65 N/mm. A wide or
+    /// long panel of many half-waves (0.2 m) lies just above. With the 8 terms
+    /// of a flat panel the long one gave 269.3 (a/b = 3) and 278.5 (4.1).
+    #[test]
+    fn terms_reach_the_short_waves_of_a_curved_panel() {
+        let cylinder = 248.65;
+        for (length, width) in [(2100.0, 700.0), (2870.0, 700.0), (700.0, 2870.0)] {
+            let n = factor(
+                &sandwich_panel(width, Some(1000.0)),
+                length,
+                -1.0,
+                0.0,
+                None,
+            );
+            assert!(
+                (0.9999..1.02).contains(&(n / cylinder)),
+                "{length} x {width}: {n}"
+            );
+        }
+        // its half-wave: pi (D/C)^(1/4) = 203.4 mm, times sqrt(1 - 293.52/960)
+        let wave = shell_half_wave_mm(&sandwich_panel(700.0, Some(1000.0)).pieces[0]);
+        assert!((wave.unwrap() - 169.5).abs() < 0.2, "{wave:?}");
+        assert_eq!(
+            shell_half_wave_mm(&sandwich_panel(700.0, None).pieces[0]),
+            None
+        );
+    }
+
+    /// Wide panels in shear, side ratio 4.1. Flat (thin plate, no shear
+    /// deformation): k = 5.35 + 4/4.1^2 = 5.59 on the short side (the usual
+    /// approximation for simply supported edges, from memory), and the same
+    /// with length and width exchanged. Curved: no closed form, so against a
+    /// series of 8 x 30 terms; with 8 terms across it was 38 % above.
+    #[test]
+    fn wide_panels_in_shear() {
+        let (short, wide) = (700.0, 2870.0);
+        let flat = |width: f64| {
+            let mut panel = sandwich_panel(width, None);
+            panel.pieces[0].stiffness.transverse_shear = None;
+            panel
         };
-        let section = SectionOut {
-            index: 0,
-            card_line: 1,
-            card_value_m: 0.0,
-            run: SectionRun::Wing,
-            axis: crate::output::json::Axis::Span,
-            position_m: 0.0,
-            station: 1,
-            chord_m: 1.0,
-            leading_edge_x_m: 0.0,
-            x_factor: 0.0,
-            loads: zero,
-            load_case_loads: Vec::new(),
-            shells: Vec::new(),
-            computed: false,
-            error: None,
-            solution: None,
+        let n = factor(&flat(wide), short, 0.0, 1.0, None);
+        let k = n * short * short / (PI * PI * 615_384.6);
+        assert!((k / 5.588 - 1.0).abs() < 0.03, "k = {k}");
+        let exchanged = factor(&flat(short), wide, 0.0, 1.0, None);
+        assert!((n / exchanged - 1.0).abs() < 0.01, "{n} {exchanged}");
+        for width in [2100.0, wide, 4200.0] {
+            let curved = sandwich_panel(width, Some(1000.0));
+            let n = factor(&curved, short, 0.0, 1.0, None);
+            let fine = Terms {
+                along: 8,
+                across: 30,
+            };
+            let reference = factor(&curved, short, 0.0, 1.0, Some(fine));
+            assert!((n / reference - 1.0).abs() < 0.01, "{n} {reference}");
+        }
+    }
+
+    /// Curved sandwich of R = 1 m in axial compression, 8.475 m x 4 m: a bay
+    /// that long has 50 of the half-waves of 169.5 mm of
+    /// `terms_reach_the_short_waves_of_a_curved_panel`, whose load 248.65 N/mm
+    /// (closed form there) counts, while the largest series does not reach it.
+    #[test]
+    fn a_series_that_does_not_converge_is_not_taken() {
+        let closed_form = 248.65;
+        let model = PanelModel {
+            panel: sandwich_panel(4000.0, Some(1000.0)),
+            loads: [-1.0, 0.0, 0.0]
+                .map(|nx| LoadDistribution::uniform(1, nx, 0.0, 0.0))
+                .to_vec(),
         };
+        let along = Along::Finite { length_mm: 8475.0 };
+        // only the factors of the case count, not the section
+        let [section, _] = membrane::tests::ring_runs(&[(1, 360.0)]);
         let cut = Cut {
             section_index: 0,
             position_m: 0.0,
             runs: vec![RunBasis {
                 section: &section,
-                factors: vec![[2.0; 3]],
+                factors: vec![[1.0, 0.0, 0.0]],
             }],
             cases: vec![CutCase {
                 number: 1,
                 title: None,
             }],
         };
-        let uniform = |nx: f64, nxy: f64| LoadDistribution {
-            pieces: vec![PieceLoad {
-                nx: [nx; 2],
-                nxy: [nxy; 2],
-                ..Default::default()
-            }],
-        };
+        let (outcome, converged) = evaluate_panel(&model, &cut, along, None, None, true);
+        let value = outcome.panel.unwrap();
+        let largest = check_terms(along, &model.panel, base_terms(along, &model.panel));
+        let c = [1.0, 0.0, 0.0];
+        let series =
+            ritz::single_critical_factor(&model.panel, &model.loads, &c, along, largest).unwrap();
+        assert!((value / closed_form - 1.0).abs() < 3e-3, "{value}");
+        assert!(!converged);
+        assert!(series > 1.03 * closed_form, "{series}");
+    }
+
+    /// Value from below of the flat panel a x b [mm] with the bending stiffness
+    /// `d` and the core `shear`, under the load (N_x, N_xy).
+    fn value_from_below(
+        [a, b]: [f64; 2],
+        d: laminate::Matrix3,
+        shear: Option<[f64; 3]>,
+        [nx, nxy]: [f64; 2],
+    ) -> f64 {
+        let mut panel = sandwich_panel(b, None);
+        panel.pieces[0].stiffness.d = d;
+        panel.pieces[0].stiffness.transverse_shear = shear;
+        let load = LoadDistribution::uniform(1, nx, 0.0, nxy);
         let model = PanelModel {
-            panel: Panel {
-                pieces: vec![PanelPiece {
-                    width_mm: 200.0,
-                    stiffness: stiffness_from_abd(
-                        &laminate::abd(&lay.layers),
-                        transverse_shear_of(lay),
-                    ),
-                    curvature_per_mm: 0.0,
-                }],
-                edges: Edges::SimplySupported,
-            },
-            // from the normal force, the shear force and the torsion
-            loads: vec![
-                uniform(0.5 * nx, 0.0),
-                uniform(0.0, 0.3 * nxy),
-                uniform(0.0, 0.2 * nxy),
-            ],
+            panel,
+            loads: vec![load.clone()],
         };
-        let face = face_check(lay, &mut Vec::new()).unwrap();
-        closed_form_outcome(&model, &cut, 0, Some(&face))
+        let conservative = Conservative {
+            model: &model,
+            along: Along::Finite { length_mm: a },
+            load,
+        };
+        let mut outcome = PanelOutcome::default();
+        let bending = conservative.bending().map(|b| b.0);
+        assert!(conservative.apply(&mut outcome, bending, None));
+        outcome.panel.unwrap()
     }
 
-    fn assert_factor(factor: Option<f64>, expected: f64) {
-        let factor = factor.unwrap();
-        assert!(
-            (factor / expected - 1.0).abs() < 1e-6,
-            "{factor} {expected}"
-        );
-    }
-
-    /// Faces of different moduli (120 GPa, 0.2 mm; 50 GPa, 0.4 mm): every
-    /// face against its own stress. N_x = -60 N/mm gives the strain
-    /// 60/(24000 + 20000) (equal Poisson's ratio), the stresses 163.6 and
-    /// 68.2 MPa.
+    /// Flat orthotropic sandwich in compression with D12 = D66 = 0, so that
+    /// bending and shear along x and across it are independent beams:
+    /// N kx^2 = D11 kx^4/(1 + D11 kx^2/S_x) + D22 ky^4/(1 + D22 ky^2/S_y), ky =
+    /// pi/b, smallest over kx. The softer core across the panel counts although
+    /// the load does not crimp it.
     #[test]
-    fn faces_of_different_moduli_are_checked_separately() {
-        let mut check = face_check(&sandwich_layup(honeycomb()), &mut Vec::new()).unwrap();
-        let q = |e: f64, t: f64| {
-            let k = e * t / (1.0 - FACE_NU * FACE_NU);
-            [
-                [k, FACE_NU * k, 0.0],
-                [FACE_NU * k, k, 0.0],
-                [0.0, 0.0, 0.5 * (1.0 - FACE_NU) * k],
-            ]
+    fn value_from_below_of_an_orthotropic_sandwich() {
+        let (d11, d22, sx, sy) = (6.0e5, 6.0e6, 480.0, 290.0);
+        let ky2 = (PI / 300.0_f64).powi(2);
+        let beam = |d: f64, s: f64, k2: f64| d * k2 * k2 / (1.0 + d * k2 / s);
+        let expected = (1..20_000)
+            .map(|i| f64::from(i) * 1e-6)
+            .filter(|kx2| *kx2 >= (PI / 900.0_f64).powi(2))
+            .map(|kx2| (beam(d11, sx, kx2) + beam(d22, sy, ky2)) / kx2)
+            .fold(f64::INFINITY, f64::min);
+        let d = [[d11, 0.0, 0.0], [0.0, d22, 0.0], [0.0; 3]];
+        let value = value_from_below([900.0, 300.0], d, Some([sx, sy, 0.0]), [-1.0, 0.0]);
+        // the bending series has whole numbers of half-waves
+        assert!(value >= expected * (1.0 - 1e-3), "{value} {expected}");
+        assert!(value < 1.02 * expected, "{value} {expected}");
+    }
+
+    /// Solid bay of 150 mm between frames, 3 m wide, in shear: the infinitely
+    /// long simply supported plate has k = 5.35, with 4 (a/b)^2 for the finite
+    /// one 5.36 (Timoshenko & Gere).
+    #[test]
+    fn value_from_below_of_a_wide_bay_in_shear() {
+        let bending = 6.0e5;
+        let d = [
+            [bending, 0.3 * bending, 0.0],
+            [0.3 * bending, bending, 0.0],
+            [0.0, 0.0, 0.35 * bending],
+        ];
+        let value = value_from_below([150.0, 3000.0], d, None, [0.0, 1.0]);
+        let expected = 5.36 * PI * PI * bending / (150.0 * 150.0);
+        assert!((value / expected - 1.0).abs() < 0.01, "{value} {expected}");
+    }
+
+    /// A series 10 + 20/n: 12 at 10 x 10 terms, 11.6667 at 12 x 12, so 0.3333 *
+    /// 10/2 = 1.6667 to go: 10.
+    #[test]
+    fn limit_of_a_slow_series() {
+        let terms = |n: usize| Terms {
+            along: n,
+            across: n,
         };
-        let data = [(120e3, 0.2), (50e3, 0.4)];
-        for (face, (e, t)) in check.faces.iter_mut().zip(data) {
-            face.a = q(e, t);
-            face.thickness_mm = t;
-            face.wrinkling_mpa = Some(sandwich::wrinkling_stress(e, 138.0, 24.0));
-            face.dimpling_mpa = Some(sandwich::dimpling_stress(e, FACE_NU, t, 4.8));
+        let last = (terms(12), 10.0 + 20.0 / 12.0);
+        let along = Along::Finite { length_mm: 700.0 };
+        let limit = extrapolated(along, (terms(10), 12.0), last).unwrap();
+        assert!((limit - 10.0).abs() < 1e-9, "{limit}");
+    }
+
+    /// Without any computed station every bay is named; a long panel has none.
+    #[test]
+    fn bays_of_an_owner_without_stations() {
+        let mut bounds = PanelBoundaries {
+            owner: "wing/flap".into(),
+            axis: PanelAxis::Span,
+            stations_m: vec![0.6, 0.9, 1.9],
+            ends_on_frames: false,
+        };
+        let bays = bays_without_station(&bounds, &[]);
+        let ends: Vec<_> = bays.iter().map(|b| (b.start_m, b.end_m)).collect();
+        assert_eq!(ends, [(0.6, 0.9), (0.9, 1.9)]);
+        bounds.stations_m = vec![0.6, 1.9];
+        assert!(bays_without_station(&bounds, &[]).is_empty());
+    }
+
+    /// A wing (moment falls outwards) with stations on the ribs at 1 and 3 m
+    /// and inside the last bay. Bay 0-1 has its station at the outer end, but no
+    /// station further in tells that the moment grows; 1-2 has one at its
+    /// loaded end; 2-3 only at the outer end, the station at 1 m carries more.
+    /// With the moments of a forward fuselage (growing aft) it is 1-2 instead.
+    #[test]
+    fn a_station_at_the_less_loaded_end_does_not_check_a_bay() {
+        let bounds = PanelBoundaries {
+            owner: "wing".into(),
+            axis: PanelAxis::Span,
+            stations_m: vec![0.0, 1.0, 2.0, 3.0, 4.0],
+            ends_on_frames: false,
+        };
+        let starts = |moments: [f64; 3]| -> Vec<f64> {
+            let stations: Vec<_> = [1.0, 3.0, 3.5].into_iter().zip(moments).collect();
+            let bays = bays_without_station(&bounds, &stations).into_iter();
+            bays.map(|b| b.start_m).collect()
+        };
+        assert_eq!(starts([900.0, 100.0, 25.0]), [2.0]);
+        assert_eq!(starts([100.0, 900.0, 1225.0]), [1.0]);
+    }
+
+    /// A station on a rib ends two bays, 0.3 m and 1.0 m long.
+    #[test]
+    fn a_station_on_a_rib_has_the_lengths_of_both_bays() {
+        let bounds = PanelBoundaries {
+            owner: "wing/flap".into(),
+            axis: PanelAxis::Span,
+            stations_m: vec![0.6, 0.9, 1.9],
+            ends_on_frames: false,
+        };
+        let lengths = |y: f64| -> Vec<i64> {
+            let lengths = bay_lengths_mm(Some(&bounds), y).into_iter();
+            lengths.map(|l| l.unwrap().round() as i64).collect()
+        };
+        for (y, expected) in [
+            (0.6, vec![300]),
+            (0.7, vec![300]),
+            (0.9, vec![300, 1000]),
+            (1.0, vec![1000]),
+            (1.9, vec![1000]),
+        ] {
+            assert_eq!(lengths(y), expected, "{y}");
         }
-        let total: laminate::Matrix3 =
-            [0, 1, 2].map(|i| [0, 1, 2].map(|j| check.faces[0].a[i][j] + check.faces[1].a[i][j]));
-        check.a_inverse = laminate::invert3(&total).unwrap();
-        let strain = 60.0 / 44e3;
-        let [wrinkling, dimpling] = face_factors(&check, [-60.0, 0.0, 0.0]);
-        let least = |allowable: fn(&Face) -> Option<f64>| {
-            let factor = |k: usize| allowable(&check.faces[k]).unwrap() / (data[k].0 * strain);
-            factor(0).min(factor(1))
-        };
-        assert_factor(wrinkling, least(|f| f.wrinkling_mpa));
-        assert_factor(dimpling, least(|f| f.dimpling_mpa));
-        assert_eq!(face_factors(&check, [60.0, 18.0, 0.0]), [None, None]);
+        assert_eq!(bay_lengths_mm(None, 0.9), [None]);
     }
 
-    /// Compression N_x = -60 N/mm: with equal moduli both faces carry
-    /// 60/(0.4 + 0.2) = 100 MPa.
-    /// * wrinkling: 0.5 (E_f E_c G_c)^(1/3) with the smaller G_c = 24 MPa,
-    /// * dimpling of the thinner face: 2 E_f/(1 - nu^2) (0.2/4.8)^2, where
-    ///   (0.2/4.8)^2 = 1/576,
-    /// * crimping in the load direction: G_xz d^2/c with d = 10 + 0.3 mm:
-    ///   40 * 106.09/10 = 424.36 N/mm.
     #[test]
-    fn sandwich_with_unequal_faces_in_compression_by_hand() {
-        let lay = sandwich_layup(honeycomb());
-        let outcome = closed_form(&lay, -60.0, 0.0);
-        let wrinkling = 0.5 * (6.0e4 * 138.0 * 24.0_f64).cbrt();
-        assert_factor(outcome.wrinkling, wrinkling / 100.0);
-        assert_factor(outcome.dimpling, 2.0 * 6.0e4 / 0.91 / 576.0 / 100.0);
-        assert_factor(outcome.crimping, 424.36 / 60.0);
-        // tension: no local instability
-        let outcome = closed_form(&lay, 60.0, 0.0);
-        assert_eq!(
-            (outcome.wrinkling, outcome.dimpling, outcome.crimping),
-            (None, None, None)
-        );
-    }
-
-    /// Pure shear N_xy = 60 N/mm: tau = 100 MPa in both faces, principal
-    /// compression = tau, so the factors of wrinkling and dimpling are those
-    /// of the compression; crimping: (S_x S_y)^(1/2) = d^2/c (40 * 24)^(1/2).
-    #[test]
-    fn sandwich_with_unequal_faces_in_shear_by_hand() {
-        let lay = sandwich_layup(honeycomb());
-        for nxy in [60.0, -60.0] {
-            let outcome = closed_form(&lay, 0.0, nxy);
-            let wrinkling = 0.5 * (6.0e4 * 138.0 * 24.0_f64).cbrt();
-            assert_factor(outcome.wrinkling, wrinkling / 100.0);
-            assert_factor(outcome.dimpling, 2.0 * 6.0e4 / 0.91 / 576.0 / 100.0);
-            assert_factor(outcome.crimping, 10.609 * 960.0_f64.sqrt() / 60.0);
-        }
-    }
-
-    /// Foam without E_c: E_c = 2 (1 + 1/3) G_c = 8/3 * 24 = 64 MPa, and no
-    /// cells, so no dimpling. An entered E_c is used instead. A honeycomb
-    /// without E_c is not evaluated.
-    #[test]
-    fn through_thickness_modulus_of_the_core() {
-        let mut core = honeycomb();
-        core["kind"] = "foam".into();
-        let fields = core.as_object_mut().unwrap();
-        fields.remove("cell_size_mm");
-        fields.remove("e_through_thickness_mpa");
-        let outcome = closed_form(&sandwich_layup(core.clone()), -60.0, 0.0);
-        let stress = 0.5 * (6.0e4 * 64.0 * 24.0_f64).cbrt();
-        assert_factor(outcome.wrinkling, stress / 100.0);
-        assert_eq!(outcome.dimpling, None);
-        core["e_through_thickness_mpa"] = 90.0.into();
-        let outcome = closed_form(&sandwich_layup(core.clone()), -60.0, 0.0);
-        let stress = 0.5 * (6.0e4 * 90.0 * 24.0_f64).cbrt();
-        assert_factor(outcome.wrinkling, stress / 100.0);
-        let mut core = honeycomb();
-        core.as_object_mut()
-            .unwrap()
-            .remove("e_through_thickness_mpa");
-        let outcome = closed_form(&sandwich_layup(core), -60.0, 0.0);
-        assert_eq!(outcome.wrinkling, None);
-        assert!(outcome.dimpling.is_some());
+    fn margins_by_criterion() {
+        let (rf, ok) = margin(1.2, Criterion::Ultimate, 1.5, MarginSetting::Rf);
+        assert!((rf - 0.8).abs() < FLOAT_EXACT && !ok);
+        let (mos, ok) = margin(1.2, Criterion::Limit, 1.5, MarginSetting::Mos);
+        assert!((mos - 0.2).abs() < FLOAT_EXACT && ok);
     }
 }

@@ -10,7 +10,9 @@
 //!
 //! 1. c_l of the strip from the lattice, with the additional angle delta;
 //! 2. effective angle of the section: alpha_e = c_l / a0 - delta;
-//! 3. delta = delta + (c_l,curve(alpha_e) - c_l) / a0, until both agree.
+//! 3. delta = delta + (c_l,curve(alpha_e) - c_l) / a, until both agree; a is a0
+//!    or the steepest slope of the curve if that is larger. With a0 alone the
+//!    step overshoots without end where a computed curve rises steeply.
 //!
 //! **Maximum lift** is the lift at which the first strip reaches the maximum
 //! of its curve (critical-section method; R. F. Anderson, "Determination of the
@@ -28,6 +30,10 @@ const TOLERANCE: f64 = 1e-8;
 const MAX_ITERATIONS: usize = 400;
 /// Angle of attack [rad] within which the first stall is found.
 const ANGLE_TOLERANCE_RAD: f64 = 1e-5;
+/// Angle [rad] by which the critical strip may miss the maximum of its curve
+/// at the first stall. More means that the iteration failed before the stall;
+/// a tenth of a degree costs about 0.01 of c_l.
+const STALL_TOLERANCE_RAD: f64 = 2e-3;
 
 /// Lift curve of a section against the angle from zero lift.
 #[derive(Clone, Debug, PartialEq)]
@@ -87,6 +93,14 @@ impl LiftCurve {
 
     pub fn maximum_lift(&self) -> f64 {
         self.points[self.points.len() - 1].1
+    }
+
+    /// Slope of the steepest piece [1/rad].
+    fn steepest(&self) -> f64 {
+        let pieces = self.points.windows(2);
+        pieces
+            .map(|w| (w[1].1 - w[0].1) / (w[1].0 - w[0].0))
+            .fold(0.0, f64::max)
     }
 
     /// c_l at an angle from zero lift; straight on at both ends.
@@ -174,6 +188,12 @@ impl<'a> StripPolars<'a> {
         let base: Vec<f64> = (0..n)
             .map(|i| base[i] / (strips[i].chord_m() * strips[i].width_m()))
             .collect();
+        let step_slope: Vec<f64> = (0..n)
+            .map(|i| {
+                let curve = self.curves[i].as_ref();
+                curve.map_or(0.0, LiftCurve::steepest).max(self.slope(i))
+            })
+            .collect();
         let mut added = vec![0.0; n];
         for _ in 0..MAX_ITERATIONS {
             let given: Vec<f64> = (0..n).map(|j| angles_rad[j] + added[j]).collect();
@@ -204,7 +224,7 @@ impl<'a> StripPolars<'a> {
                 });
             }
             for i in 0..n {
-                added[i] += error[i] / self.slope(i);
+                added[i] += error[i] / step_slope[i];
             }
         }
         None
@@ -223,7 +243,8 @@ impl<'a> StripPolars<'a> {
 
     /// Angle of attack [rad] between the two limits at which the first strip
     /// reaches the maximum of its section, the strip and the flow there. None
-    /// if none does, or one does at the lower limit already.
+    /// if none does, one does at the lower limit already, or the iteration
+    /// fails before the stall ([`STALL_TOLERANCE_RAD`]).
     pub fn first_stall(
         &self,
         angles_rad: &[f64],
@@ -245,7 +266,7 @@ impl<'a> StripPolars<'a> {
                 _ => high = middle,
             }
         }
-        Some((low, found.0, found.2))
+        (found.1 < STALL_TOLERANCE_RAD).then_some((low, found.0, found.2))
     }
 }
 
@@ -346,6 +367,26 @@ mod tests {
 
     /// Rectangular wing: first stall at the root, below the maximum of the
     /// section; washin moves it outboard, washout costs lift.
+    /// A computed curve with a steep piece, seven times the slope of the
+    /// lattice, as where the solution of a section jumps between two angles:
+    /// the first strip still gets to the maximum of its section.
+    #[test]
+    fn a_steep_piece_does_not_end_the_search() {
+        let a0 = 2.0 * PI;
+        let steep = LiftCurve::new(&[
+            (0.0, 0.0),
+            (0.10, 0.08 * a0),
+            (0.11, 0.15 * a0),
+            (0.25, SECTION_MAXIMUM),
+        ])
+        .unwrap();
+        let lattice = wing(|_| 1.0, 0.0);
+        let count = lattice.strips.len();
+        let polars = StripPolars::new(&lattice, vec![Some(steep); count]);
+        let (_, strip, flow) = polars.first_stall(&vec![0.0; count], (0.0, 0.7)).unwrap();
+        assert!((flow.lift_coefficients[strip] - SECTION_MAXIMUM).abs() < 1e-3);
+    }
+
     #[test]
     fn the_rectangular_wing_stalls_at_the_root() {
         let lattice = wing(|_| 1.2, 0.0);

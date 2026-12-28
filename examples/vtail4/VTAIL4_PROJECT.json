@@ -293,10 +293,26 @@
     "cl_max_flaps": 1.84,
     "cl_min": -0.85,
     "drag_penalty": {
-      "fraction": 0.25,
-      "landing_gear_area_m2": 0.15,
+      "fraction": 1.1,
+      "induced_fraction": 0.485,
+      "landing_gear_area_m2": 0.075,
       "other_area_m2": 0.0,
-      "note": "assumption: 25 % of the computed section and fuselage drag for interference, cooling, gaps, leakage and protuberances; landing gear: fixed gear: middle of the range of complete fixed gears of a 1360 kg airplane, NACA Report 485"
+      "note": "shares from drag_measurements of a similar airplane (mulabit project drag-fit); fixed gear 0.075 m² (0.06 to 0.095) from the cruise speeds of the Piper Saratoga with fixed and with retractable gear, see SOURCES.md"
+    },
+    "drag_measurements": {
+      "polar": [
+        { "lift_coefficient": 0.202, "drag_coefficient": 0.0237 },
+        { "lift_coefficient": 0.208, "drag_coefficient": 0.0232 },
+        { "lift_coefficient": 0.223, "drag_coefficient": 0.024 },
+        { "lift_coefficient": 0.236, "drag_coefficient": 0.0253 },
+        { "lift_coefficient": 0.255, "drag_coefficient": 0.0263 },
+        { "lift_coefficient": 0.285, "drag_coefficient": 0.0279 },
+        { "lift_coefficient": 0.308, "drag_coefficient": 0.0305 },
+        { "lift_coefficient": 0.361, "drag_coefficient": 0.0313 },
+        { "lift_coefficient": 0.391, "drag_coefficient": 0.0335 }
+      ],
+      "reference_area_m2": 16.82,
+      "note": "similar airplane, the example was never built: Beech E33A Bonanza, gear retracted, four level flights of D. F. Rogers and five cruise points of its handbook given by the same author (nar-associates.com), see SOURCES.md"
     }
   },
   "performance": {
@@ -566,7 +582,7 @@
         "label": "Flügel Kastenhaut (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 2, "fixed": true },
-          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 8.0 },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 9.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -583,9 +599,8 @@
         "name": "wing_spar_cap",
         "label": "Flügel Holmgurt (CFK-UD über LIVT 1) (optimiert)",
         "layers": [
-          { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 3 },
+          { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1 },
           { "ply": "carbon_ud", "angle_deg": 0.0, "thickness_distribution": 1 },
-          { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -594,7 +609,7 @@
         "label": "Flügel Hauptsteg (±45 über LIVT 2) (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "thickness_distribution": 2 },
-          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 3.0 },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 6.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "thickness_distribution": 2 }
         ]
       },
@@ -613,7 +628,7 @@
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
-          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 5.0 },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 6.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -639,7 +654,7 @@
         "label": "V-Leitwerk Hauptsteg (±45 über LIVT 2) (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "thickness_distribution": 2 },
-          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 4.0 },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 3.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "thickness_distribution": 2 }
         ]
       },
@@ -661,7 +676,7 @@
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
-          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 5.0 },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 6.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1 },
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true }
         ]
@@ -691,7 +706,7 @@
         "label": "Ruderhaut (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 2, "fixed": true },
-          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 4.0 },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 6.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -710,7 +725,7 @@
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true },
-          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 3.0 },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 4.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -719,6 +734,7 @@
         "label": "Steg ±45 / 5 mm Schaum (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 3.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -728,7 +744,7 @@
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true },
-          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 3.0 },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 4.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -737,6 +753,7 @@
         "label": "Steg ±45 / 5 mm Schaum (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 3.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -765,7 +782,7 @@
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
           { "ply": "carbon_ud", "angle_deg": 0.0, "count": 2, "fixed": true },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
-          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 3.0 },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 4.0 },
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true }
         ]
       },
@@ -774,7 +791,7 @@
         "label": "Brüstungsgurt (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 90.0, "count": 1, "fixed": true },
-          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 6 },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 7 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -784,11 +801,9 @@
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true },
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1 },
-          { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
-          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 14.0 },
-          { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 3 },
-          { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 3 },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 17.0 },
+          { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 7 },
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true }
         ]
       },
@@ -798,10 +813,8 @@
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
           { "ply": "carbon_ud", "angle_deg": 0.0, "count": 2, "fixed": true },
-          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 2 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
-          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 9.0 },
-          { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 7.0 },
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true }
         ]
       },
@@ -810,7 +823,7 @@
         "label": "Brüstungsgurt (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
-          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 8 },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 7 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       }
@@ -1150,33 +1163,37 @@
           "comment": ["C LIVT 1: thickness of the CFRP UD spar cap (mm) over y (estimate)"],
           "distributions": [
             [
-              { "y_m": 0.0, "value": 6.0 },
-              { "y_m": 0.24, "value": 6.0 },
-              { "y_m": 0.25, "value": 5.5 },
-              { "y_m": 0.485, "value": 5.5 },
-              { "y_m": 0.5, "value": 4.75 },
-              { "y_m": 0.73, "value": 4.75 },
+              { "y_m": 0.0, "value": 5.0 },
+              { "y_m": 0.24, "value": 5.0 },
+              { "y_m": 0.25, "value": 4.5 },
+              { "y_m": 0.49, "value": 4.5 },
+              { "y_m": 0.5, "value": 4.0 },
+              { "y_m": 0.745, "value": 4.0 },
               { "y_m": 0.75, "value": 3.75 },
               { "y_m": 0.99, "value": 3.75 },
               { "y_m": 1.0, "value": 3.25 },
-              { "y_m": 1.24, "value": 3.25 },
-              { "y_m": 1.25, "value": 2.75 },
-              { "y_m": 1.495, "value": 2.75 },
-              { "y_m": 1.5, "value": 2.5 },
-              { "y_m": 1.74, "value": 2.5 },
-              { "y_m": 1.75, "value": 2.0 },
-              { "y_m": 1.995, "value": 2.0 },
-              { "y_m": 2.0, "value": 1.75 },
-              { "y_m": 2.245, "value": 1.75 },
-              { "y_m": 2.25, "value": 1.5 },
-              { "y_m": 2.49, "value": 1.5 },
-              { "y_m": 2.5, "value": 1.0 },
-              { "y_m": 2.745, "value": 1.0 },
-              { "y_m": 2.75, "value": 0.75 },
-              { "y_m": 2.995, "value": 0.75 },
-              { "y_m": 3.0, "value": 0.5 },
-              { "y_m": 3.245, "value": 0.5 },
-              { "y_m": 3.25, "value": 0.25 },
+              { "y_m": 1.245, "value": 3.25 },
+              { "y_m": 1.25, "value": 3.0 },
+              { "y_m": 1.495, "value": 3.0 },
+              { "y_m": 1.5, "value": 2.75 },
+              { "y_m": 1.74, "value": 2.75 },
+              { "y_m": 1.75, "value": 2.25 },
+              { "y_m": 1.995, "value": 2.25 },
+              { "y_m": 2.0, "value": 2.0 },
+              { "y_m": 2.245, "value": 2.0 },
+              { "y_m": 2.25, "value": 1.75 },
+              { "y_m": 2.495, "value": 1.75 },
+              { "y_m": 2.5, "value": 1.5 },
+              { "y_m": 2.995, "value": 1.5 },
+              { "y_m": 3.0, "value": 1.25 },
+              { "y_m": 3.495, "value": 1.25 },
+              { "y_m": 3.5, "value": 1.0 },
+              { "y_m": 3.745, "value": 1.0 },
+              { "y_m": 3.75, "value": 0.75 },
+              { "y_m": 4.245, "value": 0.75 },
+              { "y_m": 4.25, "value": 0.5 },
+              { "y_m": 4.495, "value": 0.5 },
+              { "y_m": 4.5, "value": 0.25 },
               { "y_m": 5.105, "value": 0.25 }
             ]
           ]
@@ -1188,7 +1205,9 @@
           ],
           "distributions": [
             [
-              { "y_m": 0.0, "value": 0.436 },
+              { "y_m": 0.0, "value": 0.654 },
+              { "y_m": 0.24564, "value": 0.654 },
+              { "y_m": 0.25, "value": 0.436 },
               { "y_m": 0.74564, "value": 0.436 },
               { "y_m": 0.75, "value": 0.218 },
               { "y_m": 5.105, "value": 0.218 }
@@ -1419,9 +1438,7 @@
           "comment": ["C LIVT 1: thickness of the CFRP UD spar cap (mm) over y (estimate)"],
           "distributions": [
             [
-              { "y_m": 0.0, "value": 1.75 },
-              { "y_m": 0.29, "value": 1.75 },
-              { "y_m": 0.3, "value": 1.25 },
+              { "y_m": 0.0, "value": 1.25 },
               { "y_m": 0.395, "value": 1.25 },
               { "y_m": 0.4, "value": 1.0 },
               { "y_m": 0.695, "value": 1.0 },
@@ -1441,9 +1458,7 @@
           ],
           "distributions": [
             [
-              { "y_m": 0.0, "value": 0.436 },
-              { "y_m": 0.49472, "value": 0.436 },
-              { "y_m": 0.5, "value": 0.218 },
+              { "y_m": 0.0, "value": 0.218 },
               { "y_m": 1.727, "value": 0.218 }
             ]
           ]

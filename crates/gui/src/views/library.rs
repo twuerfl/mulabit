@@ -6,8 +6,10 @@
 //! preview of the selected entry (ply data, or the stack's ply table,
 //! sketch, ABD summary and areal mass, suggested minimum lay-up); "add to
 //! project" copies the checked entries with their dependencies into the
-//! opened project and saves the project file (previous file as `.bak`).
+//! opened project, as a step that can be undone and is saved with the
+//! project ([`super::project_editor`]).
 
+use super::project_editor::command_bar;
 use crate::app::MulabitApp;
 use crate::i18n::tr;
 use crate::trf;
@@ -158,6 +160,7 @@ fn kind_label(kind: EntryKind) -> &'static str {
 
 pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
     ui.heading(tr("Werkstoffbibliothek"));
+    project_changes(app, ui);
     let user_paths = app.persistent.library_paths.clone();
     app.library.ensure_loaded(&user_paths);
     // ---- library files
@@ -189,7 +192,7 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
     }
     if add {
         let dialog = app.background.file_dialog().add_filter("JSON", &["json"]);
-        app.choose_path(dialog, false, |app, path| {
+        app.choose_path(dialog, crate::background::PathChoice::Open, |app, path| {
             if !app.persistent.library_paths.iter().any(|p| p == path) {
                 app.persistent.library_paths.push(path.to_path_buf());
             }
@@ -205,6 +208,7 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
     for problem in &app.library.problems {
         ui.colored_label(super::status_critical(ui.visuals().dark_mode), problem);
     }
+    let locked = app.project_locked();
     // ---- filters
     let state = &mut app.library;
     ui.horizontal_wrapped(|ui| {
@@ -257,12 +261,16 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
                 let has_project = app.project.is_some();
                 let count = state.checked.len();
                 let button = ui.add_enabled(
-                    has_project && count > 0,
+                    has_project && locked.is_none() && count > 0,
                     egui::Button::new(trf!(
                         "Zum Projekt hinzufügen ({count})",
                         "Add to project ({count})"
                     )),
                 );
+                let button = match locked {
+                    Some(reason) => button.on_disabled_hover_text(reason),
+                    None => button,
+                };
                 if button.clicked() {
                     import = true;
                 }
@@ -285,6 +293,23 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
     });
     if import {
         app.import_library_entries();
+    }
+}
+
+/// Undo, compute and save once the opened project was changed; otherwise
+/// why nothing can be added to it now.
+pub(super) fn project_changes(app: &mut MulabitApp, ui: &mut egui::Ui) {
+    let Some(state) = &app.project else { return };
+    if app.project_editor.active() {
+        let errors = mulabit_core::project::validate(state.built.input_project());
+        for error in &errors {
+            let color = super::status_critical(ui.visuals().dark_mode);
+            ui.colored_label(color, error.to_string());
+        }
+        command_bar(app, ui, errors.is_empty());
+        ui.separator();
+    } else if let Some(reason) = app.project_locked() {
+        ui.colored_label(super::status_warning(ui.visuals().dark_mode), reason);
     }
 }
 

@@ -227,10 +227,28 @@
     "canard_upwash_factor": 1.06,
     "canard_upwash_note": "Annahme/estimate (stage 3): d eps_u/d alpha = 0.06 at the canard neutral point (x = 0.733 m, z = 0.18 m) from an elliptically loaded lifting line on the swept wing quarter-chord line (horseshoe lattice, Biot-Savart): eps_u/CL = 0.0125 (canard span mean) times the wing lift slope a_w = 4.7/rad; see SOURCES.md",
     "drag_penalty": {
-      "fraction": 0.25,
-      "landing_gear_area_m2": 0.05,
-      "other_area_m2": 0.0,
-      "note": "assumption: 25 % of the computed section and fuselage drag for interference, cooling, gaps, leakage and protuberances; landing gear: fixed main gear with wheel fairings, retractable nose wheel: lower end of the range of NACA Report 485 for the small airplane"
+      "fraction": 0.379,
+      "induced_fraction": 0.469,
+      "landing_gear_area_m2": 0.021,
+      "other_area_m2": 0.01,
+      "note": "shares from drag_measurements (mulabit project drag-fit); landing gear: main gear with wheel fairings measured in NASA TP-2382 fig. 18 (C_D 0.0042), nose wheel retracted; other area: assumption for the cooling air, which the tunnel model lacks (level flights of the designer give 0 to 0.025 m² depending on the propeller efficiency)"
+    },
+    "drag_measurements": {
+      "polar": [
+        { "lift_coefficient": 0.2, "drag_coefficient": 0.0302 },
+        { "lift_coefficient": 0.3, "drag_coefficient": 0.0327 },
+        { "lift_coefficient": 0.4, "drag_coefficient": 0.0363 },
+        { "lift_coefficient": 0.5, "drag_coefficient": 0.0412 },
+        { "lift_coefficient": 0.6, "drag_coefficient": 0.0473 },
+        { "lift_coefficient": 0.7, "drag_coefficient": 0.0544 },
+        { "lift_coefficient": 0.8, "drag_coefficient": 0.0626 },
+        { "lift_coefficient": 0.9, "drag_coefficient": 0.0722 },
+        { "lift_coefficient": 0.95, "drag_coefficient": 0.0775 }
+      ],
+      "reference_area_m2": 4.98,
+      "speed_kmh": 109.0,
+      "known_area_m2": 0.042,
+      "note": "full-scale airplane in the NASA Langley 30- by 60-foot tunnel, trimmed, no leading-edge droop, propeller off, no cooling air: mean of NASA TP-2382 (1985) fig. 11 and of the points of ICAS-82-6.8.2 fig. 14b taken to trim; known area: main gear without wheel fairings, TP-2382 fig. 18 (C_D 0.0085)"
     }
   },
   "performance": {
@@ -502,7 +520,7 @@
         "label": "Flügel Kastenhaut (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 2, "fixed": true },
-          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 5.0 },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 6.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -528,7 +546,7 @@
         "label": "Flügel Hauptsteg (±45 über LIVT 2) (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "thickness_distribution": 2 },
-          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 3.0 },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 3.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "thickness_distribution": 2 }
         ]
       },
@@ -538,7 +556,6 @@
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
           { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 3.0 },
-          { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -553,7 +570,7 @@
       },
       {
         "name": "wing_aileron_hinge_spar",
-        "label": "Steg ±45 / 5 mm Schaum (optimiert)",
+        "label": "Steg ±45 (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
@@ -581,7 +598,7 @@
         "label": "HLW Nasenschale (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true },
-          { "ply": "carbon_ud", "angle_deg": 45.0, "count": 1 },
+          { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 2 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true }
         ]
@@ -597,9 +614,10 @@
       },
       {
         "name": "horizontal_tail_rear_web",
-        "label": "Steg ±45 / 5 mm Schaum (optimiert)",
+        "label": "Steg ±45 (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 3.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -614,7 +632,7 @@
       },
       {
         "name": "horizontal_tail_elevator_hinge_spar",
-        "label": "Steg ±45 / 5 mm Schaum (optimiert)",
+        "label": "Steg ±45 (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
@@ -650,14 +668,16 @@
         "label": "SLW Hauptsteg (±45 über LIVT 2) (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "thickness_distribution": 2 },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 3.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "thickness_distribution": 2 }
         ]
       },
       {
         "name": "vertical_tail_rear_web",
-        "label": "Steg ±45 / 5 mm Schaum (optimiert)",
+        "label": "Steg ±45 (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 3.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -672,7 +692,7 @@
       },
       {
         "name": "vertical_tail_rudder_hinge_spar",
-        "label": "Steg ±45 / 5 mm Schaum (optimiert)",
+        "label": "Steg ±45 (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
@@ -734,7 +754,7 @@
         "label": "Brüstungsgurt (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
-          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 7 },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 4 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -743,8 +763,9 @@
         "label": "Rumpfschale vorn (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true },
+          { "ply": "carbon_ud", "angle_deg": 0.0, "count": 1 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
-          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 4.0 },
+          { "core": "nomex_hrh10_1_8_3_0", "thickness_mm": 4.0 },
           { "ply": "carbon_fabric", "angle_deg": 0.0, "count": 1, "fixed": true }
         ]
       },
@@ -755,7 +776,7 @@
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
           { "ply": "carbon_ud", "angle_deg": 0.0, "count": 2, "fixed": true },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
-          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 7.0 },
+          { "core": "nomex_hrh10_3_16_2_0", "thickness_mm": 6.0 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       },
@@ -764,7 +785,7 @@
         "label": "Brüstungsgurt (optimiert)",
         "layers": [
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true },
-          { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1 },
+          { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 2 },
           { "ply": "carbon_fabric", "angle_deg": 45.0, "count": 1, "fixed": true }
         ]
       }
@@ -1163,7 +1184,9 @@
           "comment": ["C", "C LIVT 1: thickness of the CFRP UD spar cap in mm over y (linear)"],
           "distributions": [
             [
-              { "y_m": 0.0, "value": 2.75 },
+              { "y_m": 0.0, "value": 3.0 },
+              { "y_m": 0.195, "value": 3.0 },
+              { "y_m": 0.2, "value": 2.75 },
               { "y_m": 0.395, "value": 2.75 },
               { "y_m": 0.4, "value": 2.5 },
               { "y_m": 0.595, "value": 2.5 },
@@ -1433,9 +1456,7 @@
           "comment": ["C LIVT 2: thickness of the +-45 plies of the spar web (mm)"],
           "distributions": [
             [
-              { "y_m": 0.0, "value": 0.436 },
-              { "y_m": 0.19564, "value": 0.436 },
-              { "y_m": 0.2, "value": 0.218 },
+              { "y_m": 0.0, "value": 0.218 },
               { "y_m": 1.83, "value": 0.218 }
             ]
           ]
@@ -1954,7 +1975,11 @@
           "axis_z_m": 0.05
         }
       },
-      "nose_gear": { "wheel": "nose_wheel", "main_gear": "main_gear" }
+      "nose_gear": {
+        "wheel": "nose_wheel",
+        "main_gear": "main_gear",
+        "main_gear_mass": "main_gear"
+      }
     }
   }
 }

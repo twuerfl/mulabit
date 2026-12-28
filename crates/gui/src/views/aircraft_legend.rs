@@ -28,8 +28,15 @@ const SYMBOL_WIDTH_PX: f32 = 30.0;
 const ROW_HEIGHT_PX: f32 = 16.0;
 /// Margin around and inside the legend [px].
 const MARGIN_PX: f32 = 8.0;
-/// Rows a label is moved up or down at most to find a free place.
+/// Rows a label is moved up or down at most to find a free place; without
+/// one it is left out (its text is in the tooltip of the marker).
 const MAX_LABEL_ROWS: i32 = 8;
+/// Half size of the square a marker keeps free of the other labels [px].
+const MARKER_HALF_SIZE_PX: f32 = 5.0;
+/// Markers with the same text closer than this share one label [px].
+const SAME_LABEL_DISTANCE_PX: f32 = 40.0;
+/// Gap between two neighbouring labels of the x grid [px].
+const GRID_LABEL_GAP_PX: f32 = 6.0;
 
 /// The supports (hinge: diamond; track: bar along the chord with the front
 /// and the rear roller) and the actuator (open square) of a control
@@ -94,27 +101,110 @@ pub struct Marker {
     pub anchor: egui::Align2,
 }
 
-/// Draw the markers; a label that would cover another one moves up or down
-/// by whole rows and gets a thin line to its marker. `titles`: lower left
-/// corner and text of the view titles, kept free as well.
-pub fn draw_markers(plot_ui: &mut PlotUi, markers: &[Marker], titles: &[([f64; 2], &str)]) {
+/// A label to place: its marker on the screen, the text size and the corner
+/// of the text that touches the marker.
+struct LabelRequest {
+    at: Pos2,
+    size: Vec2,
+    anchor: egui::Align2,
+}
+
+/// Where a label stands: the point its `anchor` corner touches.
+#[derive(Clone, Copy, Debug)]
+struct PlacedLabel {
+    pos: Pos2,
+    anchor: egui::Align2,
+    rect: Rect,
+}
+
+/// Places of the labels, none over another one, over a text in `taken` or
+/// over the marker of another label. Each tries its natural side, the other
+/// side of the marker, then the rows further away, to which a vertical
+/// leader line goes; one that crosses a text only without another place.
+/// None: no free place.
+fn place_labels(requests: &[LabelRequest], taken: &mut Vec<Rect>) -> Vec<Option<PlacedLabel>> {
+    let markers: Vec<Rect> = requests
+        .iter()
+        .map(|r| Rect::from_center_size(r.at, Vec2::splat(2.0 * MARKER_HALF_SIZE_PX)))
+        .collect();
+    let mut placed = Vec::with_capacity(requests.len());
+    for (index, request) in requests.iter().enumerate() {
+        let outward = if request.anchor.y() == egui::Align::Max {
+            -1
+        } else {
+            1
+        };
+        let mirrored = egui::Align2([request.anchor.x().flipped(), request.anchor.y()]);
+        let candidates: Vec<PlacedLabel> = (0..=MAX_LABEL_ROWS)
+            .flat_map(|k| [outward * k, -outward * k])
+            .flat_map(|row| [(row, request.anchor), (row, mirrored)])
+            .map(|(row, anchor)| {
+                let pos = request.at + Vec2::new(0.0, row as f32 * ROW_HEIGHT_PX);
+                let rect = anchor.anchor_size(pos, request.size);
+                PlacedLabel { pos, anchor, rect }
+            })
+            .filter(|label| {
+                let mut others = markers.iter().enumerate().filter(|(k, _)| *k != index);
+                !others.any(|(_, m)| m.intersects(label.rect))
+                    && !taken.iter().any(|t| t.intersects(label.rect))
+            })
+            .collect();
+        let clear_leader = |label: &&PlacedLabel| {
+            let leader = Rect::from_two_pos(request.at, label.pos);
+            !taken.iter().any(|t| t.intersects(leader))
+        };
+        let found = candidates
+            .iter()
+            .find(clear_leader)
+            .or(candidates.first())
+            .copied();
+        taken.extend(found.map(|label| label.rect));
+        placed.push(found);
+    }
+    placed
+}
+
+/// Index of the marker whose label also stands for marker `index`: the first
+/// one with the same text close by.
+fn label_owner(labels: &[(Pos2, &str)], index: usize) -> usize {
+    let (at, text) = labels[index];
+    labels[..index]
+        .iter()
+        .position(|(p, t)| *t == text && p.distance(at) < SAME_LABEL_DISTANCE_PX)
+        .unwrap_or(index)
+}
+
+/// Size of a text in the proportional font of `size` points on the screen.
+pub fn text_size(plot_ui: &PlotUi, text: &str, size: f32) -> Vec2 {
+    plot_ui.ctx().fonts_mut(|f| {
+        let font = egui::FontId::proportional(size);
+        f.layout_no_wrap(text.to_string(), font, Color32::BLACK)
+            .size()
+    })
+}
+
+/// Draw the markers with labels that cover nothing ([`place_labels`]), one
+/// moved away gets a thin line to its marker. `titles`: lower left corner and
+/// text of the view titles; `keep_free`: corners of areas without labels.
+/// Returns the areas taken on the screen.
+pub fn draw_markers(
+    plot_ui: &mut PlotUi,
+    markers: &[Marker],
+    titles: &[([f64; 2], &str)],
+    keep_free: &[[[f64; 2]; 2]],
+) -> Vec<Rect> {
     let transform = *plot_ui.transform();
-    let text_size = |plot_ui: &PlotUi, text: &str, size: f32| {
-        plot_ui.ctx().fonts_mut(|f| {
-            let font = egui::FontId::proportional(size);
-            f.layout_no_wrap(text.to_string(), font, Color32::BLACK)
-                .size()
-        })
-    };
+    let screen = |p: [f64; 2]| transform.position_from_point(&PlotPoint::new(p[0], p[1]));
     let mut taken: Vec<Rect> = titles
         .iter()
         .map(|(point, text)| {
-            let at = transform.position_from_point(&PlotPoint::new(point[0], point[1]));
-            egui::Align2::LEFT_BOTTOM.anchor_size(at, text_size(plot_ui, text, TITLE_SIZE))
+            let size = text_size(plot_ui, text, TITLE_SIZE);
+            egui::Align2::LEFT_BOTTOM.anchor_size(screen(*point), size)
         })
         .collect();
+    let areas = keep_free.iter();
+    taken.extend(areas.map(|[a, b]| Rect::from_two_pos(screen(*a), screen(*b))));
     for marker in markers {
-        let [x, y] = marker.point;
         if marker.shape == MarkerShape::Plus {
             draw_cg_symbol(plot_ui, marker.point, marker.color);
         } else {
@@ -126,47 +216,65 @@ pub fn draw_markers(plot_ui: &mut PlotUi, markers: &[Marker], titles: &[([f64; 2
                     .color(marker.color),
             );
         }
-        let text = if marker.anchor.x() == egui::Align::Max {
-            format!("{}  ", marker.label)
-        } else {
-            format!("  {}", marker.label)
-        };
-        let size = text_size(plot_ui, &text, LABEL_SIZE);
-        let at = transform.position_from_point(&PlotPoint::new(x, y));
-        let place = |row: i32| {
-            let pos = at + Vec2::new(0.0, row as f32 * ROW_HEIGHT_PX);
-            (pos, marker.anchor.anchor_size(pos, size))
-        };
-        // natural place first, then alternately one row further away
-        let outward = if marker.anchor.y() == egui::Align::Max {
-            -1
-        } else {
-            1
-        };
-        let (pos, rect) = (0..=MAX_LABEL_ROWS)
-            .flat_map(|k| [outward * k, -outward * k])
-            .map(place)
-            .find(|(_, rect)| !taken.iter().any(|t| t.intersects(*rect)))
-            .unwrap_or_else(|| place(0));
-        taken.push(rect);
-        let target = transform.value_from_position(pos);
-        if pos != at {
+    }
+    let labels: Vec<(Pos2, &str)> = markers
+        .iter()
+        .map(|m| (screen(m.point), m.label.as_str()))
+        .collect();
+    let labelled: Vec<&Marker> = (0..markers.len())
+        .filter(|&k| label_owner(&labels, k) == k)
+        .map(|k| &markers[k])
+        .collect();
+    // blanks on both sides: the distance to the marker, more to the large
+    // centre-of-gravity sign
+    let padded = |marker: &Marker| match marker.shape {
+        MarkerShape::Plus => format!("   {}   ", marker.label),
+        _ => format!("  {}  ", marker.label),
+    };
+    let requests: Vec<LabelRequest> = labelled
+        .iter()
+        .map(|marker| LabelRequest {
+            at: screen(marker.point),
+            size: text_size(plot_ui, &padded(marker), LABEL_SIZE),
+            anchor: marker.anchor,
+        })
+        .collect();
+    for (marker, label) in labelled.iter().zip(place_labels(&requests, &mut taken)) {
+        let Some(label) = label else { continue };
+        let target = transform.value_from_position(label.pos);
+        if label.pos != screen(marker.point) {
+            let leader = vec![marker.point, [target.x, target.y]];
             plot_ui.line(
-                Line::new(
-                    "",
-                    PlotPoints::new(vec![marker.point, [target.x, target.y]]),
-                )
-                .color(marker.color.gamma_multiply(0.6))
-                .width(0.8),
+                Line::new("", PlotPoints::new(leader))
+                    .color(marker.color.gamma_multiply(0.6))
+                    .width(0.8),
             );
         }
+        let text = RichText::new(padded(marker)).size(LABEL_SIZE);
+        plot_ui.text(Text::new("", target, text.color(marker.color)).anchor(label.anchor));
+    }
+    taken
+}
+
+/// Labels of the x grid below the top view, at the height `y` of the plot;
+/// one that would cover another text is left out.
+pub fn draw_grid_labels(plot_ui: &mut PlotUi, xs: &[f64], y: f64, taken: &mut Vec<Rect>) {
+    for &x in xs {
+        let text = format!("x = {x:.0} m");
+        let point = PlotPoint::new(x, y);
+        let at = plot_ui.transform().position_from_point(&point);
+        let size = text_size(plot_ui, &text, LABEL_SIZE);
+        let rect = egui::Align2::CENTER_TOP.anchor_size(at, size);
+        if taken
+            .iter()
+            .any(|t| t.intersects(rect.expand2(Vec2::new(GRID_LABEL_GAP_PX, 0.0))))
+        {
+            continue;
+        }
+        taken.push(rect);
         plot_ui.text(
-            Text::new(
-                "",
-                target,
-                RichText::new(text).size(LABEL_SIZE).color(marker.color),
-            )
-            .anchor(marker.anchor),
+            Text::new("", point, RichText::new(text).size(LABEL_SIZE).weak())
+                .anchor(egui::Align2::CENTER_TOP),
         );
     }
 }
@@ -413,5 +521,84 @@ fn draw_symbol(
         Symbol::Pressure => {
             painter.circle_filled(at, 4.0, colors.surface);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::Align2;
+
+    fn request(x: f32, y: f32, width: f32, anchor: Align2) -> LabelRequest {
+        LabelRequest {
+            at: Pos2::new(x, y),
+            size: Vec2::new(width, 14.0),
+            anchor,
+        }
+    }
+
+    /// Places of the requests, checked to cover no other label, no foreign
+    /// marker and not the title.
+    fn checked(requests: &[LabelRequest], title: Rect) -> Vec<PlacedLabel> {
+        let placed = place_labels(requests, &mut vec![title]);
+        let placed: Vec<PlacedLabel> = placed.into_iter().map(|p| p.expect("a place")).collect();
+        for (k, label) in placed.iter().enumerate() {
+            assert!(!label.rect.intersects(title), "{label:?}");
+            for other in &placed[k + 1..] {
+                assert!(!label.rect.intersects(other.rect), "{label:?} {other:?}");
+            }
+            for (n, request) in requests.iter().enumerate().filter(|(n, _)| *n != k) {
+                assert!(!label.rect.contains(request.at), "{k} on marker {n}");
+            }
+        }
+        placed
+    }
+
+    /// Reference points and centres of gravity a few pixels apart, as in a
+    /// long aircraft: nothing is covered. With few of them no leader line
+    /// runs through a text placed before either.
+    #[test]
+    fn crowded_labels_do_not_overlap() {
+        let title = Rect::from_min_size(Pos2::new(90.0, 60.0), Vec2::new(120.0, 16.0));
+        let gravity = |k: usize| request(100.0 + 9.0 * k as f32, 100.0, 80.0, Align2::RIGHT_BOTTOM);
+        let reference = |k: usize| request(140.0 + 7.0 * k as f32, 104.0, 90.0, Align2::LEFT_TOP);
+        let many: Vec<LabelRequest> = (0..5).map(gravity).chain((0..4).map(reference)).collect();
+        checked(&many, title);
+        let few: Vec<LabelRequest> = (0..2).map(gravity).chain((0..1).map(reference)).collect();
+        let placed = checked(&few, title);
+        for (k, (request, label)) in few.iter().zip(&placed).enumerate() {
+            let leader = Rect::from_two_pos(request.at, label.pos);
+            for before in &placed[..k] {
+                assert!(!before.rect.intersects(leader), "{before:?} {label:?}");
+            }
+        }
+    }
+
+    /// Alone a label stands at its marker; without any free place it is left
+    /// out instead of covering something.
+    #[test]
+    fn natural_place_or_none() {
+        let requests = [request(100.0, 100.0, 50.0, Align2::LEFT_TOP)];
+        let placed = place_labels(&requests, &mut Vec::new());
+        let label = placed[0].unwrap();
+        assert_eq!(label.pos, requests[0].at);
+        assert_eq!(label.anchor, Align2::LEFT_TOP);
+        let everything = Rect::from_center_size(requests[0].at, Vec2::splat(1000.0));
+        assert!(place_labels(&requests, &mut vec![everything])[0].is_none());
+    }
+
+    /// Two engines beside each other share a label, other texts and points
+    /// far away keep theirs.
+    #[test]
+    fn equal_labels_are_merged() {
+        let at = |x: f32| Pos2::new(x, 50.0);
+        let labels = [
+            (at(10.0), "A"),
+            (at(12.0), "A"),
+            (at(12.0), "B"),
+            (at(200.0), "A"),
+        ];
+        let owners: Vec<usize> = (0..labels.len()).map(|k| label_owner(&labels, k)).collect();
+        assert_eq!(owners, [0, 0, 2, 3]);
     }
 }

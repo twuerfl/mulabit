@@ -207,32 +207,6 @@ impl<'a> TipFinModel<'a> {
         )
     }
 
-    /// Ratio of the lift slopes of the wing with and without fins
-    /// (end-plate effect; lift of the wing strips only).
-    pub fn wing_lift_slope_ratio(&self) -> f64 {
-        let n = self.wing_strips;
-        let with: f64 = self.lattice.loads(&self.incidence(), Symmetry::Symmetric)[..n]
-            .iter()
-            .sum();
-        let alone: f64 = self
-            .wing_alone
-            .loads(&self.incidence()[..n], Symmetry::Symmetric)
-            .iter()
-            .sum();
-        with / alone
-    }
-
-    /// Normal load of one fin per dynamic pressure [m^2] for 1 rad of wing
-    /// incidence and for 1 rad of its own toe angle.
-    pub fn unit_fin_loads_m2(&self) -> [f64; 2] {
-        let sum = |angles: &[f64]| -> f64 {
-            self.lattice.loads(angles, Symmetry::Symmetric)[self.wing_strips..]
-                .iter()
-                .sum()
-        };
-        [sum(&self.incidence()), sum(&self.angles(|_| 0.0, |_| 1.0))]
-    }
-
     /// Side-force slope of both fins in sideslip, based on the area of both
     /// [1/rad] (with their mutual interference and that of the wing).
     pub fn side_force_slope_per_rad(&self) -> f64 {

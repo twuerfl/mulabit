@@ -1,26 +1,21 @@
-//! Stick model of the aircraft and its normal modes (ROADMAP step 7,
-//! docs/MODES.md): beams along the elastic axes of wing, horizontal tail,
-//! vertical tail and fuselage with the stiffness of the computed cross sections and the
-//! mass distribution of a mass case, point masses (concentrated masses,
-//! control surfaces, mass balances), rigid junctions; free-free, full or
-//! half model. Frequencies, mode shapes, generalized masses, a
-//! classification of every elastic mode and the wing torsion/bending
-//! frequency ratio as a simple flutter indicator.
+//! The stick model itself: stations of the computed cross sections, beams of
+//! the lifting surfaces, the fin and the fuselage, control surfaces on
+//! hinges, point masses, junctions and the distributed fuselage mass
+//! (docs/MODES.md).
 
-use super::control::{self, supports::Supports, ParentFrame};
-use super::derive::{SurfaceGeometry, VerticalTailGeometry};
-use super::fuel::TankFuel;
-use super::regulation::cs23_controls::SurfaceKindCode;
-use super::summary::DeckRun;
-use super::{build::ComponentKind, model::*, Built};
+use super::*;
 use crate::consts::CM_PER_M;
 use crate::modal::{
-    self, BeamElement, BeamSection, HingeLink, HingeTranslation, MassFormulation, Model, PointMass,
-    RigidLink, RotationalSpring, DOFS_PER_NODE, FIRST_ROTATION_DOF,
+    self, BeamElement, BeamSection, HingeLink, HingeTranslation, PointMass, RigidLink,
+    RotationalSpring, FIRST_ROTATION_DOF,
 };
 use crate::output::json::{PointCm, SectionOut, SectionRun};
-use schemars::JsonSchema;
-use serde::Serialize;
+use crate::project::build::ComponentKind;
+use crate::project::carry_through::FittingPoint;
+use crate::project::control::{self, supports::Supports, ParentFrame};
+use crate::project::derive::{Derived, SurfaceGeometry, VerticalTailGeometry};
+use crate::project::fuel::TankFuel;
+use crate::project::masses::StructureRange;
 
 /// Longest beam element [m]: the section stations are subdivided so that
 /// no element is longer. 0.25 m gives 15 to 30 elements per wing half of
@@ -35,29 +30,6 @@ pub const MAX_ELEMENT_LENGTH_M: f64 = 0.25;
 /// junction). The junctions ride on the nearest node, so the merged break
 /// costs nothing. Chosen for MULABIT: a tenth of the longest element.
 pub const MIN_BREAK_DISTANCE_M: f64 = 0.025;
-
-/// A root below this frequency is a rigid-body mode [Hz]: the elastic
-/// modes of an aircraft start above 1 Hz, the rigid-body roots of the
-/// shifted dense solver come out below 1e-3 Hz. Chosen for MULABIT; it
-/// only labels the modes, nothing is dropped.
-pub const RIGID_BODY_FREQUENCY_HZ: f64 = 0.1;
-
-/// Elastic modes reported by default.
-pub const DEFAULT_ELASTIC_MODES: usize = 10;
-
-/// Elastic modes searched for the first wing bending and torsion of each
-/// symmetry (the torsion/bending frequency ratio) [-]: the ratio must not
-/// depend on how many modes are reported — in the Legacy example the first
-/// antisymmetric wing torsion is the 11th elastic mode. 40 elastic modes
-/// reach well beyond the first wing torsion of a light aircraft; the dense
-/// solver costs the same. Chosen for MULABIT; only the ratio and its mode
-/// pair use the additional modes, they are not reported.
-pub const RATIO_SEARCH_ELASTIC_MODES: usize = 40;
-
-/// Position tolerance of the mirror pairs (symmetry classification) and of
-/// the plane-of-symmetry nodes [m]. Chosen: far below the element length,
-/// far above the rounding of the generated coordinates.
-const MIRROR_TOLERANCE_M: f64 = 1e-6;
 
 /// Torsional radius of gyration of the fuselage shell relative to the half
 /// width/height [-]: a thin elliptic shell with the half axes a, b has
@@ -74,458 +46,6 @@ const CG_DEVIATION_NOTE_M: f64 = 0.01;
 /// counts as statically balanced [kg m]. Chosen: 1e-4 kg m (1 g at 10 cm),
 /// the resolution of the mass input; only the label uses it.
 const STATIC_BALANCE_TOLERANCE_KG_M: f64 = 1e-4;
-
-/// Full or half model.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum HalfModel {
-    /// Both halves (6 rigid-body modes).
-    #[default]
-    Full,
-    /// Right half, symmetric boundary conditions on the plane y = 0
-    /// (u_y = theta_x = theta_z = 0; 3 rigid-body modes).
-    Symmetric,
-    /// Right half, antisymmetric boundary conditions on y = 0
-    /// (u_x = u_z = theta_y = 0; 3 rigid-body modes).
-    Antisymmetric,
-}
-
-/// Options of the normal-mode analysis.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ModesOptions {
-    /// Elastic modes to report (after the rigid-body modes).
-    pub elastic_modes: usize,
-    /// Mass case by name; None: the first.
-    pub mass_case: Option<String>,
-    pub half: HalfModel,
-    pub mass_formulation: MassFormulation,
-    /// Control-surface model; None: the project setting
-    /// (`modes.control_surfaces`, default hinged).
-    pub control_surfaces: Option<ControlSurfaceModel>,
-    /// Nodes of the parent beams at the supports and actuators also with
-    /// rigid control surfaces (motion of the supports with the parent,
-    /// `control/parent.rs`).
-    pub nodes_at_supports: bool,
-}
-
-impl Default for ModesOptions {
-    fn default() -> Self {
-        ModesOptions {
-            elastic_modes: DEFAULT_ELASTIC_MODES,
-            mass_case: None,
-            half: HalfModel::Full,
-            mass_formulation: MassFormulation::Consistent,
-            control_surfaces: None,
-            nodes_at_supports: false,
-        }
-    }
-}
-
-/// Component of a node of the stick model.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum StickComponent {
-    Wing,
-    /// The horizontal surface: aft tail, canard or V-tail (both panels),
-    /// see `ModesReport::horizontal_surface_role`.
-    HorizontalTail,
-    Fuselage,
-    VerticalTail,
-    /// Hinged control surfaces (beams of their own on the hinge line).
-    Aileron,
-    Flap,
-    /// Elevator, V-tail: ruddervator.
-    Elevator,
-    Rudder,
-}
-
-impl StickComponent {
-    /// All components (index order of [`StickComponent::index`]).
-    pub const ALL: [StickComponent; 8] = [
-        StickComponent::Wing,
-        StickComponent::HorizontalTail,
-        StickComponent::Fuselage,
-        StickComponent::VerticalTail,
-        StickComponent::Aileron,
-        StickComponent::Flap,
-        StickComponent::Elevator,
-        StickComponent::Rudder,
-    ];
-
-    /// A hinged control surface?
-    pub fn is_control_surface(self) -> bool {
-        matches!(
-            self,
-            StickComponent::Aileron
-                | StickComponent::Flap
-                | StickComponent::Elevator
-                | StickComponent::Rudder
-        )
-    }
-
-    /// The component of a control-surface kind.
-    pub fn of_surface(kind: SurfaceKindCode) -> StickComponent {
-        match kind {
-            SurfaceKindCode::Aileron => StickComponent::Aileron,
-            SurfaceKindCode::Flap => StickComponent::Flap,
-            SurfaceKindCode::Elevator | SurfaceKindCode::Ruddervator => StickComponent::Elevator,
-            SurfaceKindCode::Rudder => StickComponent::Rudder,
-        }
-    }
-
-    fn index(self) -> usize {
-        self as usize
-    }
-
-    /// German label; `role`: role of the horizontal surface (tail, canard,
-    /// V-tail), it names the surface and its control surface.
-    pub fn label(self, role: HorizontalSurfaceRole) -> &'static str {
-        match self {
-            StickComponent::Wing => "Flügel",
-            StickComponent::HorizontalTail => role.label(),
-            StickComponent::Fuselage => "Rumpf",
-            StickComponent::VerticalTail => "Seitenleitwerk",
-            StickComponent::Aileron => "Querruder",
-            StickComponent::Flap => "Klappe",
-            StickComponent::Elevator => role.control_surface_label(),
-            StickComponent::Rudder => "Seitenruder",
-        }
-    }
-}
-
-/// Dominant deformation of a mode (local beam axes: vertical = local z,
-/// in-plane = local y; the fuselage: vertical and lateral bending; the
-/// vertical tail: "vertical" = out of its plane, i.e. lateral bending of
-/// the fin, in-plane = fore-aft; a surface with dihedral, V-tail: normal to
-/// and in the plane of each panel).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Deformation {
-    /// Bending out of the component plane (wing: flapwise; fuselage:
-    /// vertical).
-    VerticalBending,
-    /// Bending in the component plane (wing: chordwise / fore-aft;
-    /// fuselage: lateral).
-    InPlaneBending,
-    Torsion,
-    Axial,
-    /// Rotation of a control surface about its hinge line: strain energy
-    /// of the actuator spring and torsion of the surface beam.
-    Rotation,
-}
-
-/// Symmetry of a mode about the plane y = 0.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Symmetry {
-    Symmetric,
-    Antisymmetric,
-}
-
-/// Classification of an elastic mode by its strain energy.
-#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
-pub struct ModeClass {
-    /// Component with the largest strain energy.
-    pub component: StickComponent,
-    /// Largest strain-energy part of that component.
-    pub deformation: Deformation,
-    pub symmetry: Symmetry,
-    /// Ordinal of this (component, deformation, symmetry) in frequency
-    /// order (1 = first).
-    pub order: usize,
-    /// Share of the strain energy in the component and the deformation
-    /// (of the whole model) [-].
-    pub component_energy_share: f64,
-    pub deformation_energy_share: f64,
-}
-
-/// One mode.
-#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
-pub struct ModeOut {
-    /// 1-based, ascending frequency.
-    pub number: usize,
-    /// Natural frequency [Hz].
-    pub frequency_hz: f64,
-    /// Rigid-body mode (frequency below 0.1 Hz).
-    pub rigid_body: bool,
-    /// Generalized mass phi^T M phi of the shape scaled to a largest
-    /// translation of 1 m [kg].
-    pub generalized_mass_kg: f64,
-    /// Classification; null for rigid-body modes.
-    pub classification: Option<ModeClass>,
-    /// Label (German), e.g. "1. Flügelbiegung symmetrisch".
-    pub label: String,
-    /// Shape per node: u_x, u_y, u_z [m], theta_x, theta_y, theta_z [rad]
-    /// (global axes, largest translation 1 m).
-    pub shape: Vec<[f64; 6]>,
-}
-
-/// How the section properties at a node were obtained.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum SectionSourceKind {
-    /// At a computed cross section.
-    Computed,
-    /// Linear between two computed cross sections.
-    Interpolated,
-    /// Beyond the first or last computed cross section: constant
-    /// continuation of it.
-    Extrapolated,
-}
-
-/// Origin of the stiffness (and section mass shape) at a node.
-#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
-pub struct SectionSource {
-    pub kind: SectionSourceKind,
-    /// Deck(s) of the computed sections used.
-    pub decks: Vec<String>,
-    /// Coordinates of the computed sections used [m] (span y or fuselage
-    /// x): the section itself, the two neighbours, or the end section that
-    /// is continued.
-    pub sections_m: Vec<f64>,
-}
-
-/// A node of the stick model.
-#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
-pub struct StickNode {
-    /// Global position [m].
-    pub position_m: [f64; 3],
-    pub component: StickComponent,
-    /// Station along the component [m]: span y (lifting surface, both
-    /// halves positive; V-tail: along the panel) or x (fuselage).
-    pub station_m: f64,
-    /// Origin of the section properties; null if the node has none of its
-    /// own.
-    pub source: Option<SectionSource>,
-}
-
-/// Section properties at one end of a beam element as used by the model
-/// (SI; per beam length; half model: the halved fuselage values).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, JsonSchema)]
-pub struct StickSectionOut {
-    /// Axial stiffness EA [N].
-    pub ea_n: f64,
-    /// Bending stiffness for the deflection along the local z axis [N m^2]
-    /// (lifting surface: flapwise; fuselage: vertical bending).
-    pub ei_vertical_bending_n_m2: f64,
-    /// Bending stiffness for the deflection along the local y axis [N m^2]
-    /// (lifting surface: chordwise; fuselage: lateral bending).
-    pub ei_in_plane_bending_n_m2: f64,
-    /// Product of the bending stiffness INT E y z dA in the local axes
-    /// [N m^2] (couples both bending planes; 0 = principal axes).
-    pub ei_product_n_m2: f64,
-    /// Transverse shear stiffness k G A for the deflection along the
-    /// local z axis [N]; null = rigid in shear (no section value).
-    pub shear_stiffness_vertical_n: Option<f64>,
-    /// Transverse shear stiffness k G A for the deflection along the
-    /// local y axis [N]; null = rigid in shear (no section value).
-    pub shear_stiffness_in_plane_n: Option<f64>,
-    /// Torsional stiffness GJ [N m^2].
-    pub gj_n_m2: f64,
-    /// Mass per beam length [kg/m].
-    pub mass_kg_per_m: f64,
-    /// Torsional mass moment of inertia per length about the mass centre
-    /// [kg m].
-    pub torsional_inertia_kg_m: f64,
-    /// Mass centre relative to the elastic axis in local y and z [m].
-    pub mass_offset_y_m: f64,
-    pub mass_offset_z_m: f64,
-    /// Mass centre, global [m].
-    pub mass_centre_m: [f64; 3],
-}
-
-/// A beam element of the model with its end sections.
-#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
-pub struct StickBeam {
-    /// Node indices (end a, end b).
-    pub nodes: [usize; 2],
-    pub sections: [StickSectionOut; 2],
-}
-
-/// A point mass of the model.
-#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
-pub struct StickMass {
-    pub name: String,
-    pub mass_kg: f64,
-    /// Node index and global position of the mass [m].
-    pub node: usize,
-    pub position_m: [f64; 3],
-    /// Offset of the mass from its node, global [m].
-    pub offset_m: [f64; 3],
-    /// Inertia tensor about the own centre of gravity, global [kg m^2]
-    /// (zero: the generated masses are point masses).
-    pub inertia_kg_m2: [[f64; 3]; 3],
-}
-
-/// A support of a control surface in the model: a spherical hinge transmits
-/// forces only (the rotations transverse to the axis are always free).
-#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
-pub struct StickHinge {
-    /// Parent node (independent) and surface node (dependent).
-    pub parent_node: usize,
-    pub surface_node: usize,
-    /// Unit vector of the hinge axis, global.
-    pub axis: [f64; 3],
-    /// The rotation about the axis is free (false: locked, i.e. the
-    /// actuator of a rigid control circuit sits at this hinge, or a half
-    /// model with the hinge in the plane of symmetry, or a track).
-    pub released: bool,
-    /// The translation along the axis is free (the sliding, outer hinges;
-    /// the inner one locates the surface axially).
-    pub axial_released: bool,
-}
-
-/// A wing fitting on a spar frame (wing carry-through): the box node and
-/// the fuselage node, joined at the fitting point by rigid arms
-/// (docs/MODES.md "Wing carry-through").
-#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
-pub struct StickFitting {
-    /// Frame name.
-    pub frame: String,
-    /// Box node (wing beam) and fuselage node.
-    pub box_node: usize,
-    pub fuselage_node: usize,
-    /// Fitting point [m] (global).
-    pub point_m: [f64; 3],
-    /// Transmitted directions: "xyz" (main spar) or "xz" (rear spar).
-    pub directions: String,
-    /// Spring stiffness per direction [N/m]; null: rigid.
-    pub stiffness_n_per_m: Option<f64>,
-}
-
-/// An actuator spring of a control surface in the model.
-#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
-pub struct StickSpring {
-    /// Surface node at the actuator station and parent node.
-    pub surface_node: usize,
-    pub parent_node: usize,
-    /// Unit vector of the hinge axis, global.
-    pub axis: [f64; 3],
-    /// Rotational stiffness about the axis [N m/rad] (half model: halved
-    /// for a surface in the plane of symmetry).
-    pub stiffness_n_m_per_rad: f64,
-}
-
-/// Static balance of a control surface about its hinge line.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum StaticBalance {
-    /// Centre of gravity behind the hinge line (static moment > 0).
-    Underbalanced,
-    /// Centre of gravity on the hinge line.
-    Balanced,
-    /// Centre of gravity ahead of the hinge line (static moment < 0).
-    Overbalanced,
-}
-
-/// A control surface of the stick model (one side).
-#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
-pub struct StickControlSurface {
-    pub name: String,
-    pub label: String,
-    pub component: StickComponent,
-    /// +1 right half (vertical tail: the plane), -1 left half.
-    pub side: f64,
-    /// Modelled as a hinged beam (false: rigid point masses on the
-    /// parent).
-    pub hinged: bool,
-    /// Surface beam nodes from the inner to the outer end (hinged only).
-    pub nodes: Vec<usize>,
-    /// Trailing-edge point relative to each surface node, global [m]
-    /// (drawings of the surface rotation).
-    pub trailing_edge_offsets_m: Vec<[f64; 3]>,
-    /// Surface mass and mass balance [kg] (as modelled: halved in a half
-    /// model for a surface in the plane of symmetry).
-    pub mass_kg: f64,
-    pub mass_balance_kg: f64,
-    /// Static moment of surface and mass balance about the hinge line
-    /// [kg m]: positive with the centre of gravity behind the hinge line.
-    pub static_moment_kg_m: f64,
-    pub static_balance: StaticBalance,
-    /// Mass moment of inertia about the hinge line [kg m^2] (surface mass
-    /// as modelled, mass balance as a point mass).
-    pub hinge_inertia_kg_m2: f64,
-    /// Actuator stiffness [N m/rad] as modelled; null: rigid (or not
-    /// hinged).
-    pub actuator_stiffness_n_m_per_rad: Option<f64>,
-    /// Rotation frequency of the rigid surface on the actuator spring with
-    /// the parent held, sqrt(k / I_hinge) / (2 pi) [Hz]; null without a
-    /// spring.
-    pub uncoupled_rotation_frequency_hz: Option<f64>,
-}
-
-/// The first wing bending and wing torsion mode of one symmetry (the
-/// pair of the torsion/bending frequency ratio).
-#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
-pub struct WingModePair {
-    /// Mode numbers (may be beyond the reported modes).
-    pub bending_mode: usize,
-    pub torsion_mode: usize,
-    /// Frequencies [Hz].
-    pub bending_frequency_hz: f64,
-    pub torsion_frequency_hz: f64,
-}
-
-/// The normal modes of the aircraft (run JSON `modes`).
-#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
-pub struct ModesReport {
-    /// Mass case of the masses.
-    pub mass_case: String,
-    pub half_model: HalfModel,
-    pub mass_formulation: MassFormulation,
-    /// Role of the component `horizontal_tail` (aft tail, canard, V-tail):
-    /// names the surface, its control surface and their modes.
-    pub horizontal_surface_role: HorizontalSurfaceRole,
-    /// Model mass [kg] and centre of gravity [m] (half model: one half).
-    pub model_mass_kg: f64,
-    pub model_cg_m: [f64; 3],
-    /// Inertia tensor of the model about its centre of gravity [kg m^2],
-    /// global axes (x aft, y right, z up; products negative: I_xz =
-    /// -INT x z dm); half model: one half about its own centre of gravity.
-    /// Null without a model.
-    pub model_inertia_kg_m2: Option<[[f64; 3]; 3]>,
-    /// Distributed fuselage mass [kg]: the derived fuselage structure of
-    /// the mass breakdown, else the remainder closing the mass case (mass
-    /// case minus all other masses); null without fuselage.
-    pub fuselage_mass_kg: Option<f64>,
-    pub nodes: Vec<StickNode>,
-    /// Beam elements as node index pairs.
-    pub beams: Vec<[usize; 2]>,
-    /// Beam elements with their end sections (same order as `beams`).
-    pub beam_sections: Vec<StickBeam>,
-    /// Rigid junctions (independent, dependent node).
-    pub rigid_links: Vec<[usize; 2]>,
-    /// Wing fittings on the spar frames (carry-through); empty: the wing
-    /// root rides on the fuselage node (rigid junction).
-    pub fittings: Vec<StickFitting>,
-    /// Control-surface model used.
-    pub control_surface_model: ControlSurfaceModel,
-    /// Control surfaces (both models): static moment, hinge inertia,
-    /// actuator stiffness; hinged: their beam nodes.
-    pub control_surfaces: Vec<StickControlSurface>,
-    /// Control-surface hinges (hinged model).
-    pub hinges: Vec<StickHinge>,
-    /// Actuator springs (hinged model).
-    pub actuator_springs: Vec<StickSpring>,
-    pub point_masses: Vec<StickMass>,
-    /// Independent DOFs of the eigenproblem.
-    pub dof_count: usize,
-    /// Rigid-body modes found (expected: 6 full, 3 half model).
-    pub rigid_body_modes: usize,
-    pub modes: Vec<ModeOut>,
-    /// f(1st wing torsion) / f(1st wing vertical bending), symmetric and
-    /// antisymmetric; null if one of them is not among the modes. A ratio
-    /// near 1 (below about 1.5..2) is a classic indication to check
-    /// bending-torsion flutter; no flutter analysis.
-    pub wing_torsion_bending_ratio_symmetric: Option<f64>,
-    pub wing_torsion_bending_ratio_antisymmetric: Option<f64>,
-    /// The mode pairs of the ratios, searched among the first
-    /// [`RATIO_SEARCH_ELASTIC_MODES`] elastic modes.
-    pub wing_mode_pair_symmetric: Option<WingModePair>,
-    pub wing_mode_pair_antisymmetric: Option<WingModePair>,
-    /// Assumptions and gaps of the model (German).
-    pub notes: Vec<String>,
-}
 
 /// Section data of one station along a component beam (SI).
 #[derive(Clone, Copy, Debug)]
@@ -644,7 +164,7 @@ fn section_source(stations: &[Station], s: f64, deck_names: &[String]) -> Sectio
 
 /// Node coordinates from `start` to `end` through all `breaks`, no
 /// interval longer than [`MAX_ELEMENT_LENGTH_M`].
-pub(super) fn grid(start: f64, end: f64, breaks: &[f64]) -> Vec<f64> {
+pub(in crate::project) fn grid(start: f64, end: f64, breaks: &[f64]) -> Vec<f64> {
     let mut points: Vec<f64> = breaks
         .iter()
         .copied()
@@ -685,7 +205,7 @@ pub(super) fn grid(start: f64, end: f64, breaks: &[f64]) -> Vec<f64> {
 /// into the local element axes by [`local_product`]; the transverse shear
 /// stiffness w is the section's vertical, v its horizontal one (None where
 /// not evaluable: rigid in shear there).
-pub(super) fn section_stiffness(section: &SectionOut) -> Option<(BeamSection, f64)> {
+pub(in crate::project) fn section_stiffness(section: &SectionOut) -> Option<(BeamSection, f64)> {
     let s = section.solution.as_ref()?;
     let cm2_per_m2 = CM_PER_M * CM_PER_M;
     let positive = |v: Option<f64>| v.filter(|v| v.is_finite() && *v > 0.0);
@@ -1023,6 +543,15 @@ impl Generator {
         self.model.add_node(position, component.index())
     }
 
+    /// The node of `candidates` nearest to `x` along the fuselage.
+    fn nearest_node_in_x(&self, x: f64, candidates: &[usize]) -> usize {
+        let distance = |node: usize| (self.model.nodes[node].position_m[0] - x).abs();
+        *candidates
+            .iter()
+            .min_by(|&&a, &&b| distance(a).total_cmp(&distance(b)))
+            .expect("fuselage nodes")
+    }
+
     /// Point mass at the nearest node of `candidates` (global position).
     fn add_point_mass(&mut self, name: &str, mass: f64, at: [f64; 3], candidates: &[usize]) {
         self.add_point_mass_with_inertia(name, mass, at, [[0.0; 3]; 3], candidates);
@@ -1242,7 +771,7 @@ impl Generator {
         half_factor: f64,
     ) {
         for (item, mass, position) in items {
-            let inertia = super::masses::item_inertia(item, *mass);
+            let inertia = crate::project::masses::item_inertia(item, *mass);
             let label = item.label.clone().unwrap_or_else(|| item.name.clone());
             if item.mirrored {
                 for (side, nodes) in beams {
@@ -1250,7 +779,7 @@ impl Generator {
                     let tensor = if *side > 0.0 {
                         inertia
                     } else {
-                        super::masses::mirror_inertia(inertia)
+                        crate::project::masses::mirror_inertia(inertia)
                     };
                     self.add_point_mass_with_inertia(&label, *mass, at, tensor, nodes);
                 }
@@ -2036,7 +1565,7 @@ fn fuselage_stations(runs: &[DeckRun]) -> Vec<Station> {
 /// axis of the height table (the RUMP contour heights are measured from
 /// it). Without computed sections: the middle of the side outline.
 fn fuselage_beam_z(fuselage: &Fuselage, stations: &[Station], x: f64) -> f64 {
-    let outline_z = |x: f64| super::masses::fuselage_section(fuselage, x).2;
+    let outline_z = |x: f64| crate::project::masses::fuselage_section(fuselage, x).2;
     let neutral_z = |s: &Station| {
         fuselage
             .height_at(s.coordinate_m)
@@ -2098,304 +1627,457 @@ pub struct StickModel {
     pub fittings: Vec<StickFitting>,
 }
 
-/// Build the stick model of a project with its computed decks.
-pub fn build_model(
-    built: &Built,
-    runs: &[DeckRun],
-    options: &ModesOptions,
-) -> Result<StickModel, String> {
-    let project = &built.project;
-    let derived = &built.derived;
-    let case_index = match &options.mass_case {
-        Some(name) => project
+/// What the stick model is built from: the project with its computed decks
+/// and the options in numbers. The methods add the components in the order
+/// of [`build_model`]; it fixes the node numbers.
+struct StickInput<'a> {
+    built: &'a Built,
+    runs: &'a [DeckRun],
+    project: &'a Project,
+    derived: &'a Derived,
+    mass_case: &'a MassCase,
+    /// x of the centre of gravity of the mass case [m].
+    cg_x: f64,
+    half: HalfModel,
+    /// 1/2 in a half model: share of a part in the plane of symmetry [-].
+    half_factor: f64,
+    /// Modelled sides: +1 right, -1 left.
+    sides: &'static [f64],
+    /// Mass items of the breakdown in this mass case: item, mass per piece
+    /// [kg], position [m].
+    case_items: Vec<(MassItem, f64, [f64; 3])>,
+}
+
+/// The wing in the stick model.
+struct WingBeams {
+    /// Side and nodes from the root to the tip.
+    beams: Vec<(f64, Vec<usize>)>,
+    /// Root node.
+    root: usize,
+    /// Fittings on the spar frames; empty without a carry-through.
+    fitting_points: Vec<FittingPoint>,
+    /// y of the main fitting [m].
+    carry_through_y: Option<f64>,
+}
+
+/// The fuselage in the stick model; empty without one.
+#[derive(Default)]
+struct FuselageBeam {
+    /// Nodes from the nose to the tail.
+    nodes: Vec<usize>,
+    /// Per node: perimeter [m], squared radius of gyration of the shell
+    /// [m^2], height of the outline centre above the beam [m].
+    outline: Vec<(f64, f64, f64)>,
+}
+
+/// The distributed mass of the fuselage (of the half in a half model).
+struct FuselageShellMass {
+    /// Structure of the breakdown or remainder of the mass case [kg].
+    remainder: f64,
+    /// Its required centre of gravity [m].
+    remainder_x: f64,
+    /// Weighted linearly to that centre of gravity; else proportional to
+    /// the perimeter alone.
+    ramp: bool,
+    /// Exterior finish of the whole fuselage [kg].
+    finish_kg: f64,
+    /// Range of the structure; None: the whole length.
+    structure_range: Option<StructureRange>,
+}
+
+impl<'a> StickInput<'a> {
+    fn new(built: &'a Built, runs: &'a [DeckRun], options: &ModesOptions) -> Result<Self, String> {
+        let project = &built.project;
+        let derived = &built.derived;
+        let case_index = match &options.mass_case {
+            Some(name) => project
+                .mass_cases
+                .iter()
+                .position(|c| &c.name == name)
+                .ok_or_else(|| format!("Massenfall \"{name}\" nicht vorhanden"))?,
+            None => 0,
+        };
+        let mass_case = project
             .mass_cases
-            .iter()
-            .position(|c| &c.name == name)
-            .ok_or_else(|| format!("Massenfall \"{name}\" nicht vorhanden"))?,
-        None => 0,
-    };
-    let mass_case = project
-        .mass_cases
-        .get(case_index)
-        .ok_or("kein Massenfall im Projekt")?;
-    let cg_x = derived.mass_cases[case_index].cg_x_m;
-    let surface_model = options
-        .control_surfaces
-        .or(project.modes.as_ref().map(|m| m.control_surfaces))
-        .unwrap_or_default();
-    let mut g = Generator {
-        deck_names: runs.iter().map(|r| r.deck.deck_name.clone()).collect(),
-        surface_model,
-        nodes_at_supports: options.nodes_at_supports
-            || surface_model == ControlSurfaceModel::Hinged,
-        symmetric_half: options.half == HalfModel::Symmetric,
-        antisymmetric_half: options.half == HalfModel::Antisymmetric,
-        ..Default::default()
-    };
-    let nodes_at_supports = g.nodes_at_supports;
-    let breaks_of = |surfaces: &[ControlSurface]| support_breaks(surfaces, nodes_at_supports);
-    g.model.mass_formulation = options.mass_formulation;
-    let half = options.half != HalfModel::Full;
-    let half_factor = if half { 0.5 } else { 1.0 };
-    let sides: &[f64] = if half { &[1.0] } else { &[1.0, -1.0] };
-    // mass items of the breakdown in this case: (item, mass per piece,
-    // position); the vertical-tail items without the fin control surfaces
-    // (placed at their own positions below)
-    let breakdown = project.mass_breakdown.as_ref();
-    let mut case_items: Vec<(MassItem, f64, [f64; 3])> = Vec::new();
-    if let Some(b) = breakdown {
-        let fin_surfaces = super::masses::fin_surfaces_in_items_kg(project, b);
-        let fin_items: f64 = b
-            .items
-            .iter()
-            .filter(|i| {
-                i.category == MassCategory::Empty && i.attached_to == MassAttachment::VerticalTail
-            })
-            .map(|i| i.mass_kg * if i.mirrored { 2.0 } else { 1.0 })
-            .sum();
-        for item in &b.items {
-            let mass = match item.category {
-                MassCategory::Empty => item.mass_kg,
-                _ => match mass_case.loading_kg.get(&item.name) {
-                    Some(&m) => m,
-                    None => continue,
-                },
-            };
-            let mass = if item.attached_to == MassAttachment::VerticalTail
-                && item.category == MassCategory::Empty
-                && fin_items > 0.0
-            {
-                mass * (1.0 - fin_surfaces / fin_items)
-            } else {
-                mass
-            };
-            match super::masses::item_position(item, derived) {
-                Some(p) => case_items.push((item.clone(), mass, p)),
-                None => g.notes.push(format!(
-                    "Massenposten {}: Lage unbekannt, nicht im Modell",
-                    item.name
-                )),
+            .get(case_index)
+            .ok_or("kein Massenfall im Projekt")?;
+        let cg_x = derived.mass_cases[case_index].cg_x_m;
+        let half = options.half != HalfModel::Full;
+        Ok(StickInput {
+            built,
+            runs,
+            project,
+            derived,
+            mass_case,
+            cg_x,
+            half: options.half,
+            half_factor: if half { 0.5 } else { 1.0 },
+            sides: if half { &[1.0] } else { &[1.0, -1.0] },
+            case_items: Vec::new(),
+        })
+    }
+
+    /// The mass items of the breakdown in this mass case with the sill
+    /// longerons and the rings of the frames; an item without a position is
+    /// left out with a note.
+    fn placed_items(&self, g: &mut Generator) -> Vec<(MassItem, f64, [f64; 3])> {
+        let StickInput {
+            project,
+            derived,
+            mass_case,
+            ..
+        } = *self;
+        // mass items of the breakdown in this case: (item, mass per piece,
+        // position); the vertical-tail items without the fin control surfaces
+        // (`Generator::vertical_tail` places them at their own positions)
+        let breakdown = project.mass_breakdown.as_ref();
+        let mut case_items: Vec<(MassItem, f64, [f64; 3])> = Vec::new();
+        if let Some(b) = breakdown {
+            let fin_surfaces = crate::project::masses::fin_surfaces_in_items_kg(project, b);
+            let fin_items: f64 = b
+                .items
+                .iter()
+                .filter(|i| {
+                    i.category == MassCategory::Empty
+                        && i.attached_to == MassAttachment::VerticalTail
+                })
+                .map(|i| i.mass_kg * if i.mirrored { 2.0 } else { 1.0 })
+                .sum();
+            for item in &b.items {
+                let mass = match item.category {
+                    MassCategory::Empty => item.mass_kg,
+                    _ => match mass_case.loading_kg.get(&item.name) {
+                        Some(&m) => m,
+                        None => continue,
+                    },
+                };
+                let mass = if item.attached_to == MassAttachment::VerticalTail
+                    && item.category == MassCategory::Empty
+                    && fin_items > 0.0
+                {
+                    mass * (1.0 - fin_surfaces / fin_items)
+                } else {
+                    mass
+                };
+                match crate::project::masses::item_position(item, derived) {
+                    Some(p) => case_items.push((item.clone(), mass, p)),
+                    None => g.notes.push(format!(
+                        "Massenposten {}: Lage unbekannt, nicht im Modell",
+                        item.name
+                    )),
+                }
             }
         }
-    }
-    // the sill longerons of the breakdown: per piece a mirrored item with
-    // the inertia of the cap as a slender cuboid along x
-    if breakdown.is_some() {
-        for piece in super::masses::sill_longeron_pieces(project) {
-            let position = [
-                0.5 * (piece.x_start_m + piece.x_end_m),
-                piece.y_m,
-                piece.z_m,
-            ];
-            let item = MassItem {
-                name: format!(
-                    "{}{}",
-                    piece.cutout,
-                    super::masses::SILL_LONGERON_ROW_SUFFIX
-                ),
-                label: Some(format!("Brüstungsgurt {}", piece.cutout)),
-                category: MassCategory::Empty,
-                mass_kg: 0.5 * piece.mass_kg,
-                attached_to: MassAttachment::Fuselage,
-                at: None,
-                position: Some(ItemPosition {
-                    x_m: position[0],
-                    y_m: position[1],
-                    z_m: position[2],
-                }),
-                mirrored: true,
-                extended_position: None,
-                inertia_kg_m2: None,
-                inertia_box: Some(InertiaBox {
-                    x_m: piece.x_end_m - piece.x_start_m,
-                    y_m: 0.0,
-                    z_m: piece.width_m,
-                }),
-                source: None,
-                note: None,
-            };
-            case_items.push((item, 0.5 * piece.mass_kg, position));
+        // the sill longerons of the breakdown: per piece a mirrored item with
+        // the inertia of the cap as a slender cuboid along x
+        if breakdown.is_some() {
+            for piece in crate::project::masses::sill_longeron_pieces(project) {
+                let position = [
+                    0.5 * (piece.x_start_m + piece.x_end_m),
+                    piece.y_m,
+                    piece.z_m,
+                ];
+                let item = MassItem {
+                    name: format!(
+                        "{}{}",
+                        piece.cutout,
+                        crate::project::masses::SILL_LONGERON_ROW_SUFFIX
+                    ),
+                    label: Some(format!("Brüstungsgurt {}", piece.cutout)),
+                    category: MassCategory::Empty,
+                    mass_kg: 0.5 * piece.mass_kg,
+                    attached_to: MassAttachment::Fuselage,
+                    at: None,
+                    position: Some(ItemPosition {
+                        x_m: position[0],
+                        y_m: position[1],
+                        z_m: position[2],
+                    }),
+                    mirrored: true,
+                    extended_position: None,
+                    inertia_kg_m2: None,
+                    inertia_box: Some(InertiaBox {
+                        x_m: piece.x_end_m - piece.x_start_m,
+                        y_m: 0.0,
+                        z_m: piece.width_m,
+                    }),
+                    source: None,
+                    note: None,
+                };
+                case_items.push((item, 0.5 * piece.mass_kg, position));
+            }
+            for ring in crate::project::frame_rings::rings(project) {
+                let position = [ring.x_m, 0.0, ring.z_m];
+                case_items.push((ring.mass_item(), ring.mass_kg, position));
+            }
         }
-    }
-    let items_on = |attachments: &[MassAttachment]| -> Vec<(MassItem, f64, [f64; 3])> {
         case_items
+    }
+
+    /// The mass items attached to one of `attachments`.
+    fn items_on(&self, attachments: &[MassAttachment]) -> Vec<(MassItem, f64, [f64; 3])> {
+        self.case_items
             .iter()
             .filter(|(i, _, _)| attachments.contains(&i.attached_to))
             .cloned()
             .collect()
-    };
-
-    // ---- wing ----
-    let wing = &project.components.wing;
-    let (wing_deck, wing_run) =
-        deck_run(runs, ComponentKind::Wing).ok_or("Flügeldeck nicht gerechnet")?;
-    let wing_stations = surface_stations(
-        wing_run,
-        wing_deck,
-        &built.derived.wing,
-        project.finish_areal_mass_kg_per_m2(MassAttachment::Wing),
-        &mut g.notes,
-    );
-    if wing_stations.is_empty() {
-        return Err("Flügel: keine gerechneten Querschnitte (STRT) mit Steifigkeiten".into());
     }
-    let wing_cs_kg = control_surface_mass_kg(wing);
-    let wing_distributed = wing.mass_kg - wing_cs_kg;
-    if wing_distributed < 0.0 {
-        g.notes.push(format!(
+
+    /// Wing beams with their control surfaces, mass items and the fins on
+    /// the wing tips.
+    fn wing(&self, g: &mut Generator) -> Result<WingBeams, String> {
+        let StickInput {
+            built,
+            runs,
+            project,
+            derived,
+            mass_case,
+            half_factor,
+            sides,
+            ..
+        } = *self;
+        let wing = &project.components.wing;
+        let (wing_deck, wing_run) =
+            deck_run(runs, ComponentKind::Wing).ok_or("Flügeldeck nicht gerechnet")?;
+        let wing_stations = surface_stations(
+            wing_run,
+            wing_deck,
+            &built.derived.wing,
+            project.finish_areal_mass_kg_per_m2(MassAttachment::Wing),
+            &mut g.notes,
+        );
+        if wing_stations.is_empty() {
+            return Err("Flügel: keine gerechneten Querschnitte (STRT) mit Steifigkeiten".into());
+        }
+        let wing_cs_kg = control_surface_mass_kg(wing);
+        let wing_distributed = wing.mass_kg - wing_cs_kg;
+        if wing_distributed < 0.0 {
+            g.notes.push(format!(
             "Flügel: Rudermassen ({wing_cs_kg:.1} kg) größer als die Flügelmasse ({:.1} kg); verteilte Masse 0",
             wing.mass_kg
         ));
-    }
-    // the ends of all tanks, so that every mass case has the same mesh
-    let fuel = super::fuel::load(project, &derived.wing, mass_case.fuel_kg, false);
-    let tank_ends: Vec<f64> = wing
-        .fuel_tanks
-        .iter()
-        .flat_map(|t| [t.y_start_m, t.y_end_m])
-        .collect();
-    // wing carry-through: the box ends at the fuselage side (the main
-    // fitting), fittings on the two spar frames
-    let fitting_points = if project.components.fuselage.is_some() {
-        super::carry_through::fitting_points(project, &derived.wing)
-    } else {
-        Vec::new()
-    };
-    let carry_through_y = fitting_points.iter().find(|f| f.main).map(|f| f.point_m[1]);
-    let mut wing_root = None;
-    let mut wing_beams = Vec::new();
-    for &side in sides {
-        let beam = g.surface_beam(
-            StickComponent::Wing,
-            &derived.wing,
-            &wing_stations,
-            wing_distributed.max(0.0),
-            &fuel,
-            &tank_ends,
-            side,
-            wing_root,
-            &breaks_of(&wing.control_surfaces),
-            carry_through_y,
-        );
-        wing_root = beam.nodes.first().copied();
-        g.lifting_control_surfaces(
-            ParentComponent::Wing,
-            wing,
-            &derived.wing,
-            side,
-            &beam.nodes,
-            &wing_stations,
-            &built.surfaces,
-        );
-        wing_beams.push((side, beam.nodes));
-    }
-    g.add_items(&items_on(&[MassAttachment::Wing]), &wing_beams, half_factor);
-    // fins on the wing tips: rigidly on the tip node of each wing beam
-    if let Some((fin, placement)) = project
-        .components
-        .vertical_tail
-        .as_ref()
-        .zip(derived.vertical_tail.as_ref())
-        .filter(|(fin, _)| fin.wing_tips().is_some())
-    {
-        let tips: Vec<(f64, Vec<usize>)> = wing_beams
-            .iter()
-            .filter_map(|(side, nodes)| Some((*side, vec![*nodes.last()?])))
-            .collect();
-        g.vertical_tail(
-            fin,
-            placement,
-            derived.vertical_tail_surface.as_ref(),
-            runs,
-            &tips,
-            1.0,
-            &built.surfaces,
-            project.finish_areal_mass_kg_per_m2(MassAttachment::VerticalTail),
-        );
-    }
-    let wing_root = wing_root.expect("the wing beam has nodes");
-
-    // ---- horizontal tail ----
-    let tail_name = project.horizontal_surface_role().label();
-    let mut tail_root = None;
-    if let (Some(surface), Some(geometry)) = (
-        project.components.horizontal_tail.as_ref(),
-        derived.horizontal_tail.as_ref(),
-    ) {
-        match deck_run(runs, ComponentKind::HorizontalTail) {
-            Some((deck, run)) => {
-                let stations = surface_stations(
-                    run,
-                    deck,
-                    geometry,
-                    project.finish_areal_mass_kg_per_m2(MassAttachment::HorizontalTail),
-                    &mut g.notes,
-                );
-                if stations.is_empty() {
-                    g.notes.push(format!(
-                        "{tail_name}: keine gerechneten Querschnitte, nicht im Modell"
-                    ));
-                } else {
-                    let cs_kg = control_surface_mass_kg(surface);
-                    let mut tail_beams = Vec::new();
-                    for &side in sides {
-                        let beam = g.surface_beam(
-                            StickComponent::HorizontalTail,
-                            geometry,
-                            &stations,
-                            (surface.mass_kg - cs_kg).max(0.0),
-                            &[],
-                            &[],
-                            side,
-                            tail_root,
-                            &breaks_of(&surface.control_surfaces),
-                            None,
-                        );
-                        tail_root = beam.nodes.first().copied();
-                        g.lifting_control_surfaces(
-                            ParentComponent::HorizontalTail,
-                            surface,
-                            geometry,
-                            side,
-                            &beam.nodes,
-                            &stations,
-                            &built.surfaces,
-                        );
-                        tail_beams.push((side, beam.nodes));
-                    }
-                    g.add_items(
-                        &items_on(&[MassAttachment::HorizontalTail]),
-                        &tail_beams,
-                        half_factor,
-                    );
-                }
-            }
-            None => g.notes.push(format!(
-                "{tail_name}: Deck nicht gerechnet, nicht im Modell"
-            )),
         }
+        // the ends of all tanks, so that every mass case has the same mesh
+        let fuel = crate::project::fuel::load(project, &derived.wing, mass_case.fuel_kg, false);
+        let tank_ends: Vec<f64> = wing
+            .fuel_tanks
+            .iter()
+            .flat_map(|t| [t.y_start_m, t.y_end_m])
+            .collect();
+        // wing carry-through: the box ends at the fuselage side (the main
+        // fitting), fittings on the two spar frames
+        let fitting_points = if project.components.fuselage.is_some() {
+            crate::project::carry_through::fitting_points(project, &derived.wing)
+        } else {
+            Vec::new()
+        };
+        let carry_through_y = fitting_points.iter().find(|f| f.main).map(|f| f.point_m[1]);
+        let mut wing_root = None;
+        let mut wing_beams = Vec::new();
+        for &side in sides {
+            let beam = g.surface_beam(
+                StickComponent::Wing,
+                &derived.wing,
+                &wing_stations,
+                wing_distributed.max(0.0),
+                &fuel,
+                &tank_ends,
+                side,
+                wing_root,
+                &support_breaks(&wing.control_surfaces, g.nodes_at_supports),
+                carry_through_y,
+            );
+            wing_root = beam.nodes.first().copied();
+            g.lifting_control_surfaces(
+                ParentComponent::Wing,
+                wing,
+                &derived.wing,
+                side,
+                &beam.nodes,
+                &wing_stations,
+                &built.surfaces,
+            );
+            wing_beams.push((side, beam.nodes));
+        }
+        g.add_items(
+            &self.items_on(&[MassAttachment::Wing]),
+            &wing_beams,
+            half_factor,
+        );
+        // fins on the wing tips: rigidly on the tip node of each wing beam
+        if let Some((fin, placement)) = project
+            .components
+            .vertical_tail
+            .as_ref()
+            .zip(derived.vertical_tail.as_ref())
+            .filter(|(fin, _)| fin.wing_tips().is_some())
+        {
+            let tips: Vec<(f64, Vec<usize>)> = wing_beams
+                .iter()
+                .filter_map(|(side, nodes)| Some((*side, vec![*nodes.last()?])))
+                .collect();
+            g.vertical_tail(
+                fin,
+                placement,
+                derived.vertical_tail_surface.as_ref(),
+                runs,
+                &tips,
+                1.0,
+                &built.surfaces,
+                project.finish_areal_mass_kg_per_m2(MassAttachment::VerticalTail),
+            );
+        }
+        Ok(WingBeams {
+            beams: wing_beams,
+            root: wing_root.expect("the wing beam has nodes"),
+            fitting_points,
+            carry_through_y,
+        })
     }
 
-    // ---- fuselage ----
-    let stations = fuselage_stations(runs);
-    let fuselage = project
-        .components
-        .fuselage
-        .as_ref()
-        .filter(|_| !stations.is_empty());
-    if project.components.fuselage.is_some() && fuselage.is_none() {
-        g.notes
-            .push("Rumpf: keine gerechneten Querschnitte, nicht im Modell".into());
+    /// Beams of the horizontal surface with its control surfaces and mass
+    /// items; the root node, None without the surface in the model.
+    fn horizontal_tail(&self, g: &mut Generator) -> Option<usize> {
+        let StickInput {
+            built,
+            runs,
+            project,
+            derived,
+            half_factor,
+            sides,
+            ..
+        } = *self;
+        let tail_name = project.horizontal_surface_role().label();
+        let mut tail_root = None;
+        if let (Some(surface), Some(geometry)) = (
+            project.components.horizontal_tail.as_ref(),
+            derived.horizontal_tail.as_ref(),
+        ) {
+            match deck_run(runs, ComponentKind::HorizontalTail) {
+                Some((deck, run)) => {
+                    let stations = surface_stations(
+                        run,
+                        deck,
+                        geometry,
+                        project.finish_areal_mass_kg_per_m2(MassAttachment::HorizontalTail),
+                        &mut g.notes,
+                    );
+                    if stations.is_empty() {
+                        g.notes.push(format!(
+                            "{tail_name}: keine gerechneten Querschnitte, nicht im Modell"
+                        ));
+                    } else {
+                        let cs_kg = control_surface_mass_kg(surface);
+                        let mut tail_beams = Vec::new();
+                        for &side in sides {
+                            let beam = g.surface_beam(
+                                StickComponent::HorizontalTail,
+                                geometry,
+                                &stations,
+                                (surface.mass_kg - cs_kg).max(0.0),
+                                &[],
+                                &[],
+                                side,
+                                tail_root,
+                                &support_breaks(&surface.control_surfaces, g.nodes_at_supports),
+                                None,
+                            );
+                            tail_root = beam.nodes.first().copied();
+                            g.lifting_control_surfaces(
+                                ParentComponent::HorizontalTail,
+                                surface,
+                                geometry,
+                                side,
+                                &beam.nodes,
+                                &stations,
+                                &built.surfaces,
+                            );
+                            tail_beams.push((side, beam.nodes));
+                        }
+                        g.add_items(
+                            &self.items_on(&[MassAttachment::HorizontalTail]),
+                            &tail_beams,
+                            half_factor,
+                        );
+                    }
+                }
+                None => g.notes.push(format!(
+                    "{tail_name}: Deck nicht gerechnet, nicht im Modell"
+                )),
+            }
+        }
+        tail_root
     }
-    let mut fuselage_nodes = Vec::new();
-    let mut fuselage_outline = Vec::new();
-    if let Some(fuselage) = fuselage {
+
+    /// The fuselage beam with the wing and the horizontal surface on it, the
+    /// masses of the fuselage and the vertical tail.
+    fn fuselage(
+        &self,
+        g: &mut Generator,
+        wing: &WingBeams,
+        tail_root: Option<usize>,
+    ) -> Result<FuselageBeam, String> {
+        let StickInput { runs, project, .. } = *self;
+        let stations = fuselage_stations(runs);
+        let fuselage = project
+            .components
+            .fuselage
+            .as_ref()
+            .filter(|_| !stations.is_empty());
+        if project.components.fuselage.is_some() && fuselage.is_none() {
+            g.notes
+                .push("Rumpf: keine gerechneten Querschnitte, nicht im Modell".into());
+        }
+        let Some(fuselage) = fuselage else {
+            if tail_root.is_some() {
+                let tail_name = self.project.horizontal_surface_role().label();
+                g.notes.push(format!(
+                    "{tail_name} ohne Rumpf nicht verbunden: nicht im Modell"
+                ));
+                return Err(format!(
+                    "{tail_name} ohne Rumpf: keine Verbindung zum Flügel"
+                ));
+            }
+            return Ok(FuselageBeam::default());
+        };
         let (x_start, x_end) = fuselage.x_range_m().ok_or("Rumpf: keine Umrisstabellen")?;
+        let breaks = self.fuselage_breaks(g, fuselage, &stations, wing, tail_root);
+        let xs = grid(x_start, x_end, &breaks);
+        let beam = self.fuselage_beam(g, fuselage, &stations, &xs);
+        // the wing on its fittings (carry-through), else its root rides on
+        // the fuselage node at its x like the tail root
+        self.wing_fittings(g, wing, &beam.nodes);
+        let wing_junction = wing.fitting_points.is_empty().then_some(wing.root);
+        for root in [wing_junction, tail_root].into_iter().flatten() {
+            let x = g.model.nodes[root].position_m[0];
+            let independent = g.nearest_node_in_x(x, &beam.nodes);
+            g.model.rigid_links.push(RigidLink {
+                independent,
+                dependent: root,
+            });
+        }
+        self.fuselage_masses(g, &beam.nodes);
+        Ok(beam)
+    }
+
+    /// Breaks of the fuselage grid [m]: the computed sections, the junctions
+    /// of the other components and the ends of the structure.
+    fn fuselage_breaks(
+        &self,
+        g: &Generator,
+        fuselage: &Fuselage,
+        stations: &[Station],
+        wing: &WingBeams,
+        tail_root: Option<usize>,
+    ) -> Vec<f64> {
+        let StickInput {
+            project, derived, ..
+        } = *self;
         let mut breaks: Vec<f64> = stations.iter().map(|s| s.coordinate_m).collect();
-        let mut junctions = if fitting_points.is_empty() {
-            vec![g.model.nodes[wing_root].position_m[0]]
+        let mut junctions = if wing.fitting_points.is_empty() {
+            vec![g.model.nodes[wing.root].position_m[0]]
         } else {
-            fitting_points.iter().map(|f| f.point_m[0]).collect()
+            wing.fitting_points.iter().map(|f| f.point_m[0]).collect()
         };
         if let Some(root) = tail_root {
             junctions.push(g.model.nodes[root].position_m[0]);
@@ -2406,7 +2088,7 @@ pub fn build_model(
             .vertical_tail
             .as_ref()
             .filter(|fin| fin.wing_tips().is_none())
-            .zip(built.derived.vertical_tail_surface.as_ref())
+            .zip(derived.vertical_tail_surface.as_ref())
             .map(|(f, g)| (f, g.shear_center_offset_at(0.0) / g.chord_at(0.0).0))
         {
             let (chord, x_le) = fin.chord_at(0.0);
@@ -2417,8 +2099,8 @@ pub fn build_model(
         // shell mass begins there
         // (and so is its end ahead of the tail: engine compartment of a
         // pusher)
-        if breakdown.is_some() {
-            if let Some(range) = super::masses::fuselage_structure_range(project) {
+        if project.mass_breakdown.is_some() {
+            if let Some(range) = crate::project::masses::fuselage_structure_range(project) {
                 junctions.push(range.start_m);
                 if fuselage
                     .x_range_m()
@@ -2438,14 +2120,30 @@ pub fn build_model(
                 breaks.push(x);
             }
         }
-        let xs = grid(x_start, x_end, &breaks);
+        breaks
+    }
+
+    /// Nodes and elements of the fuselage at the stations `xs` (still
+    /// without mass).
+    fn fuselage_beam(
+        &self,
+        g: &mut Generator,
+        fuselage: &Fuselage,
+        stations: &[Station],
+        xs: &[f64],
+    ) -> FuselageBeam {
+        let StickInput {
+            runs, half_factor, ..
+        } = *self;
+        let mut fuselage_nodes = Vec::new();
+        let mut fuselage_outline = Vec::new();
         g.notes.push(format!(
             "Rumpf: Steifigkeiten aus {} Querschnitt(en) x = {:.2} … {:.2} m, davor/dahinter konstant fortgesetzt, dazwischen linear",
             stations.len(),
             stations[0].coordinate_m,
             stations[stations.len() - 1].coordinate_m
         ));
-        g.notes.extend(shear_note("Rumpf", &stations));
+        g.notes.extend(shear_note("Rumpf", stations));
         // open sections in a canopy cutout: GJ_eq of the side-wall couple
         let mut bays: Vec<(f64, f64)> = runs
             .iter()
@@ -2467,24 +2165,25 @@ pub fn build_model(
                     .join(", ")
             ));
         }
-        for &x in &xs {
+        for &x in xs {
             // beam on the neutral axis of the computed sections; Ramanujan's
             // perimeter of the elliptic section; the shell mass stays at
             // the middle of the side outline (offset from the beam)
-            let (perimeter, axes_squared, outline_z) = super::masses::fuselage_section(fuselage, x);
-            let z = fuselage_beam_z(fuselage, &stations, x);
+            let (perimeter, axes_squared, outline_z) =
+                crate::project::masses::fuselage_section(fuselage, x);
+            let z = fuselage_beam_z(fuselage, stations, x);
             fuselage_outline.push((
                 perimeter,
                 FUSELAGE_GYRATION_FACTOR * axes_squared,
                 outline_z - z,
             ));
-            let source = section_source(&stations, x, &g.deck_names);
+            let source = section_source(stations, x, &g.deck_names);
             let node = g.add_node([x, 0.0, z], StickComponent::Fuselage, x, Some(source));
             fuselage_nodes.push(node);
         }
         for k in 0..xs.len() - 1 {
             let section = |x: f64| {
-                let mut s = station_at(&stations, x).section;
+                let mut s = station_at(stations, x).section;
                 s.scale_stiffness(half_factor);
                 // fuselage section x lateral (+y global), y up; local axes
                 // e_x = +x, e_y = +y, e_z = +z: the product stays
@@ -2498,18 +2197,22 @@ pub fn build_model(
                 section_b: section(xs[k + 1]),
             });
         }
-        // the wing on its fittings (carry-through), else its root rides on
-        // the fuselage node at its x like the tail root
-        let nearest_at = |g: &Generator, x: f64, candidates: &[usize]| -> usize {
-            *candidates
-                .iter()
-                .min_by(|&&a, &&b| {
-                    (g.model.nodes[a].position_m[0] - x)
-                        .abs()
-                        .total_cmp(&(g.model.nodes[b].position_m[0] - x).abs())
-                })
-                .expect("fuselage nodes")
-        };
+        FuselageBeam {
+            nodes: fuselage_nodes,
+            outline: fuselage_outline,
+        }
+    }
+
+    /// Fittings of the wing carry-through between the wing beams and the
+    /// fuselage nodes.
+    fn wing_fittings(&self, g: &mut Generator, placed_wing: &WingBeams, fuselage_nodes: &[usize]) {
+        let wing = &self.project.components.wing;
+        let WingBeams {
+            beams: wing_beams,
+            fitting_points,
+            carry_through_y,
+            ..
+        } = placed_wing;
         let stiffness = |main: bool| {
             wing.carry_through.as_ref().and_then(|c| {
                 if main {
@@ -2524,14 +2227,12 @@ pub fn build_model(
             .clone()
             .unwrap_or_default()
             .fitting_directions();
-        let letters = |d: &[super::model::FittingDirection]| -> String {
-            d.iter().map(|a| a.letter()).collect()
-        };
-        let listed = |d: &[super::model::FittingDirection]| -> String {
+        let letters = |d: &[FittingDirection]| -> String { d.iter().map(|a| a.letter()).collect() };
+        let listed = |d: &[FittingDirection]| -> String {
             d.iter().map(|a| a.letter()).collect::<Vec<_>>().join(", ")
         };
-        for (side, wing_nodes) in &wing_beams {
-            for point in &fitting_points {
+        for (side, wing_nodes) in wing_beams {
+            for point in fitting_points {
                 // the node at the fuselage side (a break of the wing grid;
                 // the nearest one if it merged with a section station)
                 let Some(&box_node) = wing_nodes.iter().min_by(|&&a, &&b| {
@@ -2543,7 +2244,7 @@ pub fn build_model(
                 }) else {
                     continue;
                 };
-                let fuselage_node = nearest_at(&g, point.point_m[0], &fuselage_nodes);
+                let fuselage_node = g.nearest_node_in_x(point.point_m[0], fuselage_nodes);
                 let at = [point.point_m[0], side * point.point_m[1], point.point_m[2]];
                 let axes = &directions_of[usize::from(!point.main)];
                 let directions: Vec<[f64; 3]> = axes.iter().map(|a| a.unit()).collect();
@@ -2589,30 +2290,28 @@ pub fn build_model(
                 }
             ));
         }
-        let wing_junction = fitting_points.is_empty().then_some(wing_root);
-        for root in [wing_junction, tail_root].into_iter().flatten() {
-            let x = g.model.nodes[root].position_m[0];
-            let nearest = *fuselage_nodes
-                .iter()
-                .min_by(|&&a, &&b| {
-                    (g.model.nodes[a].position_m[0] - x)
-                        .abs()
-                        .total_cmp(&(g.model.nodes[b].position_m[0] - x).abs())
-                })
-                .expect("fuselage nodes");
-            g.model.rigid_links.push(RigidLink {
-                independent: nearest,
-                dependent: root,
-            });
-        }
+    }
+
+    /// Mass items (or concentrated masses) of the fuselage and the vertical
+    /// tail on it.
+    fn fuselage_masses(&self, g: &mut Generator, fuselage_nodes: &[usize]) {
+        let StickInput {
+            built,
+            runs,
+            project,
+            derived,
+            half_factor,
+            sides,
+            ..
+        } = *self;
         // mass items (breakdown) or the concentrated masses (regulation
         // input), and the rudder
         let fuselage_beams: Vec<(f64, Vec<usize>)> = sides
             .iter()
-            .map(|&side| (side, fuselage_nodes.clone()))
+            .map(|&side| (side, fuselage_nodes.to_vec()))
             .collect();
         g.add_items(
-            &items_on(&[MassAttachment::Fuselage, MassAttachment::VerticalTail]),
+            &self.items_on(&[MassAttachment::Fuselage, MassAttachment::VerticalTail]),
             &fuselage_beams,
             half_factor,
         );
@@ -2620,7 +2319,7 @@ pub fn build_model(
             .load_cases
             .regulation
             .as_ref()
-            .filter(|_| breakdown.is_none())
+            .filter(|_| project.mass_breakdown.is_none())
             .map(|r| r.concentrated_masses.clone())
             .unwrap_or_default();
         for (i, c) in concentrated.iter().enumerate() {
@@ -2640,7 +2339,7 @@ pub fn build_model(
                 &c.name,
                 half_factor * c.mass_kg,
                 [x, 0.0, z],
-                &fuselage_nodes,
+                fuselage_nodes,
             );
         }
         if let Some((fin, placement)) = project
@@ -2655,80 +2354,160 @@ pub fn build_model(
                 placement,
                 derived.vertical_tail_surface.as_ref(),
                 runs,
-                &[(1.0, fuselage_nodes.clone())],
+                &[(1.0, fuselage_nodes.to_vec())],
                 half_factor,
                 &built.surfaces,
                 project.finish_areal_mass_kg_per_m2(MassAttachment::VerticalTail),
             );
         }
-    } else if tail_root.is_some() {
-        g.notes.push(format!(
-            "{tail_name} ohne Rumpf nicht verbunden: nicht im Modell"
-        ));
-        return Err(format!(
-            "{tail_name} ohne Rumpf: keine Verbindung zum Flügel"
-        ));
     }
 
-    // ---- distributed fuselage mass: the fuselage structure of the mass
-    // breakdown, else the remainder of the mass case ----
-    let (placed, placed_cg) = g.model.mass_properties().map_err(|e| e.to_string())?;
-    // breakdown: its fuselage structure, weighted to the CG required by an
-    // entered empty CG (else proportional to the perimeter alone)
-    let structure = derived.mass_breakdown.as_ref().map(|b| {
-        (
-            b.fuselage_structure_kg,
-            b.fuselage_structure_target_x_m,
-            b.fuselage_structure_cg_m.map_or(cg_x, |p| p[0]),
-        )
-    });
-    let (remainder, remainder_x, ramp) = match structure {
-        Some((kg, target, x)) => {
-            if kg < 0.0 {
-                g.notes.push(format!(
-                    "Rumpfstruktur der Massenaufstellung negativ ({kg:.1} kg): nicht im Modell"
-                ));
-            }
+    /// The distributed fuselage mass: the fuselage structure of the mass
+    /// breakdown, else the remainder of the mass case; without a fuselage
+    /// a point mass at the wing root. Returns the mass of both halves on the
+    /// fuselage beam [kg].
+    fn fuselage_mass(
+        &self,
+        g: &mut Generator,
+        beam: &FuselageBeam,
+        wing_root: usize,
+    ) -> Result<Option<f64>, String> {
+        let StickInput {
+            project,
+            derived,
+            mass_case,
+            cg_x,
+            half_factor,
+            ..
+        } = *self;
+        let (placed, placed_cg) = g.model.mass_properties().map_err(|e| e.to_string())?;
+        // breakdown: its fuselage structure, weighted to the CG required by an
+        // entered empty CG (else proportional to the perimeter alone)
+        let structure = derived.mass_breakdown.as_ref().map(|b| {
             (
-                half_factor * kg.max(0.0),
-                target.unwrap_or(x),
-                target.is_some(),
+                b.fuselage_structure_kg,
+                b.fuselage_structure_target_x_m,
+                b.fuselage_structure_cg_m.map_or(cg_x, |p| p[0]),
             )
-        }
-        None => {
-            let target = half_factor * mass_case.mass_kg;
-            let remainder = target - placed;
-            if remainder < 0.0 {
-                g.notes.push(format!(
+        });
+        let (remainder, remainder_x, ramp) = match structure {
+            Some((kg, target, x)) => {
+                if kg < 0.0 {
+                    g.notes.push(format!(
+                        "Rumpfstruktur der Massenaufstellung negativ ({kg:.1} kg): nicht im Modell"
+                    ));
+                }
+                (
+                    half_factor * kg.max(0.0),
+                    target.unwrap_or(x),
+                    target.is_some(),
+                )
+            }
+            None => {
+                let target = half_factor * mass_case.mass_kg;
+                let remainder = target - placed;
+                if remainder < 0.0 {
+                    g.notes.push(format!(
                     "Massenfall {}: modellierte Massen ({:.1} kg) größer als die Gesamtmasse ({:.1} kg); keine Restmasse",
                     mass_case.name,
                     placed / half_factor,
                     mass_case.mass_kg
                 ));
+                }
+                let remainder = remainder.max(0.0);
+                let remainder_x = if remainder > 0.0 {
+                    (target * cg_x - placed * placed_cg[0]) / remainder
+                } else {
+                    cg_x
+                };
+                (remainder, remainder_x, true)
             }
-            let remainder = remainder.max(0.0);
-            let remainder_x = if remainder > 0.0 {
-                (target * cg_x - placed * placed_cg[0]) / remainder
-            } else {
-                cg_x
+        };
+        // the fuselage finish of the breakdown (distributed with the shell)
+        let fuselage_finish_kg = derived
+            .mass_breakdown
+            .as_ref()
+            .and_then(|b| b.finish.as_ref())
+            .and_then(|f| f.components.iter().find(|c| c.component == "fuselage"))
+            .map_or(0.0, |c| c.mass_kg);
+        let structure_range = structure
+            .is_some()
+            .then(|| crate::project::masses::fuselage_structure_range(project))
+            .flatten();
+        let mut fuselage_mass_kg = None;
+        if !beam.nodes.is_empty() {
+            let mass = FuselageShellMass {
+                remainder,
+                remainder_x,
+                ramp,
+                finish_kg: fuselage_finish_kg,
+                structure_range,
             };
-            (remainder, remainder_x, true)
+            fuselage_mass_kg = Some(self.fuselage_shell_mass(g, beam, &mass));
+        } else if remainder > 0.0 {
+            // no fuselage: the remainder as a point mass at the wing root
+            let root = g.model.nodes[wing_root].position_m;
+            g.add_point_mass(
+                if structure.is_none() {
+                    "Restmasse"
+                } else {
+                    "Rumpfstruktur"
+                },
+                remainder,
+                [remainder_x, 0.0, root[2]],
+                &[wing_root],
+            );
+            g.notes.push(format!(
+                "ohne Rumpf: {} {:.1} kg als Punktmasse an der Flügelwurzel",
+                if structure.is_none() {
+                    "Restmasse"
+                } else {
+                    "Rumpfstruktur"
+                },
+                remainder / half_factor
+            ));
         }
-    };
-    // the fuselage finish of the breakdown (distributed with the shell)
-    let fuselage_finish_kg = derived
-        .mass_breakdown
-        .as_ref()
-        .and_then(|b| b.finish.as_ref())
-        .and_then(|f| f.components.iter().find(|c| c.component == "fuselage"))
-        .map_or(0.0, |c| c.mass_kg);
-    let structure_range = structure
-        .is_some()
-        .then(|| super::masses::fuselage_structure_range(project))
-        .flatten();
-    let mut fuselage_mass_kg = None;
-    if !fuselage_nodes.is_empty() {
-        let xs: Vec<f64> = fuselage_nodes
+        if structure.is_some() {
+            if let Ok((model_mass, _)) = g.model.mass_properties() {
+                let model_mass = model_mass / half_factor;
+                if (model_mass - mass_case.mass_kg).abs()
+                    > crate::project::masses::MASS_SUM_TOLERANCE_KG
+                {
+                    g.notes.push(format!(
+                    "Massenfall {}: Modellmasse {model_mass:.1} kg ≠ Masse des Massenfalls {:.1} kg (Massenaufstellung prüfen)",
+                    mass_case.name, mass_case.mass_kg
+                ));
+                }
+            }
+        }
+        Ok(fuselage_mass_kg)
+    }
+
+    /// Spreads the mass of the fuselage shell over its elements; the mass of
+    /// both halves [kg].
+    fn fuselage_shell_mass(
+        &self,
+        g: &mut Generator,
+        beam: &FuselageBeam,
+        mass: &FuselageShellMass,
+    ) -> f64 {
+        let StickInput {
+            mass_case,
+            half_factor,
+            ..
+        } = *self;
+        let FuselageBeam {
+            nodes: beam_nodes,
+            outline,
+        } = beam;
+        let &FuselageShellMass {
+            remainder,
+            remainder_x,
+            ramp,
+            finish_kg: fuselage_finish_kg,
+            structure_range,
+        } = mass;
+        let xs: Vec<f64> = beam_nodes
             .iter()
             .map(|&n| g.model.nodes[n].position_m[0])
             .collect();
@@ -2743,9 +2522,9 @@ pub fn build_model(
         };
         let first = structure_range.map_or(0, |r| nearest(r.start_m));
         let last = structure_range.map_or(xs.len() - 1, |r| nearest(r.end_m).max(first));
-        let perimeter: Vec<f64> = fuselage_outline.iter().map(|o| o.0).collect();
+        let perimeter: Vec<f64> = outline.iter().map(|o| o.0).collect();
         let inside = if ramp {
-            super::masses::fuselage_weights(
+            crate::project::masses::fuselage_weights(
                 &xs[first..=last],
                 &perimeter[first..=last],
                 remainder_x,
@@ -2813,11 +2592,10 @@ pub fn build_model(
                 (&mut beam.section_b, k + 1, wb, fb),
             ] {
                 section.mass_kg_per_m = (scale * w + f) * per_length;
-                section.mass_offset_z_m = fuselage_outline[node].2;
-                section.torsional_inertia_kg_m = section.mass_kg_per_m * fuselage_outline[node].1;
+                section.mass_offset_z_m = outline[node].2;
+                section.torsional_inertia_kg_m = section.mass_kg_per_m * outline[node].1;
             }
         }
-        fuselage_mass_kg = Some((remainder + finish_kg) / half_factor);
         if finish_kg > 0.0 {
             g.notes.push(format!(
                 "Rumpf: Lackierung {fuselage_finish_kg:.1} kg (nichttragend) wie die Schale verteilt, ohne Gewichtung"
@@ -2826,7 +2604,7 @@ pub fn build_model(
         let structure_span = |a: f64, b: f64| {
             structure_range.map_or_else(|| "über die ganze Länge".to_string(), |r| r.describe(a, b))
         };
-        g.notes.push(if structure.is_none() {
+        g.notes.push(if self.derived.mass_breakdown.is_none() {
             format!(
                 "Rumpf: Restmasse {:.1} kg (Massenfall {} abzüglich aller modellierten Massen) längs verteilt proportional zum Umfang, linear gewichtet auf den Schwerpunkt des Massenfalls (keine Massenaufstellung im Projekt)",
                 remainder / half_factor,
@@ -2845,44 +2623,12 @@ pub fn build_model(
                 structure_span(xs[first], xs[last])
             )
         });
-    } else if remainder > 0.0 {
-        // no fuselage: the remainder as a point mass at the wing root
-        let root = g.model.nodes[wing_root].position_m;
-        g.add_point_mass(
-            if structure.is_none() {
-                "Restmasse"
-            } else {
-                "Rumpfstruktur"
-            },
-            remainder,
-            [remainder_x, 0.0, root[2]],
-            &[wing_root],
-        );
-        g.notes.push(format!(
-            "ohne Rumpf: {} {:.1} kg als Punktmasse an der Flügelwurzel",
-            if structure.is_none() {
-                "Restmasse"
-            } else {
-                "Rumpfstruktur"
-            },
-            remainder / half_factor
-        ));
-    }
-    if structure.is_some() {
-        if let Ok((model_mass, _)) = g.model.mass_properties() {
-            let model_mass = model_mass / half_factor;
-            if (model_mass - mass_case.mass_kg).abs() > super::masses::MASS_SUM_TOLERANCE_KG {
-                g.notes.push(format!(
-                    "Massenfall {}: Modellmasse {model_mass:.1} kg ≠ Masse des Massenfalls {:.1} kg (Massenaufstellung prüfen)",
-                    mass_case.name, mass_case.mass_kg
-                ));
-            }
-        }
+        (remainder + finish_kg) / half_factor
     }
 
-    // ---- plane of symmetry ----
-    if half {
-        let fixed: &[usize] = match options.half {
+    /// Constraints of a half model on the plane of symmetry.
+    fn plane_of_symmetry(&self, g: &mut Generator) {
+        let fixed: &[usize] = match self.half {
             HalfModel::Symmetric => &[1, 3, 5],
             _ => &[0, 2, 4],
         };
@@ -2912,26 +2658,63 @@ pub fn build_model(
         }
         g.model.constraints.extend(constraints);
     }
-    if let Ok((_, cg)) = g.model.mass_properties() {
-        if (cg[0] - cg_x).abs() > CG_DEVIATION_NOTE_M {
-            g.notes.push(format!(
+
+    /// Note when the centre of gravity of the model is off the mass case.
+    fn center_of_gravity_note(&self, g: &mut Generator) {
+        let cg_x = self.cg_x;
+        if let Ok((_, cg)) = g.model.mass_properties() {
+            if (cg[0] - cg_x).abs() > CG_DEVIATION_NOTE_M {
+                g.notes.push(format!(
                 "Schwerpunkt des Modells x = {:.3} m weicht vom Massenfall ({cg_x:.3} m) ab: {}",
                 cg[0],
-                if structure.is_some() {
+                if self.derived.mass_breakdown.is_some() {
                     "Verteilung der Bauteilmassen im Modell (Querschnitte) gegenüber der Massenaufstellung"
                 } else {
                     "Restmasse reicht nicht aus"
                 }
             ));
+            }
         }
     }
+}
+
+/// Build the stick model of a project with its computed decks.
+pub fn build_model(
+    built: &Built,
+    runs: &[DeckRun],
+    options: &ModesOptions,
+) -> Result<StickModel, String> {
+    let mut input = StickInput::new(built, runs, options)?;
+    let surface_model = options
+        .control_surfaces
+        .or(built.project.modes.as_ref().map(|m| m.control_surfaces))
+        .unwrap_or_default();
+    let mut g = Generator {
+        deck_names: runs.iter().map(|r| r.deck.deck_name.clone()).collect(),
+        surface_model,
+        nodes_at_supports: options.nodes_at_supports
+            || surface_model == ControlSurfaceModel::Hinged,
+        symmetric_half: options.half == HalfModel::Symmetric,
+        antisymmetric_half: options.half == HalfModel::Antisymmetric,
+        ..Default::default()
+    };
+    g.model.mass_formulation = options.mass_formulation;
+    input.case_items = input.placed_items(&mut g);
+    let wing = input.wing(&mut g)?;
+    let tail_root = input.horizontal_tail(&mut g);
+    let fuselage = input.fuselage(&mut g, &wing, tail_root)?;
+    let fuselage_mass_kg = input.fuselage_mass(&mut g, &fuselage, wing.root)?;
+    if options.half != HalfModel::Full {
+        input.plane_of_symmetry(&mut g);
+    }
+    input.center_of_gravity_note(&mut g);
     Ok(StickModel {
         model: g.model,
         components: g.components,
         node_info: g.node_info,
         masses: g.masses,
         fuselage_mass_kg,
-        mass_case: mass_case.name.clone(),
+        mass_case: input.mass_case.name.clone(),
         notes: g.notes,
         control_surface_model: surface_model,
         control_surfaces: g.control_surfaces,
@@ -2939,629 +2722,4 @@ pub fn build_model(
         springs: g.springs,
         fittings: g.fittings,
     })
-}
-
-/// Mirror partner of every node (itself on the plane y = 0); None without
-/// a partner.
-fn mirror_map(model: &Model) -> Vec<Option<usize>> {
-    let nodes = &model.nodes;
-    (0..nodes.len())
-        .map(|i| {
-            let [x, y, z] = nodes[i].position_m;
-            (0..nodes.len()).find(|&j| {
-                let p = nodes[j].position_m;
-                (p[0] - x).abs() < MIRROR_TOLERANCE_M
-                    && (p[1] + y).abs() < MIRROR_TOLERANCE_M
-                    && (p[2] - z).abs() < MIRROR_TOLERANCE_M
-            })
-        })
-        .collect()
-}
-
-/// Symmetry of a mode shape: the mirror image of a symmetric mode is the
-/// mode itself (u_x, u_z, theta_y even; u_y, theta_x, theta_z odd).
-fn symmetry_of(shape: &[f64], mirror: &[Option<usize>]) -> Symmetry {
-    const PARITY: [f64; 6] = [1.0, -1.0, 1.0, -1.0, 1.0, -1.0];
-    let (mut even, mut odd) = (0.0, 0.0);
-    for (i, partner) in mirror.iter().enumerate() {
-        let Some(j) = *partner else { continue };
-        for d in 0..3 {
-            // translations only (the rotations have other units)
-            let a = shape[DOFS_PER_NODE * i + d];
-            let b = PARITY[d] * shape[DOFS_PER_NODE * j + d];
-            even += (a - b).powi(2);
-            odd += (a + b).powi(2);
-        }
-    }
-    if even <= odd {
-        Symmetry::Symmetric
-    } else {
-        Symmetry::Antisymmetric
-    }
-}
-
-/// German label of a symmetry.
-fn symmetry_label(symmetry: Symmetry) -> &'static str {
-    match symmetry {
-        Symmetry::Symmetric => "symmetrisch",
-        Symmetry::Antisymmetric => "antisymmetrisch",
-    }
-}
-
-/// German label of a classification; `role`: role of the horizontal
-/// surface.
-pub fn label(class: &ModeClass, role: HorizontalSurfaceRole) -> String {
-    let deformation = match class.deformation {
-        Deformation::VerticalBending => "Biegung",
-        Deformation::InPlaneBending => "Schwenkbiegung",
-        Deformation::Torsion => "Torsion",
-        Deformation::Axial => "längs",
-        Deformation::Rotation => "Drehschwingung",
-    };
-    let tail_label = |short: &str| match class.deformation {
-        Deformation::Axial => format!("{short} längs"),
-        _ => format!("{short}-{deformation}"),
-    };
-    let what = match (class.component, class.deformation) {
-        (StickComponent::Wing, Deformation::VerticalBending) => "Flügelbiegung".into(),
-        (StickComponent::Wing, Deformation::InPlaneBending) => "Flügel-Schwenkbiegung".into(),
-        (StickComponent::Wing, Deformation::Torsion) => "Flügeltorsion".into(),
-        (StickComponent::Wing, Deformation::Axial) => "Flügel längs".into(),
-        // both panels of a V-tail bend normal to their own plane
-        (StickComponent::HorizontalTail, Deformation::VerticalBending) if role.is_v_tail() => {
-            format!("{}-Flächenbiegung", role.short_label())
-        }
-        (StickComponent::HorizontalTail, _) => tail_label(role.short_label()),
-        (StickComponent::Fuselage, Deformation::VerticalBending) => "Rumpf-Vertikalbiegung".into(),
-        (StickComponent::Fuselage, Deformation::InPlaneBending) => "Rumpf-Seitenbiegung".into(),
-        (StickComponent::Fuselage, Deformation::Torsion) => "Rumpftorsion".into(),
-        (StickComponent::Fuselage, Deformation::Axial) => "Rumpf längs".into(),
-        (StickComponent::VerticalTail, _) => tail_label("SLW"),
-        (component, _) => format!("{}-{deformation}", component.label(role)),
-    };
-    format!("{}. {what} {}", class.order, symmetry_label(class.symmetry))
-}
-
-/// Normal modes of the aircraft.
-pub fn evaluate(built: &Built, runs: &[DeckRun], options: &ModesOptions) -> ModesReport {
-    let mass_case_name = options
-        .mass_case
-        .clone()
-        .or_else(|| built.project.mass_cases.first().map(|c| c.name.clone()))
-        .unwrap_or_default();
-    let stick = match build_model(built, runs, options) {
-        Ok(stick) => stick,
-        Err(note) => return failed(built, mass_case_name, options, note),
-    };
-    let model = &stick.model;
-    let role = built.project.horizontal_surface_role();
-    let expected_rigid = if options.half == HalfModel::Full {
-        6
-    } else {
-        3
-    };
-    let reported = options.elastic_modes + expected_rigid;
-    let searched = options
-        .elastic_modes
-        .max(RATIO_SEARCH_ELASTIC_MODES)
-        .saturating_add(expected_rigid);
-    let modes = match model.modes(Some(searched)) {
-        Ok(modes) => modes,
-        Err(e) => return failed(built, stick.mass_case, options, e.to_string()),
-    };
-    let (mass, cg) = model.mass_properties().unwrap_or((0.0, [0.0; 3]));
-    let mirror = mirror_map(model);
-    let mut notes = stick.notes.clone();
-    let mut out = Vec::new();
-    let mut counters: Vec<(StickComponent, Deformation, Symmetry, usize)> = Vec::new();
-    let mut rigid_count = 0;
-    // the strain energies of every elastic mode, then the surface
-    // rotation modes by participation
-    let tables: Vec<Option<EnergyTable>> = modes
-        .frequencies_hz
-        .iter()
-        .zip(&modes.shapes)
-        .map(|(&frequency, shape)| {
-            (frequency >= RIGID_BODY_FREQUENCY_HZ)
-                .then(|| energy_table(model, &stick.components, shape, &mirror, options.half))
-                .flatten()
-        })
-        .collect();
-    let rotations = rotation_modes(&tables);
-    for (index, (&frequency, shape)) in modes.frequencies_hz.iter().zip(&modes.shapes).enumerate() {
-        let rigid = frequency < RIGID_BODY_FREQUENCY_HZ;
-        let classification = if rigid {
-            rigid_count += 1;
-            None
-        } else {
-            tables[index].as_ref().map(|table| {
-                classify(
-                    table,
-                    rotations
-                        .iter()
-                        .find(|(mode, _)| *mode == index)
-                        .map(|(_, c)| *c),
-                    &mut counters,
-                )
-            })
-        };
-        let label = match &classification {
-            Some(c) => label(c, role),
-            None if rigid => "Starrkörperform".into(),
-            None => "–".into(),
-        };
-        out.push(ModeOut {
-            number: index + 1,
-            frequency_hz: frequency.max(0.0),
-            rigid_body: rigid,
-            generalized_mass_kg: modes.generalized_mass_kg[index],
-            classification,
-            label,
-            shape: (0..model.nodes.len())
-                .map(|n| std::array::from_fn(|d| shape[DOFS_PER_NODE * n + d]))
-                .collect(),
-        });
-    }
-    if rigid_count != expected_rigid {
-        notes.push(format!(
-            "{rigid_count} Starrkörperformen gefunden, erwartet {expected_rigid} (Modell nicht frei-frei zusammenhängend?)"
-        ));
-    }
-    let (_, reduced) = model.reduction().unwrap_or_default();
-    // the ratio pairs from all searched modes, then only the requested
-    // ones are reported
-    let pair = |symmetry: Symmetry| -> Option<WingModePair> {
-        let first = |deformation: Deformation| {
-            out.iter().find_map(|m| {
-                let c = m.classification.as_ref()?;
-                (c.component == StickComponent::Wing
-                    && c.deformation == deformation
-                    && c.symmetry == symmetry)
-                    .then_some((m.number, m.frequency_hz))
-            })
-        };
-        let (bending_mode, bending_frequency_hz) = first(Deformation::VerticalBending)?;
-        let (torsion_mode, torsion_frequency_hz) = first(Deformation::Torsion)?;
-        Some(WingModePair {
-            bending_mode,
-            torsion_mode,
-            bending_frequency_hz,
-            torsion_frequency_hz,
-        })
-    };
-    let ratio = |pair: &Option<WingModePair>| -> Option<f64> {
-        let pair = pair.as_ref()?;
-        (pair.bending_frequency_hz > 0.0)
-            .then(|| pair.torsion_frequency_hz / pair.bending_frequency_hz)
-    };
-    let pair_symmetric = pair(Symmetry::Symmetric);
-    let pair_antisymmetric = pair(Symmetry::Antisymmetric);
-    out.truncate(reported);
-    let beam_sections = model
-        .beams
-        .iter()
-        .enumerate()
-        .map(|(index, beam)| {
-            let axes = model.beam_axes(index).map(|(axes, _)| axes).ok();
-            let end = |section: &BeamSection, node: usize| -> StickSectionOut {
-                let p = model.nodes[node].position_m;
-                let mass_centre_m = match axes {
-                    Some(axes) => std::array::from_fn(|k| {
-                        p[k] + section.mass_offset_y_m * axes[1][k]
-                            + section.mass_offset_z_m * axes[2][k]
-                    }),
-                    None => p,
-                };
-                StickSectionOut {
-                    ea_n: section.ea_n,
-                    ei_vertical_bending_n_m2: section.ei_w_n_m2,
-                    ei_in_plane_bending_n_m2: section.ei_v_n_m2,
-                    ei_product_n_m2: section.ei_12_n_m2,
-                    shear_stiffness_vertical_n: section.shear_stiffness_w_n,
-                    shear_stiffness_in_plane_n: section.shear_stiffness_v_n,
-                    gj_n_m2: section.gj_n_m2,
-                    mass_kg_per_m: section.mass_kg_per_m,
-                    torsional_inertia_kg_m: section.torsional_inertia_kg_m,
-                    mass_offset_y_m: section.mass_offset_y_m,
-                    mass_offset_z_m: section.mass_offset_z_m,
-                    mass_centre_m,
-                }
-            };
-            StickBeam {
-                nodes: [beam.node_a, beam.node_b],
-                sections: [
-                    end(&beam.section_a, beam.node_a),
-                    end(&beam.section_b, beam.node_b),
-                ],
-            }
-        })
-        .collect();
-    ModesReport {
-        mass_case: stick.mass_case.clone(),
-        half_model: options.half,
-        mass_formulation: options.mass_formulation,
-        horizontal_surface_role: role,
-        model_mass_kg: mass,
-        model_cg_m: cg,
-        model_inertia_kg_m2: model.inertia_about_cg().ok(),
-        fuselage_mass_kg: stick.fuselage_mass_kg,
-        nodes: model
-            .nodes
-            .iter()
-            .zip(&stick.components)
-            .zip(&stick.node_info)
-            .map(|((n, &c), (station_m, source))| StickNode {
-                position_m: n.position_m,
-                component: c,
-                station_m: *station_m,
-                source: source.clone(),
-            })
-            .collect(),
-        beams: model.beams.iter().map(|b| [b.node_a, b.node_b]).collect(),
-        beam_sections,
-        rigid_links: model
-            .rigid_links
-            .iter()
-            .map(|l| [l.independent, l.dependent])
-            .collect(),
-        fittings: stick.fittings.clone(),
-        point_masses: stick.masses.clone(),
-        control_surface_model: stick.control_surface_model,
-        control_surfaces: stick.control_surfaces.clone(),
-        hinges: stick.hinges.clone(),
-        actuator_springs: stick.springs.clone(),
-        dof_count: reduced,
-        rigid_body_modes: rigid_count,
-        wing_torsion_bending_ratio_symmetric: ratio(&pair_symmetric),
-        wing_torsion_bending_ratio_antisymmetric: ratio(&pair_antisymmetric),
-        wing_mode_pair_symmetric: pair_symmetric,
-        wing_mode_pair_antisymmetric: pair_antisymmetric,
-        modes: out,
-        notes,
-    }
-}
-
-/// Strain energies of an elastic mode by stick component and kind
-/// (columns: axial, w-bending, v-bending, torsion, rotation; the rotation
-/// of a control surface is its torsion and its actuator spring), their
-/// total and the symmetry of the mode.
-struct EnergyTable {
-    rows: [[f64; 5]; StickComponent::ALL.len()],
-    total: f64,
-    symmetry: Symmetry,
-}
-
-impl EnergyTable {
-    /// Share of the hinge rotation of a control surface in the mode's
-    /// strain energy.
-    fn rotation_share(&self, component: StickComponent) -> f64 {
-        self.rows[component.index()][4] / self.total
-    }
-}
-
-fn energy_table(
-    model: &Model,
-    components: &[StickComponent],
-    shape: &[f64],
-    mirror: &[Option<usize>],
-    half: HalfModel,
-) -> Option<EnergyTable> {
-    let energies = model.element_energies(shape).ok()?;
-    let mut rows = [[0.0; 5]; StickComponent::ALL.len()];
-    for (beam, e) in model.beams.iter().zip(&energies) {
-        let component = components[beam.node_a];
-        let c = component.index();
-        for k in 0..4 {
-            let column = if k == 3 && component.is_control_surface() {
-                4
-            } else {
-                k
-            };
-            rows[c][column] += e[k];
-        }
-    }
-    for (spring, e) in model.springs.iter().zip(model.spring_energies(shape)) {
-        rows[components[spring.node_a].index()][4] += e;
-    }
-    let total: f64 = rows.iter().flatten().sum();
-    if total.is_nan() || total <= 0.0 {
-        return None;
-    }
-    let symmetry = match half {
-        HalfModel::Full => symmetry_of(shape, mirror),
-        HalfModel::Symmetric => Symmetry::Symmetric,
-        HalfModel::Antisymmetric => Symmetry::Antisymmetric,
-    };
-    Some(EnergyTable {
-        rows,
-        total,
-        symmetry,
-    })
-}
-
-/// Smallest share of a control surface's hinge rotation in the strain
-/// energy of a mode for it to be named that surface's rotation mode when
-/// no mode is dominated by the rotation [-]: the rotation is then the
-/// largest single participation of the surface (in a dense spectrum the
-/// rotation couples with surface and fuselage bending and rarely holds
-/// the majority); a generic classification threshold, no aircraft data.
-pub const SURFACE_ROTATION_PARTICIPATION: f64 = 0.25;
-
-/// The rotation modes by participation (mode index, surface): for every
-/// control surface and symmetry without a mode whose dominant
-/// deformation is its rotation, the mode with the largest rotation share
-/// of that surface among the modes whose largest component energy is
-/// that surface's, if at least [`SURFACE_ROTATION_PARTICIPATION`].
-fn rotation_modes(tables: &[Option<EnergyTable>]) -> Vec<(usize, StickComponent)> {
-    let mut out = Vec::new();
-    for surface in StickComponent::ALL
-        .iter()
-        .copied()
-        .filter(|c| c.is_control_surface())
-    {
-        for symmetry in [Symmetry::Symmetric, Symmetry::Antisymmetric] {
-            let candidates = || {
-                tables
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, t)| t.as_ref().map(|t| (i, t)))
-                    .filter(|(_, t)| t.symmetry == symmetry)
-            };
-            let dominated = candidates().any(|(_, t)| {
-                let (component, kind) = dominant(t);
-                component == surface && kind == Deformation::Rotation
-            });
-            if dominated {
-                continue;
-            }
-            // only modes dominated by the surface itself (a mode of the
-            // main structure keeps its name, e.g. the wing torsion with
-            // the flap rotation in it)
-            let best = candidates()
-                .filter(|(i, _)| !out.iter().any(|(m, _)| m == i))
-                .filter(|(_, t)| dominant(t).0 == surface)
-                .map(|(i, t)| (i, t.rotation_share(surface)))
-                .max_by(|a, b| a.1.total_cmp(&b.1));
-            if let Some((mode, share)) = best {
-                if share >= SURFACE_ROTATION_PARTICIPATION {
-                    out.push((mode, surface));
-                }
-            }
-        }
-    }
-    out
-}
-
-const KINDS: [Deformation; 5] = [
-    Deformation::Axial,
-    Deformation::VerticalBending,
-    Deformation::InPlaneBending,
-    Deformation::Torsion,
-    Deformation::Rotation,
-];
-
-/// The component with the most strain energy and its largest kind.
-fn dominant(table: &EnergyTable) -> (StickComponent, Deformation) {
-    let component = *StickComponent::ALL
-        .iter()
-        .max_by(|a, b| {
-            let sum = |c: &StickComponent| table.rows[c.index()].iter().sum::<f64>();
-            sum(a).total_cmp(&sum(b))
-        })
-        .expect("components");
-    let row = table.rows[component.index()];
-    let k = (0..KINDS.len())
-        .max_by(|&a, &b| row[a].total_cmp(&row[b]))
-        .expect("five kinds");
-    (component, KINDS[k])
-}
-
-/// Classification of an elastic mode: the dominant component and kind,
-/// or the rotation of `rotation_of` (participation, [`rotation_modes`]).
-fn classify(
-    table: &EnergyTable,
-    rotation_of: Option<StickComponent>,
-    counters: &mut Vec<(StickComponent, Deformation, Symmetry, usize)>,
-) -> ModeClass {
-    let (component, kind) = match rotation_of {
-        Some(surface) => (surface, Deformation::Rotation),
-        None => dominant(table),
-    };
-    let row = table.rows[component.index()];
-    let k = KINDS.iter().position(|d| *d == kind).expect("a kind");
-    let key = (component, kind, table.symmetry);
-    let order = match counters.iter_mut().find(|c| (c.0, c.1, c.2) == key) {
-        Some(c) => {
-            c.3 += 1;
-            c.3
-        }
-        None => {
-            counters.push((key.0, key.1, key.2, 1));
-            1
-        }
-    };
-    ModeClass {
-        component,
-        deformation: kind,
-        symmetry: table.symmetry,
-        order,
-        component_energy_share: row.iter().sum::<f64>() / table.total,
-        deformation_energy_share: row[k] / table.total,
-    }
-}
-
-/// A report without modes (the model could not be built or solved).
-fn failed(built: &Built, mass_case: String, options: &ModesOptions, note: String) -> ModesReport {
-    ModesReport {
-        mass_case,
-        half_model: options.half,
-        mass_formulation: options.mass_formulation,
-        horizontal_surface_role: built.project.horizontal_surface_role(),
-        model_mass_kg: 0.0,
-        model_cg_m: [0.0; 3],
-        model_inertia_kg_m2: None,
-        fuselage_mass_kg: None,
-        nodes: Vec::new(),
-        beams: Vec::new(),
-        beam_sections: Vec::new(),
-        rigid_links: Vec::new(),
-        fittings: Vec::new(),
-        point_masses: Vec::new(),
-        control_surface_model: options.control_surfaces.unwrap_or_default(),
-        control_surfaces: Vec::new(),
-        hinges: Vec::new(),
-        actuator_springs: Vec::new(),
-        dof_count: 0,
-        rigid_body_modes: 0,
-        modes: Vec::new(),
-        wing_torsion_bending_ratio_symmetric: None,
-        wing_torsion_bending_ratio_antisymmetric: None,
-        wing_mode_pair_symmetric: None,
-        wing_mode_pair_antisymmetric: None,
-        notes: vec![note],
-    }
-}
-
-/// English name of a classification (listing).
-fn english_name(class: &ModeClass, role: HorizontalSurfaceRole) -> String {
-    let component = match class.component {
-        StickComponent::Wing => "wing",
-        StickComponent::HorizontalTail => role.english_label(),
-        StickComponent::Fuselage => "fuselage",
-        StickComponent::VerticalTail => "vertical tail",
-        StickComponent::Aileron => "aileron",
-        StickComponent::Flap => "flap",
-        StickComponent::Elevator if role.is_v_tail() => "ruddervator",
-        StickComponent::Elevator => "elevator",
-        StickComponent::Rudder => "rudder",
-    };
-    let deformation = match (class.component, class.deformation) {
-        (StickComponent::Fuselage, Deformation::VerticalBending) => "vertical bending",
-        (StickComponent::Fuselage, Deformation::InPlaneBending) => "lateral bending",
-        (StickComponent::HorizontalTail, Deformation::VerticalBending) if role.is_v_tail() => {
-            "panel bending"
-        }
-        (_, Deformation::VerticalBending) => "bending",
-        (_, Deformation::InPlaneBending) => "in-plane bending",
-        (_, Deformation::Torsion) => "torsion",
-        (_, Deformation::Axial) => "axial",
-        (_, Deformation::Rotation) => "rotation",
-    };
-    let symmetry = match class.symmetry {
-        Symmetry::Symmetric => "symmetric",
-        Symmetry::Antisymmetric => "antisymmetric",
-    };
-    let ordinal = match class.order {
-        1 => "1st".to_string(),
-        2 => "2nd".to_string(),
-        3 => "3rd".to_string(),
-        n => format!("{n}th"),
-    };
-    format!("{ordinal} {component} {deformation}, {symmetry}")
-}
-
-/// Text listing of the modes (block of `project run`, `project modes`).
-pub fn to_listing(report: &ModesReport) -> String {
-    use std::fmt::Write as _;
-    let mut out = String::new();
-    let _ = writeln!(
-        out,
-        " Normal modes (stick model, mass case {}, {}, {} mass):",
-        report.mass_case,
-        match report.half_model {
-            HalfModel::Full => "full model, free-free",
-            HalfModel::Symmetric => "half model, symmetric",
-            HalfModel::Antisymmetric => "half model, antisymmetric",
-        },
-        match report.mass_formulation {
-            MassFormulation::Consistent => "consistent",
-            MassFormulation::Lumped => "lumped",
-        }
-    );
-    if !report.modes.is_empty() {
-        let _ = writeln!(
-            out,
-            "   mass {:.1} kg, CG x = {:.3} m; {} nodes, {} beams, {} DOFs",
-            report.model_mass_kg,
-            report.model_cg_m[0],
-            report.nodes.len(),
-            report.beams.len(),
-            report.dof_count
-        );
-        if let Some(i) = &report.model_inertia_kg_m2 {
-            let _ = writeln!(
-                out,
-                "   inertia about the CG [kg m^2]: Ixx {:.1}, Iyy {:.1}, Izz {:.1}, Ixz {:.1}",
-                i[0][0], i[1][1], i[2][2], i[0][2]
-            );
-        }
-        let _ = writeln!(out, "   mode    f [Hz]  gen. mass [kg]  shape");
-        for m in &report.modes {
-            let name = match &m.classification {
-                Some(c) => english_name(c, report.horizontal_surface_role),
-                None if m.rigid_body => "rigid body".to_string(),
-                None => "-".to_string(),
-            };
-            let _ = writeln!(
-                out,
-                "   {:>4} {:>9.3} {:>15.3}  {name}",
-                m.number, m.frequency_hz, m.generalized_mass_kg
-            );
-        }
-        let ratio = |r: Option<f64>, pair: &Option<WingModePair>| match (r, pair) {
-            (Some(r), Some(p)) => format!("{r:.2} (modes {}/{})", p.torsion_mode, p.bending_mode),
-            _ => "n.a.".to_string(),
-        };
-        let _ = writeln!(
-            out,
-            "   wing f_torsion/f_bending: symmetric {}, antisymmetric {}",
-            ratio(
-                report.wing_torsion_bending_ratio_symmetric,
-                &report.wing_mode_pair_symmetric
-            ),
-            ratio(
-                report.wing_torsion_bending_ratio_antisymmetric,
-                &report.wing_mode_pair_antisymmetric
-            )
-        );
-        let surfaces: Vec<&StickControlSurface> = report
-            .control_surfaces
-            .iter()
-            .filter(|s| s.side > 0.0)
-            .collect();
-        if !surfaces.is_empty() {
-            let _ = writeln!(
-                out,
-                "   control surfaces ({}): static moment S about the hinge line, inertia I_h, actuator k, f0 = sqrt(k/I_h)/2pi",
-                match report.control_surface_model {
-                    ControlSurfaceModel::Hinged => "hinged",
-                    ControlSurfaceModel::Rigid => "rigid masses",
-                }
-            );
-            for s in surfaces {
-                let balance = match s.static_balance {
-                    StaticBalance::Underbalanced => "underbalanced",
-                    StaticBalance::Balanced => "balanced",
-                    StaticBalance::Overbalanced => "overbalanced",
-                };
-                let actuator = match (s.hinged, s.actuator_stiffness_n_m_per_rad) {
-                    (false, _) => "rigid mass".to_string(),
-                    (true, None) => "actuator rigid".to_string(),
-                    (true, Some(k)) => format!(
-                        "k = {k:.0} N m/rad, f0 = {:.2} Hz",
-                        s.uncoupled_rotation_frequency_hz.unwrap_or(f64::NAN)
-                    ),
-                };
-                let _ = writeln!(
-                    out,
-                    "     {:<14} S = {:+.4} kg m ({balance}), I_h = {:.5} kg m^2, {actuator}",
-                    s.name, s.static_moment_kg_m, s.hinge_inertia_kg_m2
-                );
-            }
-        }
-    }
-    for note in &report.notes {
-        let _ = writeln!(out, "   note: {note}");
-    }
-    out
 }

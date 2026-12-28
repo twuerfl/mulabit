@@ -34,7 +34,7 @@ const STEPS: usize = 400;
 /// an outline or for a degenerate lattice.
 pub fn free_moment(project: &Project, derived: &Derived) -> Option<f64> {
     let fuselage = project.components.fuselage.as_ref()?;
-    let outline = &fuselage.half_width;
+    let outline = fuselage.half_width_table();
     let (nose, tail) = (outline.first()?.x_m, outline.last()?.x_m);
     // the flow of the surfaces as if the body were not there (Multhopp)
     let airplane = AirplaneLattice::without_fuselage(project, derived, 0.0, |s| s != Surface::Fin)?;

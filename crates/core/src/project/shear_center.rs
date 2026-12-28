@@ -12,12 +12,12 @@
 //! and moves the shear centre a little). See docs/PROJECT.md
 //! "Shear-centre line".
 
-use super::build::{self, ComponentKind};
+use super::build;
 use super::derive::{
     derive_with, interpolate, Derived, ShearCenterLine, SurfaceGeometry,
     SHEAR_CENTER_START_CHORD_FRACTION,
 };
-use super::model::{BoxLayout, Project, SparLine};
+use super::model::{BoxLayout, ParentComponent, Project, SparLine};
 use super::summary::{run_deck, DeckRun};
 
 use super::checks::{CheckDiagnostic, CheckSeverity};
@@ -56,46 +56,43 @@ pub struct ComputedLines {
 }
 
 impl ComputedLines {
-    fn of(&mut self, kind: ComponentKind) -> Option<&mut Option<ShearCenterLine>> {
-        match kind {
-            ComponentKind::Wing => Some(&mut self.wing),
-            ComponentKind::HorizontalTail => Some(&mut self.horizontal_tail),
-            ComponentKind::VerticalTail => Some(&mut self.vertical_tail),
-            _ => None,
+    fn of(&mut self, parent: ParentComponent) -> &mut Option<ShearCenterLine> {
+        match parent {
+            ParentComponent::Wing => &mut self.wing,
+            ParentComponent::HorizontalTail => &mut self.horizontal_tail,
+            ParentComponent::VerticalTail => &mut self.vertical_tail,
         }
     }
 }
 
 /// Surfaces whose line is to be computed (no prescribed fraction).
-fn surfaces_to_compute(project: &Project) -> Vec<(ComponentKind, &'static str)> {
+fn surfaces_to_compute(project: &Project) -> Vec<(ParentComponent, &'static str)> {
     let c = &project.components;
     let mut list = Vec::new();
     if c.wing.shear_center_chord_fraction.is_none() {
-        list.push((ComponentKind::Wing, "components.wing"));
+        list.push((ParentComponent::Wing, "components.wing"));
     }
     if c.horizontal_tail
         .as_ref()
         .is_some_and(|t| t.shear_center_chord_fraction.is_none())
     {
-        list.push((ComponentKind::HorizontalTail, "components.horizontal_tail"));
+        list.push((
+            ParentComponent::HorizontalTail,
+            "components.horizontal_tail",
+        ));
     }
     if c.vertical_tail
         .as_ref()
         .is_some_and(|f| f.shear_center_chord_fraction.is_none() && f.deck_name.is_some())
     {
-        list.push((ComponentKind::VerticalTail, "components.vertical_tail"));
+        list.push((ParentComponent::VerticalTail, "components.vertical_tail"));
     }
     list
 }
 
 /// Spar lines of a surface.
-fn layout_of(project: &Project, kind: ComponentKind) -> Option<&BoxLayout> {
-    let c = &project.components;
-    match kind {
-        ComponentKind::Wing => c.wing.box_layout.as_ref(),
-        ComponentKind::HorizontalTail => c.horizontal_tail.as_ref()?.box_layout.as_ref(),
-        _ => c.vertical_tail.as_ref()?.box_layout.as_ref(),
-    }
+fn layout_of(project: &Project, parent: ParentComponent) -> Option<&BoxLayout> {
+    super::airfoils::surface(project, parent.key())?.box_layout()
 }
 
 /// The lines of all surfaces without a prescribed fraction.
@@ -119,13 +116,9 @@ pub fn compute(
         let resolved = generator.generate(project, &derived)?;
         let decks = build::build_decks(project, &derived, &resolved, source)?;
         let mut change: f64 = 0.0;
-        for &(kind, path) in &surfaces {
-            let geometry = match kind {
-                ComponentKind::Wing => Some(&derived.wing),
-                ComponentKind::HorizontalTail => derived.horizontal_tail.as_ref(),
-                _ => derived.vertical_tail_surface.as_ref(),
-            };
-            let Some((geometry, deck)) = geometry.zip(decks.iter().find(|d| d.kind == kind)) else {
+        for &(parent, path) in &surfaces {
+            let deck = decks.iter().find(|d| d.kind.parent() == Some(parent));
+            let Some((geometry, deck)) = derived.surface(parent).zip(deck) else {
                 // no load case, no deck: nothing refers to the line
                 continue;
             };
@@ -150,13 +143,11 @@ pub fn compute(
                      give shear_center_chord_fraction",
                 )]);
             }
-            let line = fit(geometry, layout_of(project, kind), &centres);
+            let line = fit(geometry, layout_of(project, parent), &centres);
             for &(y, _) in &centres {
                 change = change.max((line.x_at(geometry, y) - geometry.shear_center_x_at(y)).abs());
             }
-            if let Some(slot) = lines.of(kind) {
-                *slot = Some(line);
-            }
+            *lines.of(parent) = Some(line);
         }
         if change < CONVERGED_M {
             break;
@@ -190,12 +181,8 @@ pub(super) fn computed_centres(run: &DeckRun) -> Vec<(f64, f64)> {
 /// the derived quantities with it. None: prescribed line, no lifting
 /// surface or no sections. Used by the optimizer, whose webs move.
 pub fn follow(derived: &Derived, run: &DeckRun) -> Option<Derived> {
-    let geometry = match run.deck.kind {
-        ComponentKind::Wing => &derived.wing,
-        ComponentKind::HorizontalTail => derived.horizontal_tail.as_ref()?,
-        ComponentKind::VerticalTail => derived.vertical_tail_surface.as_ref()?,
-        _ => return None,
-    };
+    let parent = run.deck.kind.parent()?;
+    let geometry = derived.surface(parent)?;
     let ShearCenterLine::Computed { points } = &geometry.shear_center else {
         return None;
     };
@@ -216,10 +203,12 @@ pub fn follow(derived: &Derived, run: &DeckRun) -> Option<Derived> {
             .collect(),
     };
     let mut followed = derived.clone();
-    match run.deck.kind {
-        ComponentKind::Wing => followed.wing.shear_center = line,
-        ComponentKind::HorizontalTail => followed.horizontal_tail.as_mut()?.shear_center = line,
-        _ => followed.vertical_tail_surface.as_mut()?.shear_center = line,
+    match parent {
+        ParentComponent::Wing => followed.wing.shear_center = line,
+        ParentComponent::HorizontalTail => followed.horizontal_tail.as_mut()?.shear_center = line,
+        ParentComponent::VerticalTail => {
+            followed.vertical_tail_surface.as_mut()?.shear_center = line
+        }
     }
     Some(followed)
 }
@@ -407,12 +396,7 @@ pub fn notes(built: &Built, runs: &[DeckRun]) -> Vec<CheckDiagnostic> {
     let derived = &built.derived;
     let mut notes = Vec::new();
     for run in runs {
-        let geometry = match run.deck.kind {
-            ComponentKind::Wing => Some(&derived.wing),
-            ComponentKind::HorizontalTail => derived.horizontal_tail.as_ref(),
-            ComponentKind::VerticalTail => derived.vertical_tail_surface.as_ref(),
-            _ => None,
-        };
+        let geometry = run.deck.kind.parent().and_then(|p| derived.surface(p));
         let centres = computed_centres(run);
         let Some(geometry) = geometry.filter(|_| !centres.is_empty()) else {
             continue;
@@ -471,6 +455,65 @@ pub fn notes(built: &Built, runs: &[DeckRun]) -> Vec<CheckDiagnostic> {
 mod tests {
     use super::*;
 
+    /// The shear centre does not depend on the loads: one load case gives that of
+    /// all of them, for the wing, tail, canard and fin of every example. The
+    /// optimizer relies on it (`Context::followed_axis`).
+    #[test]
+    fn one_load_case_gives_the_shear_centres() {
+        // far below the resolution of the cards (1e-5 m); measured: rounding
+        const SAME_M: f64 = 1e-9;
+        let surfaces = [
+            ParentComponent::Wing,
+            ParentComponent::HorizontalTail,
+            ParentComponent::VerticalTail,
+        ];
+        let mut compared = Vec::new();
+        for example in [
+            "legacy/LEGACY_PROJECT",
+            "varieze/VARIEZE_PROJECT",
+            "vtail4/VTAIL4_PROJECT",
+            "starship/STARSHIP_PROJECT",
+        ] {
+            let path = format!(
+                "{}/../../examples/{example}.json",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let project = crate::project::from_json(&std::fs::read_to_string(path).unwrap());
+            let built = crate::project::build(&project.unwrap(), "test").unwrap();
+            let options = RunOptions {
+                params: crate::project::params(&built.project),
+                ..Default::default()
+            };
+            for parent in surfaces {
+                let Some(deck) = built.decks.iter().find(|d| d.kind.parent() == Some(parent))
+                else {
+                    continue;
+                };
+                let (derived, loads) = (&built.derived, built.loads.first_cases());
+                let own = |name: &str| name == deck.name;
+                let single = build::build_decks_of(&built.project, derived, &loads, "test", &own);
+                let single = single.unwrap();
+                assert_eq!(single.len(), 1);
+                let all = computed_centres(&run_deck(deck, &options));
+                let one = computed_centres(&run_deck(&single[0], &options));
+                assert!(!all.is_empty());
+                assert_eq!(all.len(), one.len(), "{example} {parent:?}");
+                let distance = all.iter().zip(&one).map(|(a, b)| {
+                    assert_eq!(a.0, b.0);
+                    (a.1 - b.1).abs()
+                });
+                let largest = distance.fold(0.0, f64::max);
+                eprintln!("{example} {parent:?}: {largest:.1e} m");
+                assert!(largest < SAME_M, "{example} {parent:?}: {largest} m");
+                compared.push(parent);
+            }
+        }
+        for parent in surfaces {
+            let count = compared.iter().filter(|p| **p == parent).count();
+            assert!(count > 1, "{parent:?}: {count}");
+        }
+    }
+
     /// A step of the shear centre at the edge of a lay-up zone neither adds
     /// a knot nor kinks the line, and one station more or less on the step
     /// moves the line by little: the Legacy wing changed its loads by 10 %
@@ -484,7 +527,7 @@ mod tests {
         let text = std::fs::read_to_string(path).unwrap();
         let project = crate::project::from_json(&text).unwrap();
         let geometry = derive_with(&project, 0.25, &ComputedLines::default()).wing;
-        let layout = layout_of(&project, ComponentKind::Wing);
+        let layout = layout_of(&project, ParentComponent::Wing);
         // shear centre 6 cm further aft from the station of the step on
         let line = |step: f64| {
             let centres: Vec<(f64, f64)> = (0..=19)

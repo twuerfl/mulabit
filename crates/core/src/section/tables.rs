@@ -338,14 +338,20 @@ impl SectionTables {
             let e_span = mat.e_span_n_per_cm2[material];
             let e_chord = mat.e_chord_n_per_cm2[material];
             let shear = mat.shear_modulus_n_per_cm2[material];
-            let ratio = mat.sigma_allow_n_per_cm2[material] / e_span;
-            if ratio < min_sigma_ratio {
-                min_sigma_ratio = ratio;
-                critical_depth = depth;
+            // a layer without stiffness carries no stress (honeycomb in its
+            // plane): it does not limit the strain of the shell
+            if e_span != 0.0 {
+                let ratio = mat.sigma_allow_n_per_cm2[material] / e_span;
+                if ratio < min_sigma_ratio {
+                    min_sigma_ratio = ratio;
+                    critical_depth = depth;
+                }
             }
-            let ratio = mat.tau_allow_n_per_cm2[material] / shear;
-            if ratio < min_tau_ratio {
-                min_tau_ratio = ratio;
+            if shear != 0.0 {
+                let ratio = mat.tau_allow_n_per_cm2[material] / shear;
+                if ratio < min_tau_ratio {
+                    min_tau_ratio = ratio;
+                }
             }
             depth += t;
             // (z^2 - z0^2) = (2 z - t) t

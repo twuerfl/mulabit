@@ -10,7 +10,7 @@ use crate::i18n::tr;
 use crate::trf;
 use egui::RichText;
 use mulabit_core::project::critical::{self, ComponentMargins, MarginRecord};
-use mulabit_core::project::Project;
+use mulabit_core::project::{self, definition_edit, table_edit, Project};
 use std::time::{Duration, Instant};
 
 /// Number of steps that can be undone.
@@ -112,6 +112,10 @@ impl MulabitApp {
         if self.project_locked().is_some() {
             return;
         }
+        // a change that waits for its scope is the last one
+        if back && self.edit_scope.cancel() {
+            return;
+        }
         let editor = &mut self.project_editor;
         let Some(state) = self.project.as_mut() else {
             return;
@@ -122,11 +126,18 @@ impl MulabitApp {
             (&mut editor.redo, &mut editor.undo)
         };
         let Some(mut other) = from.pop() else { return };
-        // the settings of the optimizer page are not part of these steps
+        // the settings of the optimizer page are not part of these steps, but
+        // its frequency limits name a mass case, which a step can rename
         let project = state.built.input_project_mut();
-        other.optimizer = project.optimizer.clone();
+        let settings = std::mem::replace(&mut other.optimizer, project.optimizer.clone());
+        if let Some(kept) = &mut other.optimizer {
+            kept.frequency_limits = settings.and_then(|s| s.frequency_limits);
+        }
         let before = std::mem::replace(project, other);
         to.push(before.clone());
+        if numbered_elements(&before) != numbered_elements(project) {
+            self.edit_scope.forget_answer();
+        }
         state.dirty = true;
         editor.last = None;
         editor.changed(before, project);
@@ -138,6 +149,90 @@ impl MulabitApp {
         let computed = self.project_editor.computed.as_ref();
         Some(computed.unwrap_or(state.built.input_project()))
     }
+}
+
+/// Messages of the validation and of the last computation: path in the
+/// project file and text.
+pub(super) struct Problems {
+    list: Vec<(String, String)>,
+    /// So many of them, the first ones, block computing and saving.
+    blocking: usize,
+}
+
+impl Problems {
+    pub fn of(app: &MulabitApp, project: &Project) -> Problems {
+        let editor = &app.project_editor;
+        let mut errors = Vec::new();
+        if editor.outdated {
+            errors = project::validate(project);
+        }
+        let blocking = errors.len();
+        errors.extend(definition_edit::problems(project));
+        errors.extend(table_edit::hints(project));
+        let mut list: Vec<(String, String)> =
+            errors.into_iter().map(|e| (e.path, e.message)).collect();
+        // what only the computation finds, e.g. a load case no one has
+        for line in editor.error.iter().flat_map(|e| e.lines()) {
+            if let Some((path, message)) = line.split_once(": ") {
+                let entry = (path.to_string(), message.to_string());
+                if !list.contains(&entry) {
+                    list.push(entry);
+                }
+            }
+        }
+        Problems { list, blocking }
+    }
+
+    /// Can the project be computed and saved?
+    pub fn valid(&self) -> bool {
+        self.blocking == 0
+    }
+
+    pub fn all(&self) -> impl Iterator<Item = (&str, &str)> {
+        let list = self.list.iter();
+        list.map(|(path, message)| (path.as_str(), message.as_str()))
+    }
+
+    /// Messages at exactly this path.
+    fn at<'a>(&'a self, path: &'a str) -> impl Iterator<Item = &'a str> {
+        let list = self.all().filter(move |(p, _)| *p == path);
+        list.map(|(_, message)| message)
+    }
+
+    /// A message at the path or below it.
+    pub fn within(&self, path: &str) -> bool {
+        self.all().any(|(p, _)| is_within(p, path))
+    }
+
+    pub fn show(&self, ui: &mut egui::Ui, path: &str) {
+        for message in self.at(path) {
+            ui.colored_label(status_critical(ui.visuals().dark_mode), message);
+        }
+    }
+
+    /// The messages that block computing and saving but have no field on the
+    /// page, whose fields have paths that start with one of `shown`.
+    pub fn show_elsewhere(&self, ui: &mut egui::Ui, shown: &[&str]) {
+        for (path, message) in self.all().take(self.blocking) {
+            if !shown.iter().any(|s| path.starts_with(s)) {
+                let color = status_critical(ui.visuals().dark_mode);
+                ui.colored_label(color, format!("{path}: {message}"));
+            }
+        }
+    }
+}
+
+/// Is `path` the field `outer` or a part of it?
+pub(super) fn is_within(path: &str, outer: &str) -> bool {
+    path.strip_prefix(outer)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
+}
+
+/// How many stations of the side outline and cutouts there are: the elements
+/// of [`super::edit_scope`] that are known by their number.
+fn numbered_elements(project: &Project) -> Option<[usize; 2]> {
+    let fuselage = project.components.fuselage.as_ref()?;
+    Some([fuselage.height.len(), fuselage.cutouts.len()])
 }
 
 /// Undo, compute, save; shown with every editor.

@@ -35,7 +35,6 @@ type Vec3 = [f64; 3];
 /// Neutral point of the sections [chord fraction]: places the deck lines of
 /// the derived geometry, without effect on the lattice.
 const NEUTRAL_POINT_FRACTION: f64 = 0.25;
-const KMH_PER_M_S: f64 = 3.6;
 
 /// Derivatives per radian about the reference point.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -273,17 +272,6 @@ impl<'a> Airplane<'a> {
             ),
         }
     }
-}
-
-/// Lift coefficient of the flight state: the mass case `mass_case` (index) in
-/// level flight at the speed `speed_kmh` [km/h EAS].
-pub fn state_lift_coefficient(project: &Project, mass_case: usize, speed_kmh: f64) -> Option<f64> {
-    let derived = derive(project, NEUTRAL_POINT_FRACTION);
-    let mass = project.mass_cases.get(mass_case)?.mass_kg;
-    let density = crate::consts::isa_density(0.0);
-    let speed = speed_kmh / KMH_PER_M_S;
-    let lift = mass * crate::consts::G0;
-    Some(lift / (0.5 * density * speed * speed * derived.wing.area_m2))
 }
 
 /// Derivatives about the centre of gravity of the mass case `mass_case`

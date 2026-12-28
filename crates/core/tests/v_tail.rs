@@ -79,6 +79,7 @@ fn aircraft(dihedral_deg: f64, role: HorizontalSurfaceRole) -> Aircraft {
         engine_failure: None,
         canard_wash: Default::default(),
         gust_altitude: None,
+        landing_mass_kg: None,
     }
 }
 
@@ -307,7 +308,8 @@ fn deck_root_and_rear_fuselage_are_in_balance() {
     }
     // both panels of every lateral case as deck cases; the other panel from
     // the shown one: - 2 A, + 2 (m/2) (Y/M) sin(G), Y = 2 A sin(G)
-    let tail_mass = 12.0;
+    // component 12 kg, mass balances 2 * 0.5 kg
+    let tail_mass = 13.0;
     let lateral: Vec<_> = built
         .loads
         .horizontal_tail
@@ -341,6 +343,7 @@ fn deck_root_and_rear_fuselage_are_in_balance() {
     let roots = run_tail(&built);
     assert_eq!(roots.len(), 28);
     let scale = nets.iter().fold(0.0f64, |m, n| m.max(n.abs()));
+    let mut compared = 0;
     for (k, case) in lateral.iter().enumerate() {
         let (right, left) = (&roots[2 * k], &roots[2 * k + 1]);
         for (root, net) in [(right, nets[2 * k]), (left, nets[2 * k + 1])] {
@@ -351,12 +354,17 @@ fn deck_root_and_rear_fuselage_are_in_balance() {
                 root.1
             );
         }
-        let fuselage = built
+        // the fuselage takes the mass case that is extreme at its sections,
+        // not always the one with the largest panel load
+        let Some(fuselage) = built
             .loads
             .fuselage
             .iter()
             .find(|f| f.title == format!("VLW {}", case.title))
-            .unwrap();
+        else {
+            continue;
+        };
+        compared += 1;
         let side = side_forces[k];
         // the deck carries the inertia normal to the panel only; its part
         // in the panel plane is (Y/M) m cos^2
@@ -374,6 +382,7 @@ fn deck_root_and_rear_fuselage_are_in_balance() {
             fuselage.torsion_moment_n_m
         );
     }
+    assert!(compared >= lateral.len() / 2, "{compared}");
 }
 
 #[test]

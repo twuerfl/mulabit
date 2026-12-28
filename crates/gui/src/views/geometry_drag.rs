@@ -11,6 +11,8 @@ use crate::i18n::tr;
 use crate::trf;
 use egui::{Color32, Pos2, Stroke};
 use egui_plot::{PlotPoint, PlotResponse, PlotTransform};
+use mulabit_core::project::cross_section_edit::{self, StationChange};
+use mulabit_core::project::definition_edit::Scope;
 use mulabit_core::project::geometry_drag::{self as drag, Dimension, GripMove, Plane};
 use mulabit_core::project::geometry_edit::GeometryItem;
 
@@ -86,6 +88,50 @@ struct Grab {
     moves: Vec<GripMove>,
     start: Vec<f64>,
     from: [f64; 2],
+}
+
+/// Moves the held element to `delta` [m] from where it was grabbed; at a
+/// station with a shared cross section the dialog can ask after the release.
+fn drag_element(app: &mut MulabitApp, grab: &Grab, delta: [f64; 2]) {
+    let key = Some(format!("drag {:?}", grab.item));
+    if let GeometryItem::Height { index } = grab.item {
+        let change = StationChange::Drag {
+            moves: grab.moves.clone(),
+            start: grab.start.clone(),
+            delta_m: delta,
+        };
+        app.edit_station(index, key, change);
+        return;
+    }
+    app.edit_project(key, |project| {
+        drag::drag(project, &grab.item, &grab.moves, &grab.start, delta)
+    });
+}
+
+/// Sets a dimension to an entered length; false: not possible.
+fn enter_length(
+    app: &mut MulabitApp,
+    item: &GeometryItem,
+    dimension: Dimension,
+    length_m: f64,
+) -> bool {
+    let GeometryItem::Height { index } = *item else {
+        return app.edit_project(None, |project| {
+            drag::set_dimension(project, item, &dimension, length_m)
+        });
+    };
+    let change = StationChange::Dimension {
+        dimension,
+        length_m,
+    };
+    let mut tried = super::geometry_editor::edited(app).cloned();
+    let possible = tried.as_mut().is_some_and(|project| {
+        cross_section_edit::edit_station(project, index, &change, Scope::All)
+    });
+    if possible {
+        app.edit_station(index, None, change);
+    }
+    possible
 }
 
 /// The open field of a dimension.
@@ -199,10 +245,7 @@ pub fn handle<K: Clone, R>(
         if r.dragged_by(egui::PointerButton::Primary) {
             let now = mapping.in_plane(grab.plane, plot_point(transform, pos));
             let delta = [now[0] - grab.from[0], now[1] - grab.from[1]];
-            let g = grab.clone();
-            app.edit_project(Some(format!("drag {:?}", g.item)), |project| {
-                drag::drag(project, &g.item, &g.moves, &g.start, delta)
-            });
+            drag_element(app, grab, delta);
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
     }
@@ -274,10 +317,7 @@ pub fn section_grips<R>(
         if r.dragged_by(egui::PointerButton::Primary) {
             let now = plot_point(transform, pos);
             let delta = [now[0] - grab.from[0], now[1] - grab.from[1]];
-            let g = grab.clone();
-            app.edit_project(Some(format!("drag {:?}", g.item)), |project| {
-                drag::drag(project, &g.item, &g.moves, &g.start, delta)
-            });
+            drag_element(app, grab, delta);
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
     }
@@ -452,9 +492,7 @@ pub fn dimensions<R>(
     }
     store(ui, id, m);
     if let Some((_, d, length)) = apply {
-        if !app.edit_project(None, |project| {
-            drag::set_dimension(project, item, &d, length)
-        }) {
+        if !enter_length(app, item, d, length) {
             app.message = Some((
                 trf!(
                     "Länge {length} m nicht möglich: außerhalb des erlaubten Bereichs",

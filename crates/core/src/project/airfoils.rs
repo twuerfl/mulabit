@@ -13,7 +13,7 @@
 use super::derive::core_planform;
 use super::model::{
     Airfoil, AirfoilStation, BoxLayout, FowlerFlapAirfoil, LiftingSurface, ParentComponent,
-    Project, VerticalTail,
+    Project, Rib, VerticalTail,
 };
 use super::section_values;
 use crate::aero::polar::fowler::{self, FowlerFlap};
@@ -40,6 +40,7 @@ pub trait HasSections {
     fn structure(&self) -> &[Step];
     fn airfoil_stations(&self) -> &[AirfoilStation];
     fn box_layout(&self) -> Option<&BoxLayout>;
+    fn ribs(&self) -> &[Rib];
     /// Leading edge and chord [m] over the span station.
     fn edge(&self) -> Box<dyn Fn(f64) -> (f64, f64) + '_>;
 }
@@ -53,6 +54,9 @@ impl HasSections for LiftingSurface {
     }
     fn box_layout(&self) -> Option<&BoxLayout> {
         self.box_layout.as_ref()
+    }
+    fn ribs(&self) -> &[Rib] {
+        &self.ribs
     }
     fn edge(&self) -> Box<dyn Fn(f64) -> (f64, f64) + '_> {
         let planform = core_planform(&self.planform);
@@ -72,6 +76,9 @@ impl HasSections for VerticalTail {
     }
     fn box_layout(&self) -> Option<&BoxLayout> {
         self.box_layout.as_ref()
+    }
+    fn ribs(&self) -> &[Rib] {
+        &self.ribs
     }
     fn edge(&self) -> Box<dyn Fn(f64) -> (f64, f64) + '_> {
         Box::new(|y| {

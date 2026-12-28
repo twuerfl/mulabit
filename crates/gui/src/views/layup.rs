@@ -55,10 +55,12 @@ pub fn mode_label(mode: BucklingMode) -> &'static str {
 }
 
 /// Criterion in the display language.
-fn criterion_label(criterion: Criterion) -> &'static str {
-    match criterion {
-        Criterion::Ultimate => tr("kein Beulen bis Bruchlast (RF = λ/j)"),
-        Criterion::Limit => tr("kein Beulen bis sichere Last (RF = λ)"),
+fn criterion_label(criterion: Criterion, margin_kind: &str) -> &'static str {
+    match (criterion, margin_kind) {
+        (Criterion::Ultimate, "mos") => tr("kein Beulen bis Bruchlast (MoS = λ/j − 1)"),
+        (Criterion::Limit, "mos") => tr("kein Beulen bis sichere Last (MoS = λ − 1)"),
+        (Criterion::Ultimate, _) => tr("kein Beulen bis Bruchlast (RF = λ/j)"),
+        (Criterion::Limit, _) => tr("kein Beulen bis sichere Last (RF = λ)"),
     }
 }
 
@@ -184,7 +186,7 @@ fn buckling_section(
     ui.label(trf!(
         "{} – {} Felder, Ränder {}",
         "{} – {} panels, edges {}",
-        criterion_label(summary.criterion),
+        criterion_label(summary.criterion, &run.margin_kind),
         summary.panel_count,
         if run.buckling.edges == "clamped" {
             tr("eingespannt")

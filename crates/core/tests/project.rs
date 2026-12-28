@@ -434,12 +434,14 @@ fn run_summary() {
         assert_eq!(component.run_errors, 0, "{component:?}");
     }
     let wing = &run.components[0].governing.as_ref().unwrap();
-    assert_eq!(wing.load_case, Some(11));
+    // 11 at the segment ends alone; between them case 3 is larger (2026-12-27)
+    assert_eq!(wing.load_case, Some(3));
     // 1.354 before the place of the lift along the chord came from the
     // lattice (2026-12-19), 1.368 before the fuselage was in it; the neutral
     // point before the lattice: 45.3 % MAC
     let margin = wing.margin.unwrap();
-    assert!((margin - 1.366).abs() < PRINTED_MARGIN, "{margin}");
+    // 1.366 at the segment ends alone (2026-12-27)
+    assert!((margin - 1.3499).abs() < PRINTED_MARGIN, "{margin}");
     let np = run.derived.aircraft_neutral_point_mac_pct.unwrap();
     // 48.3 before the fuselage was in the lattice: the higher wash factor
     // moves it aft, and the entered shift of 5 % MAC replaces the calculated
@@ -471,6 +473,7 @@ fn schemas_and_example_in_sync() {
     for (name, generated) in [
         ("mulabit-project", project::schema()),
         ("mulabit-project-run", summary::schema()),
+        ("mulabit-project-optimization", project::optimizer::schema()),
     ] {
         let path = workspace().join(format!("docs/schema/{name}.schema.json"));
         if update() {

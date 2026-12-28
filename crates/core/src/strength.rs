@@ -222,24 +222,12 @@ pub fn station_reserve_factors(
     stress: &StressReport,
     params: &StrengthParams,
 ) -> Option<ReserveFactors> {
-    let utilization = stress.max_utilization?;
-    if utilization <= 0.0 {
-        return Some(ReserveFactors::UNLOADED);
-    }
-    let combined = params.reserve_factor(utilization);
-    stress
-        .design_load_cases
-        .iter()
-        .filter(|design| design.load_case == stress.max_utilization_load_case)
-        .max_by(|a, b| a.utilization.total_cmp(&b.utilization))
-        .map(|design| ReserveFactors {
-            combined,
-            ..ReserveFactors::of_design(design, params)
-        })
-        .or(Some(ReserveFactors {
-            combined,
-            ..ReserveFactors::UNLOADED
-        }))
+    let governing = stress.governing.as_ref()?;
+    Some(if governing.utilization > 0.0 {
+        ReserveFactors::of_design(governing, params)
+    } else {
+        ReserveFactors::UNLOADED
+    })
 }
 
 /// Coordinate axis of a station position.

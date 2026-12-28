@@ -250,7 +250,8 @@ fn tube_of_outline(
         (from, to) = (from.min(range.0), to.max(range.1));
     }
     let start = from;
-    let largest = fuselage.half_width.iter().map(|p| p.half_width_m);
+    let outline = fuselage.half_width_table();
+    let largest = outline.iter().map(|p| p.half_width_m);
     let least = LEAST_TUBE_WIDTH * largest.fold(0.0, f64::max);
     let last = surfaces.len() - 1;
     let mut elements = Vec::new();

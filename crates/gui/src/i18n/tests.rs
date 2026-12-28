@@ -291,6 +291,55 @@ fn enum_labels_have_translations() {
     .iter()
     .map(|g| g.label())
     .collect();
+    {
+        use mulabit_core::project::definition_edit::DefinitionKind;
+        let kinds = [
+            DefinitionKind::Frame,
+            DefinitionKind::CripplingCurve,
+            DefinitionKind::AlphaDistribution,
+            DefinitionKind::FuselageSegment,
+        ];
+        labels.extend(
+            kinds
+                .iter()
+                .chain(DefinitionKind::MANAGED)
+                .chain(DefinitionKind::TABLE_ROWS)
+                .map(|k| k.label()),
+        );
+    }
+    labels.extend(mulabit_core::project::new_project::Template::ALL.map(|t| t.label()));
+    // the input tables: titles, fields, forms and the choices of the schema
+    // (a project with every component offers them all)
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/legacy/LEGACY_PROJECT.json"
+    );
+    let project = std::fs::read_to_string(path).unwrap();
+    let project = mulabit_core::project::from_json(&project).unwrap();
+    let mut choices = Vec::new();
+    {
+        use mulabit_core::project::table_edit::{self, CgLimitsForm, FieldType, Table};
+        labels.extend(CgLimitsForm::ALL.map(|f| f.label()));
+        for table in Table::ALL {
+            labels.push(table.label());
+            for field in table_edit::fields(table) {
+                labels.push(field.label);
+                labels.extend(field.forms.iter().map(|form| form.label));
+                let of_forms = field.forms.iter().flat_map(|form| form.fields);
+                for part in std::iter::once(field).chain(of_forms) {
+                    labels.push(part.label);
+                    let info = table_edit::info(table, part.key).unwrap();
+                    if let FieldType::Choice(keys) | FieldType::ChoiceList(keys) = &info.field_type
+                    {
+                        let offered = table_edit::choices(&project, table, part.key);
+                        assert_eq!(offered.len(), keys.len(), "{}", part.key);
+                        choices.extend(offered);
+                    }
+                }
+            }
+        }
+    }
+    labels.extend(choices.iter().map(|c| c.label.as_str()));
     labels.extend(
         [
             ComponentKind::Wing,
@@ -301,7 +350,12 @@ fn enum_labels_have_translations() {
         .iter()
         .map(|k| k.label()),
     );
-    labels.extend(crate::section::Overlay::ALL.iter().map(|o| o.label()));
+    for margin in [
+        mulabit_core::strength::MarginKind::Rf,
+        mulabit_core::strength::MarginKind::Mos,
+    ] {
+        labels.extend(crate::section::Overlay::ALL.map(|o| o.label(margin)));
+    }
     {
         use mulabit_core::project::HorizontalSurfaceRole;
         for role in [
@@ -405,12 +459,10 @@ fn enum_labels_have_translations() {
             "max. Feldmoment",
         ]);
     }
-    for label in labels {
-        assert!(
-            english().contains_key(label),
-            "no translation for {label:?}"
-        );
-    }
+    labels.retain(|label| !english().contains_key(label));
+    labels.sort_unstable();
+    labels.dedup();
+    assert!(labels.is_empty(), "no translation for {labels:?}");
 }
 
 /// German words that mark a literal as a user-visible German text.

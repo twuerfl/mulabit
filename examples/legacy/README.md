@@ -57,7 +57,23 @@ The deck contains:
   20 cuts (`STRT`, one with `*T`, last value negative → summaries) and
   `BIEG` (deflection curve and twist of the design load cases).
 
-## Results (original parameters)
+## Structure of the project
+
+Zone mass of the whole aircraft, both halves and adhesive included: **51.01 kg**
+(lay-ups of `LEGACY_PROJECT.json`, sized by `mulabit project optimize`, two
+fuselage zones improved by hand, 2026-12-28). All checks hold. Smallest margins (RF at limit loads with the factor
+1.5, smaller of room temperature dry and 80 °C wet):
+
+| | RF | Check |
+|---|---|---|
+| strength | 1.116 | section strength, carry-through at the main spar frame, gust n = +4.95 |
+| stability | 1.002 | panel buckling, spar cap of the horizontal tail at 0.50 m, gust at VD |
+| damage tolerance | 1.000 | skin of the carry-through, gust n = +4.95 |
+
+Margins and lay-ups per component: `SOURCES.md`, section "Tested materials and
+present lay-ups".
+
+## Results of the deck `LEGACY.DAT` (original parameters)
 
 | Quantity | Value |
 |---|---|

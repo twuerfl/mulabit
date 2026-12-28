@@ -50,13 +50,15 @@ overview and example: [JSON_INPUT.md](JSON_INPUT.md), examples
 
 ## Aircraft project
 
+    mulabit project new --template legacy|vtail4|varieze --name <airplane> --span <m> --mass <kg> [options] new.json   # scaled example (PROJECT.md, "New project")
     mulabit project build p.json --out dir/
     mulabit project run [--format listing|json] [--strict] p.json
     mulabit project check [--strict] p.json
-    mulabit project optimize [--apply] [--json] [--list-variables] [--output f] p.json
+    mulabit project optimize [--apply] [--json] [--allow-core <zone>] [--list-variables] [--output f] p.json
     mulabit project modes [--json] [--count N] [--mass-case A] [--half symmetric|antisymmetric] [--lumped] [--bdf m.bdf] p.json
-    mulabit project sections [--apply] [--output f] p.json   # lift slope and moments from the contours
+    mulabit project sections [--apply [--keep value]] [--output f] p.json   # lift slope and moments from the contours
     mulabit project stall [--output f] p.json                # maximum lift and first stall
+    mulabit project drag-fit [--apply] p.json               # drag penalty from measured points
     mulabit project stability [--mass-case A] p.json         # derivatives, drag polar and flight modes of the rigid airplane
     mulabit project performance [--mass-case A] p.json       # speeds, climb, ceiling, range and endurance
     mulabit schema --project | --project-run | --project-optimization
@@ -73,7 +75,9 @@ alpha distributions of flaps and ailerons are computed, not entered.
 case and root loads per component. It also runs consistency checks: CG
 within limits, tails on the fuselage, wing root inside the fuselage
 height, flaps outside the fuselage, fuel vs BALL. The GUI shows a project
-as a three-view ("Flugzeug"). `modes` builds a stick model (beams along
+as a three-view ("Flugzeug") and edits it: geometry, lay-up, named
+definitions, masses, speeds and load cases (PROJECT.md, "Named definitions",
+"Input tables"). `modes` builds a stick model (beams along
 the elastic axes with the computed section stiffnesses, masses of a mass
 case) and prints the normal modes: frequencies, generalized masses,
 classification (e.g. 1st wing bending symmetric), wing torsion/bending
@@ -112,18 +116,19 @@ proposal (listing, or `--json`); `--apply` writes it into the project
 code 3, the file stays unchanged). A component that reaches its iteration or
 evaluation limit before it converges gives a warning. `optimizer.inactive_variables` switches
 single design variables off (ids such as `wing/spar_cap/plies/1`,
-`wing/web/2`); `--list-variables` prints all ids with their state and
+`wing/web/2`); `--allow-core wing/rear_web` (repeatable) lets a solid zone
+get a core, as `optimizer.core_allowed_zones` does; `--list-variables` prints all ids with their state and
 does not optimize.
 
 ## Exit codes
 
 One scheme for every subcommand (`run`, `convert`, `schema`, `project
-build|run|check`); scripts and agents can rely on it:
+new|build|run|check`); scripts and agents can rely on it:
 
 | code | meaning |
 |------|---------|
 | 0 | success: no error diagnostics (warnings and infos allowed) |
-| 1 | input could not be read or is invalid: file missing, invalid JSON/TOML, schema violation of a JSON input or project (also: output file not writable). Nothing or only the error line is written. |
+| 1 | input could not be read or is invalid: file missing, invalid JSON/TOML, schema violation of a JSON input or project (also: output file not writable; `project new`: the file exists). Nothing or only the error line is written. |
 | 2 | wrong command line (unknown option, missing argument, option not valid for the subcommand) |
 | 3 | the computation ran but produced ERROR diagnostics (rejected cards/sets; project: a consistency check or a component run reports an error). The output is written completely. |
 | 4 | only with `--strict`: warnings present (no errors) |

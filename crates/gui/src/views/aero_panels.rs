@@ -10,6 +10,7 @@
 
 use super::canvas::{self, Hit};
 use super::project_editor;
+use super::stall_plot;
 use crate::app::MulabitApp;
 use crate::background;
 use crate::i18n::tr;
@@ -87,6 +88,8 @@ pub struct State {
     /// Index of the shown load.
     pub load: usize,
     pub selected: Option<Selection>,
+    /// Lift coefficient at the stall below the drawing.
+    pub stall: stall_plot::State,
 }
 
 /// What was clicked.
@@ -701,6 +704,7 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
                 }
                 ui.add_space(8.0);
             }
+            stall_plot::values(&app.aero_panels.stall, ui, &project);
             match index {
                 Some(index) => {
                     match index {
@@ -853,7 +857,21 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
         );
     }
     let clicked = canvas::interact(&hits, &response, |_, _| {}).clicked;
-    // ---- load across the span
+    if clicked.is_some() {
+        app.aero_panels.selected = clicked;
+    }
+    // ---- load across the span or lift coefficient at the stall
+    let window = app.background.window.clone();
+    let stall = &mut app.aero_panels.stall;
+    stall_plot::controls(stall, ui, &project, window.as_ref());
+    if stall.active {
+        stall_plot::plot(stall, ui, &project);
+        return;
+    }
+    let Some(drawing) = &app.aero_panels.drawing else {
+        return;
+    };
+    let load = &drawing.loads[shown];
     let mut surfaces: Vec<Surface> = Vec::new();
     for strip in &drawing.strips {
         if !surfaces.contains(&strip.surface) {
@@ -892,7 +910,4 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
                 }
             }
         });
-    if clicked.is_some() {
-        app.aero_panels.selected = clicked;
-    }
 }

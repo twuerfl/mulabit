@@ -53,8 +53,11 @@ pub mod report;
 mod search;
 pub mod selection;
 pub mod step;
+pub mod zone_walls;
 
 use super::critical::{deck_key, surface_key, MarginCheck};
+use super::definition_edit::{self, DefinitionKind, Place};
+use super::geometry_edit::control_surfaces;
 use super::layup::{self, Construction, PlyRow};
 use super::model::*;
 use super::summary::{self, DeckRun, ProjectRun};
@@ -446,6 +449,16 @@ pub struct ExcludedCheck {
     pub load_case: Option<String>,
 }
 
+/// A solid zone that got a core (`optimizer.core_allowed_zones`).
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+pub struct AddedCore {
+    pub component: String,
+    pub zone: String,
+    /// Core material.
+    pub core: String,
+    pub thickness_mm: f64,
+}
+
 /// The optimization document (`mulabit project optimize --json`).
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[schemars(title = "MULABIT project optimization")]
@@ -479,6 +492,10 @@ pub struct OptimizationReport {
     /// per component; absent: every check is a constraint.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excluded_checks: Vec<ExcludedCheck>,
+    /// Solid zones of `settings.core_allowed_zones` that got a core; absent:
+    /// none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added_cores: Vec<AddedCore>,
     /// Design evaluations of all components.
     pub evaluations: usize,
     /// Wall-clock time [s] (optimization and verification).
@@ -551,38 +568,20 @@ fn owner_target(
     derived: &super::derive::Derived,
     key: &str,
 ) -> Option<(Target, (f64, f64))> {
-    match key {
-        "wing" => Some((Target::Deck("wing".into()), (0.0, derived.wing.half_span_m))),
-        "horizontal_tail" => derived
-            .horizontal_tail
-            .as_ref()
-            .map(|t| (Target::Deck("horizontal_tail".into()), (0.0, t.half_span_m))),
-        "vertical_tail" => derived
-            .vertical_tail_surface
-            .as_ref()
-            .map(|t| (Target::Deck("vertical_tail".into()), (0.0, t.half_span_m))),
-        _ => {
-            if let Some(segment) = key.strip_prefix("fuselage/") {
-                let s = project
-                    .components
-                    .fuselage
-                    .as_ref()?
-                    .segments
-                    .iter()
-                    .find(|s| s.name == segment)?;
-                return Some((Target::Deck(s.name.clone()), (s.x_start_m, s.x_end_m)));
-            }
-            let (parent_key, name) = key.split_once('/')?;
-            let (parent, surfaces) = project
-                .components
-                .control_surface_lists()
-                .into_iter()
-                .find(|(p, _)| p.key() == parent_key)?;
-            let index = surfaces.iter().position(|s| s.name == name)?;
-            let s = &surfaces[index];
-            Some((Target::Surface(parent, index), (s.y_start_m, s.y_end_m)))
-        }
+    let Some((parent_key, name)) = key.split_once('/') else {
+        let geometry = derived.surface(ParentComponent::from_key(key)?)?;
+        return Some((Target::Deck(key.into()), (0.0, geometry.half_span_m)));
+    };
+    if parent_key == "fuselage" {
+        let segments = &project.components.fuselage.as_ref()?.segments;
+        let s = segments.iter().find(|s| s.name == name)?;
+        return Some((Target::Deck(s.name.clone()), (s.x_start_m, s.x_end_m)));
     }
+    let parent = ParentComponent::from_key(parent_key)?;
+    let surfaces = control_surfaces(project, parent_key);
+    let index = surfaces.iter().position(|s| s.name == name)?;
+    let s = &surfaces[index];
+    Some((Target::Surface(parent, index), (s.y_start_m, s.y_end_m)))
 }
 
 // ---------------------------------------------------------------------
@@ -629,7 +628,10 @@ fn free_name(laminates: &Laminates, base: &str) -> String {
 
 /// The optimized project: a zone whose stack is used only by itself (and
 /// is used once) gets the new stack in place; otherwise a new stack
-/// "<component>_<zone>" is added and the zone points to it. The webs and
+/// "<component>_<zone>" is added and the zone points to it. Uses that are no
+/// zones (window posts, pressure bulkheads, cap flanges, the carry-through
+/// floor) are not part of the search and keep the present stack; only the
+/// floor follows the wing zone it is the skin of. The webs and
 /// the tapered distributions go into the owner's structure.
 fn optimized_project(
     project: &Project,
@@ -639,13 +641,25 @@ fn optimized_project(
     let mut result = project.clone();
     let mut changed: Vec<Stack> = Vec::new();
     let mut names: Vec<Vec<String>> = Vec::new();
-    let uses = |name: &str| -> usize {
+    let references = definition_edit::references(project);
+    let uses = |name: &str, owner: &str| -> usize {
         let zones = layup::zone_owners(project)
             .iter()
             .flat_map(|o| o.zones.iter())
             .filter(|z| z.stack == name)
             .count();
-        zones
+        let others = references.iter().filter(|r| {
+            r.kind == DefinitionKind::Stack
+                && r.name == name
+                && match r.place {
+                    // counted above, there per derived segment
+                    Place::Zone { .. } | Place::RangeZone { .. } => false,
+                    // `redirect_floor` below
+                    Place::CarryThroughFloor => owner != "wing",
+                    _ => true,
+                }
+        });
+        zones + others.count()
     };
     for (owner, x) in owners.iter().zip(designs) {
         let mut owner_names = Vec::new();
@@ -658,7 +672,7 @@ fn optimized_project(
                 continue;
             }
             let laminates = result.laminates.as_mut().expect("laminates present");
-            if uses(&zone.stack) == 1 {
+            if uses(&zone.stack, &owner.key) == 1 {
                 if let Some(s) = laminates.stacks.iter_mut().find(|s| s.name == zone.stack) {
                     *s = stack.clone();
                 }
@@ -695,9 +709,48 @@ fn optimized_project(
         }
         names.push(owner_names);
     }
+    // a zone that has its core now needs no permission any more
+    // (nor does the carry-through segment with the same zones)
+    let mut cored = Vec::new();
+    for c in added_cores(owners, designs) {
+        let owner = owners.iter().find(|o| o.key == c.component);
+        let same = owner.iter().flat_map(|o| &o.companions).map(|o| &o.key);
+        cored.extend(
+            same.chain([&c.component])
+                .map(|k| format!("{k}/{}", c.zone)),
+        );
+    }
+    if let Some(settings) = &mut result.optimizer {
+        settings.core_allowed_zones.retain(|z| !cored.contains(z));
+    }
     // derived fuselage segments follow their structure range
     let _ = super::fuselage_segments::resolve(&mut result);
     (result, changed, names)
+}
+
+/// The solid zones that have a core in the designs.
+fn added_cores(owners: &[OwnerPlan], designs: &[Vec<f64>]) -> Vec<AddedCore> {
+    let mut list = Vec::new();
+    for (owner, x) in owners.iter().zip(designs) {
+        for (z, zone) in owner.zones.iter().enumerate() {
+            if zone.optional_core.is_none() {
+                continue;
+            }
+            let stack = plan::realized_stack(owner, z, x, false, &zone.stack);
+            let core = stack.layers.iter().find(|l| l.core.is_some());
+            if let Some((core, thickness_mm)) =
+                core.and_then(|l| Some((l.core.clone()?, l.thickness_mm?)))
+            {
+                list.push(AddedCore {
+                    component: owner.key.clone(),
+                    zone: zone.name.clone(),
+                    core,
+                    thickness_mm,
+                });
+            }
+        }
+    }
+    list
 }
 
 /// A margin with its location.
@@ -728,11 +781,7 @@ fn zone_strength(
             else {
                 continue;
             };
-            for (j, case) in [
-                (segment.utilization_start, segment.load_case_start),
-                (segment.utilization_end, segment.load_case_end),
-            ] {
-                let Some(j) = j else { continue };
+            for (j, case) in segment.utilizations() {
                 if worst[z].as_ref().is_none_or(|w| j > w.0) {
                     worst[z] = Some((j, case, section.position_m));
                 }
@@ -1156,6 +1205,20 @@ pub fn optimize(
     search_project(project, source, None, observer)
 }
 
+/// Allow a core in further solid zones (`optimizer.core_allowed_zones`), as
+/// "<component>/<zone>"; [`super::validate`] tells the wrong ones.
+pub fn allow_cores(project: &mut Project, zones: &[String]) {
+    if zones.is_empty() {
+        return;
+    }
+    let settings = project.optimizer.get_or_insert_with(Default::default);
+    for zone in zones {
+        if !settings.core_allowed_zones.contains(zone) {
+            settings.core_allowed_zones.push(zone.clone());
+        }
+    }
+}
+
 /// Go on with the components of `previous` that ended at a limit, from the
 /// designs reached and with the full limits again; the others keep their
 /// design. The project, its settings and the "before" of the report stay
@@ -1337,21 +1400,9 @@ fn search_project(
     // the search held the loads of the initial project; the mass
     // distribution of the optimized lay-up changes them slightly: check
     // every design under its own loads and repair it where it violates
-    let mut working = context.working;
+    let mut working = context.working.clone();
     for _ in 0..LOAD_UPDATE_PASSES {
-        let mut updated = Context {
-            base: &final_full.built,
-            input: context.input.clone(),
-            working,
-            options: context.options.clone(),
-            source: context.source.clone(),
-            safety_factor: context.safety_factor,
-            runs: final_full.runs.clone(),
-            frequency_limits: limits.clone(),
-            modes_options: modes_options.clone(),
-            all_environments: true,
-            considered: considered.clone(),
-        };
+        let mut updated = context.rebased(&final_full, working, true);
         let mut changed = false;
         for ((owner, run), runtime_s) in owners.iter().zip(&mut runs).zip(&mut runtimes_s) {
             let owner_start = Instant::now();
@@ -1379,19 +1430,7 @@ fn search_project(
         final_full = full_run(&optimized, source)?;
     }
     // what stops one step less, under the final loads
-    let mut last = Context {
-        base: &final_full.built,
-        input: context.input.clone(),
-        working,
-        options: context.options.clone(),
-        source: context.source.clone(),
-        safety_factor: context.safety_factor,
-        runs: final_full.runs.clone(),
-        frequency_limits: limits.clone(),
-        modes_options: modes_options.clone(),
-        all_environments: false,
-        considered: considered.clone(),
-    };
+    let mut last = context.rebased(&final_full, working, false);
     for ((owner, run), runtime_s) in owners.iter().zip(&mut runs).zip(&mut runtimes_s) {
         let owner_start = Instant::now();
         search::explain(&mut last, owner, run, &mut total_evaluations);
@@ -1714,6 +1753,7 @@ fn search_project(
         feasible,
         converged: components.iter().all(|c| c.converged),
         excluded_checks,
+        added_cores: added_cores(&owners, &designs(&runs)),
         evaluations: total_evaluations,
         runtime_s: start.elapsed().as_secs_f64() + previous.map_or(0.0, |p| p.report.runtime_s),
         components,
@@ -1746,9 +1786,7 @@ fn aircraft_mass(
 
 /// JSON Schema of the optimization document.
 pub fn schema() -> String {
-    let mut schema = schemars::schema_for!(OptimizationReport);
-    schema.insert("$id".to_string(), SCHEMA_ID.into());
-    let value = crate::output::json::canonical_output_schema(schema.to_value());
+    let value = crate::output::json::output_document_schema::<OptimizationReport>(SCHEMA_ID);
     let mut text = serde_json::to_string_pretty(&value).expect("schema serializes");
     text.push('\n');
     text
@@ -1866,6 +1904,36 @@ pub fn validate(project: &Project, errors: &mut Vec<InputError>) {
             );
         }
     }
+    for (k, key) in settings.core_allowed_zones.iter().enumerate() {
+        let mut found = owners.iter().flat_map(|o| {
+            let zones = o.zones.iter().map(move |z| (o, z));
+            zones.filter(|(o, z)| format!("{}/{}", o.key, z.name) == *key)
+        });
+        let problem = match found.next() {
+            None => Some(format!(
+                "unbekannte Zone \"{key}\" (Schreibweise: <Bauteil>/<Zone>)"
+            )),
+            Some((owner, zone)) => {
+                let laminates = project.laminates.as_ref();
+                let stack = laminates.and_then(|l| layup::stack(l, &zone.stack));
+                let cored = stack.is_some_and(|s| s.layers.iter().any(|l| l.core.is_some()));
+                if cored {
+                    Some(format!(
+                        "Zone \"{key}\" hat schon einen Kern; der Eintrag gilt nur für Volllaminate"
+                    ))
+                } else if selection::zone_fixed(settings, &owner.key, &zone.name) {
+                    Some(format!(
+                        "Zone \"{key}\" ist mit fixed_zones ausgenommen und kann keinen Kern bekommen"
+                    ))
+                } else {
+                    None
+                }
+            }
+        };
+        if let Some(problem) = problem {
+            error(&format!("core_allowed_zones[{k}]"), &problem);
+        }
+    }
     for (k, message) in selection::check(project) {
         error(&format!("inactive_variables[{k}]"), &message);
     }
@@ -1876,7 +1944,7 @@ mod tests {
     use super::*;
 
     /// The Legacy example without fixed plies.
-    fn legacy() -> Project {
+    pub(super) fn legacy() -> Project {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/legacy/LEGACY_PROJECT.json");
         let mut project: Project =
@@ -1891,17 +1959,27 @@ mod tests {
 
     /// The context of the initial design and the planned owner `key`.
     fn with_owner(key: &str, check: impl FnOnce(Context, OwnerPlan)) {
-        let project = legacy();
-        let settings = OptimizerSettings::default();
-        let FullRun { built, runs, .. } = full_run(&project, "test").unwrap();
-        let (owners, working) = plan::plan(&project, &built.derived, &settings);
+        let mut project = legacy();
+        project.optimizer = Some(OptimizerSettings::default());
+        with_project(&project, key, check);
+    }
+
+    /// The same for any project.
+    pub(super) fn with_project(
+        project: &Project,
+        key: &str,
+        check: impl FnOnce(Context, OwnerPlan),
+    ) {
+        let settings = project.optimizer.clone().unwrap_or_default();
+        let FullRun { built, runs, .. } = full_run(project, "test").unwrap();
+        let (owners, working) = plan::plan(project, &built.derived, &settings);
         let owner = owners.into_iter().find(|o| o.key == key).unwrap();
         let context = Context {
             base: &built,
             input: working.clone(),
             working,
             options: RunOptions {
-                params: super::super::params(&project),
+                params: super::super::params(project),
                 ..Default::default()
             },
             source: "test".into(),
@@ -1915,8 +1993,574 @@ mod tests {
         check(context, owner);
     }
 
-    fn initial_design(owner: &OwnerPlan) -> Vec<f64> {
+    const SPAR: &str = "vertical_tail/rudder/hinge_spar";
+    const FABRIC: &str = "carbon_fabric";
+
+    fn count_layer(ply: &str, angle_deg: f64, count: u32) -> StackLayer {
+        StackLayer {
+            ply: Some(ply.into()),
+            angle_deg: Some(angle_deg),
+            count: Some(count),
+            thickness_distribution: None,
+            core: None,
+            thickness_mm: None,
+            fixed: false,
+            relaxed_count: None,
+        }
+    }
+
+    /// The rudder with a solid hinge spar of `layers`, which alone is free
+    /// and may get a core if `allowed`; fabric plies of `ply_mm`.
+    fn rudder(layers: Vec<StackLayer>, ply_mm: f64, allowed: bool) -> Project {
+        let mut project = legacy();
+        project.environments.clear();
+        let laminates = project.laminates.as_mut().unwrap();
+        let mut thin = laminates
+            .ply_materials
+            .iter()
+            .find(|p| p.name == FABRIC)
+            .unwrap()
+            .clone();
+        thin.name = "thin_fabric".into();
+        thin.ply_thickness_mm = ply_mm;
+        laminates.ply_materials.push(thin);
+        for core in &mut laminates.core_materials {
+            core.adhesive_kg_per_m2 = Some(0.05);
+        }
+        let name = "vertical_tail_rudder_hinge_spar";
+        let stack = laminates.stacks.iter_mut().find(|s| s.name == name);
+        stack.unwrap().layers = layers;
+        let mut settings = OptimizerSettings {
+            core_thickness_min_mm: 3.0,
+            core_thickness_max_mm: 12.0,
+            max_added_groups_per_zone: 0,
+            fixed_zones: vec!["vertical_tail/rudder/skin".into()],
+            ..Default::default()
+        };
+        settings
+            .core_allowed_zones
+            .extend(allowed.then(|| SPAR.to_string()));
+        project.optimizer = Some(settings);
+        project
+    }
+
+    /// The planned rudder with masses and rows, as the search sees it.
+    fn with_rudder(project: &Project, check: impl FnOnce(&Context, &OwnerPlan, &Evaluation)) {
+        with_project(project, "vertical_tail/rudder", |context, mut owner| {
+            let settings = project.optimizer.as_ref().unwrap();
+            let laminates = project.laminates.as_ref().unwrap();
+            let first = context.evaluate(&owner, &initial_design(&owner), false);
+            evaluate::set_masses(&mut owner, &first.perimeters);
+            plan::build_rows(&mut owner, laminates, settings, &first.adjacent);
+            check(&context, &owner, &first);
+        });
+    }
+
+    /// Search of the rudder.
+    fn searched_rudder(project: &Project) -> (OwnerPlan, OwnerRun) {
+        let mut result = None;
+        with_rudder(project, |context, owner, first| {
+            let settings = project.optimizer.as_ref().unwrap();
+            let run =
+                search::optimize_owner(context, owner, first, settings, None, &mut |_| true, 0)
+                    .unwrap();
+            assert!(run.converged(owner), "{:?}", run.discrete_stop);
+            result = Some((owner.clone(), run));
+        });
+        result.unwrap()
+    }
+
+    /// The same: mass and stack of its hinge spar's design.
+    fn sized_spar(project: &Project) -> (f64, Stack) {
+        let (owner, run) = searched_rudder(project);
+        let z = owner.zones.iter().position(|z| z.key == SPAR).unwrap();
+        let stack = plan::realized_stack(&owner, z, &run.x, false, "spar");
+        (run.evaluation.mass_kg, stack)
+    }
+
+    /// The lightest rudder that holds among all spars of up to 14 plies, solid
+    /// or as a sandwich with 1 to 4 plies per face and every core material and
+    /// thickness.
+    fn enumerated_best(project: &Project) -> (f64, Option<f64>) {
+        let mut best = (f64::INFINITY, None);
+        with_rudder(project, |context, owner, first| {
+            assert!(first.violation() > 1.0, "a start far from sufficient");
+            let core = owner.zones.iter().find_map(|z| z.optional_core.as_ref());
+            let core = core.expect("a core allowed");
+            let is_ply = |v: &plan::Variable| matches!(v.kind, VariableKind::Plies { .. });
+            let of_ply: Vec<usize> = (0..owner.variables.len())
+                .filter(|&i| is_ply(&owner.variables[i]) && !owner.variables[i].candidate)
+                .collect();
+            let [outer, inner] = of_ply[..] else {
+                panic!("two parts of one ply group: {of_ply:?}")
+            };
+            let mut designs = Vec::new();
+            for plies in 1..=14 {
+                let mut x = initial_design(owner);
+                (x[outer], x[inner]) = (f64::from(plies), 0.0);
+                designs.push(x);
+            }
+            for thickness_mm in 3..=8 {
+                for material in 0..core.masses.len() {
+                    for (a, b) in (1..=4).flat_map(|a| (1..=4).map(move |b| (a, b))) {
+                        let mut x = initial_design(owner);
+                        (x[outer], x[inner]) = (f64::from(a), f64::from(b));
+                        x[core.thickness] = f64::from(thickness_mm);
+                        x[core.material.unwrap()] = material as f64;
+                        designs.push(x);
+                    }
+                }
+            }
+            for (x, e) in designs
+                .iter()
+                .zip(context.evaluate_many(owner, &designs, false))
+            {
+                if e.violation() <= VIOLATION_NOISE && e.mass_kg < best.0 {
+                    let thickness = x[core.thickness];
+                    best = (e.mass_kg, (thickness > 0.0).then_some(thickness));
+                }
+            }
+        });
+        best
+    }
+
+    fn core_mm(stack: &Stack) -> Option<f64> {
+        let core = stack.layers.iter().find(|l| l.core.is_some());
+        core.and_then(|l| l.thickness_mm)
+    }
+
+    /// A web of two plies of 0.1 mm buckles at RF 0.15. The stiffness grows with
+    /// about the cube of the thickness: four plies reach 0.15 * 2^3 = 1.2, with
+    /// 0.1 mm * 1.57 g/cm^3 = 0.157 kg/m^2 each 0.63 kg/m^2. The two plies with
+    /// a core of 3 mm (32 kg/m^3) and its adhesive weigh 0.31 + 0.10 + 0.10 =
+    /// 0.51 kg/m^2. The search finds the
+    /// best of the enumeration from there, from a web that is too heavy and
+    /// from the generic start. With an adhesive that weighs more than the
+    /// plies it saves the web stays solid. Not switched on it gets no core
+    /// from any start.
+    #[test]
+    fn a_switched_on_web_gets_the_enumerated_core() {
+        let web = |plies: u32| vec![count_layer("thin_fabric", 45.0, plies)];
+        let mut project = rudder(web(2), 0.1, true);
+        let (best_kg, best_core) = enumerated_best(&project);
+        assert!(best_core.is_some());
+        let mut generic = project.clone();
+        generic.optimizer.as_mut().unwrap().start = StartDesign::Generic;
+        for start in [&project, &rudder(web(12), 0.1, true), &generic] {
+            let (mass_kg, stack) = sized_spar(start);
+            assert_eq!(core_mm(&stack), best_core, "{stack:?}");
+            assert!((mass_kg - best_kg).abs() < 1e-9, "{mass_kg} {best_kg}");
+            let ply = |l: Option<&StackLayer>| l.is_some_and(|l| l.ply.is_some());
+            assert!(ply(stack.layers.first()) && ply(stack.layers.last()));
+        }
+        for start in [&project, &generic] {
+            let mut off = start.clone();
+            off.optimizer.as_mut().unwrap().core_allowed_zones.clear();
+            let (mass_kg, stack) = sized_spar(&off);
+            assert_eq!(core_mm(&stack), None);
+            assert!(mass_kg > best_kg);
+        }
+        for core in &mut project.laminates.as_mut().unwrap().core_materials {
+            core.adhesive_kg_per_m2 = Some(0.5);
+        }
+        let (solid_kg, none) = enumerated_best(&project);
+        assert_eq!(none, None);
+        let (mass_kg, stack) = sized_spar(&project);
+        assert_eq!(core_mm(&stack), None, "{stack:?}");
+        assert!((mass_kg - solid_kg).abs() < 1e-9, "{mass_kg} {solid_kg}");
+    }
+
+    /// The continuous stage starts from the better construction. The web of two
+    /// plies of the test above does not hold: it gets its core before. As a
+    /// solid laminate from the generic start, where a core costs 2 * 0.5 kg/m^2
+    /// of adhesive or more and four plies weigh 0.63 kg/m^2, it has none, and
+    /// the variables of the core that is not there rest.
+    #[test]
+    fn the_continuous_stage_starts_from_the_better_construction() {
+        let web = vec![count_layer("thin_fabric", 45.0, 2)];
+        let core_of = |project: &Project| {
+            let (owner, run) = searched_rudder(project);
+            let core = owner.zones.iter().find_map(|z| z.optional_core.clone());
+            run.relaxed[core.unwrap().thickness]
+        };
+        let mut project = rudder(web, 0.1, true);
+        assert!(core_of(&project) >= 3.0);
+        project.optimizer.as_mut().unwrap().start = StartDesign::Generic;
+        for core in &mut project.laminates.as_mut().unwrap().core_materials {
+            core.adhesive_kg_per_m2 = Some(0.5);
+        }
+        assert_eq!(core_of(&project), 0.0);
+        with_rudder(&project, |_, owner, _| {
+            let active = vec![true; owner.variables.len()];
+            let mut x = initial_design(owner);
+            let core = owner.zones.iter().find_map(|z| z.optional_core.as_ref());
+            let core = core.unwrap().thickness;
+            let resting = |x: &[f64]| -> Vec<usize> {
+                let moves = search::present(owner, &active, x);
+                (0..x.len()).filter(|&i| !moves[i]).collect()
+            };
+            assert_eq!(resting(&x), [core]);
+            x[core] = 3.0;
+            assert!(resting(&x).is_empty());
+        });
+    }
+
+    /// Where the core goes, by hand: of [fabric / 2 UD / fabric] two plies lie
+    /// on each side of it, both surfaces stay fabric; a single fixed ply gets
+    /// another one of its kind as inner face; three plies are symmetric with
+    /// a middle ply alone, which goes with a core. Without a core the entered
+    /// laminate comes back in one piece.
+    #[test]
+    fn a_new_core_goes_between_the_plies() {
+        let fixed = |mut layer: StackLayer| {
+            layer.fixed = true;
+            layer
+        };
+        let fabric = |count| fixed(count_layer("thin_fabric", 45.0, count));
+        let text = |stack: &Stack| -> Vec<String> {
+            let layer = |l: &StackLayer| match (&l.ply, l.count) {
+                (Some(ply), Some(count)) => format!("{ply} {count}"),
+                _ => "core".to_string(),
+            };
+            stack.layers.iter().map(layer).collect()
+        };
+        let cases: [(Vec<StackLayer>, bool, &[&str]); 4] = [
+            (
+                vec![fabric(1), count_layer("carbon_ud", 0.0, 2), fabric(1)],
+                false,
+                &[
+                    "thin_fabric 1",
+                    "carbon_ud 1",
+                    "core",
+                    "carbon_ud 1",
+                    "thin_fabric 1",
+                ],
+            ),
+            (
+                vec![fabric(3)],
+                false,
+                &["thin_fabric 2", "core", "thin_fabric 1"],
+            ),
+            (
+                vec![fabric(1)],
+                false,
+                &["thin_fabric 1", "core", "thin_fabric 1"],
+            ),
+            (
+                vec![count_layer("thin_fabric", 45.0, 3)],
+                true,
+                &["thin_fabric 1", "core", "thin_fabric 1"],
+            ),
+        ];
+        for (layers, symmetric, expected) in cases {
+            let mut project = rudder(layers.clone(), 0.05, true);
+            project.optimizer.as_mut().unwrap().rules.symmetric = symmetric;
+            with_rudder(&project, |_, owner, _| {
+                let z = owner.zones.iter().position(|z| z.key == SPAR).unwrap();
+                let core = owner.zones[z].optional_core.as_ref().unwrap();
+                let mut x = initial_design(owner);
+                let solid = plan::realized_stack(owner, z, &x, false, "spar");
+                assert_eq!(solid.layers, layers);
+                assert!(owner.row_violation(&x) <= VIOLATION_NOISE);
+                x[core.thickness] = 5.0;
+                if let Some(inner) = core.inner_face {
+                    // a face without a ply is not allowed
+                    assert!(owner.row_violation(&x) > 0.5);
+                    x[inner] = 1.0;
+                }
+                if let Some(middle) = core.middle {
+                    assert!(owner.row_violation(&x) > 0.5);
+                    x[middle] = 0.0;
+                }
+                assert!(owner.row_violation(&x) <= VIOLATION_NOISE);
+                let sandwich = plan::realized_stack(owner, z, &x, false, "spar");
+                assert_eq!(text(&sandwich), expected);
+            });
+        }
+    }
+
+    /// No place for a core, by hand: a single UD ply at 30 degrees has no group
+    /// of its kind that could become the inner face (groups are added at 0,
+    /// +-45 and 90 degrees only). The zone is planned as one that is not listed:
+    /// a remark, one laminate, and the entered design violates no row.
+    #[test]
+    fn a_laminate_without_an_inner_face_stays_one_laminate() {
+        let project = rudder(vec![count_layer("carbon_ud", 30.0, 1)], 0.1, true);
+        with_rudder(&project, |_, owner, _| {
+            let zone = owner.zones.iter().find(|z| z.key == SPAR).unwrap();
+            assert!(zone.optional_core.is_none());
+            assert!(zone.notes.iter().any(|n| n.contains("kein Kern möglich")));
+            assert_eq!(layup::faces(&zone.design_stack).len(), 1);
+            assert_eq!(owner.row_violation(&initial_design(owner)), 0.0);
+        });
+    }
+
+    /// The manufacturing rules with a core, by hand. `symmetric`: a single ply
+    /// is its own mirror, the rule can be met, and with a core it becomes one
+    /// ply on each side. `balanced`: [+45 x2 / -45 x2] is divided between the
+    /// groups, which keep the same count. At most 3 equal plies in a row: 4 are
+    /// one too many as a solid laminate and two groups of 2 with a core.
+    #[test]
+    fn the_rules_hold_with_and_without_a_new_core() {
+        let planned = |layers: Vec<StackLayer>, rules: ManufacturingRules| {
+            let mut project = rudder(layers, 0.1, true);
+            project.optimizer.as_mut().unwrap().rules = rules;
+            let mut planned = None;
+            with_rudder(&project, |_, owner, _| planned = Some(owner.clone()));
+            let owner = planned.unwrap();
+            let z = owner.zones.iter().position(|z| z.key == SPAR).unwrap();
+            assert!(!owner.zones[z].rule_unsatisfiable);
+            let core = owner.zones[z].optional_core.clone().unwrap();
+            (owner, z, core)
+        };
+        let counts =
+            |stack: &Stack| -> Vec<Option<u32>> { stack.layers.iter().map(|l| l.count).collect() };
+
+        let symmetric = ManufacturingRules {
+            symmetric: true,
+            ..Default::default()
+        };
+        let (owner, z, core) = planned(vec![count_layer("thin_fabric", 45.0, 1)], symmetric);
+        let mut x = initial_design(&owner);
+        assert_eq!(owner.row_violation(&x), 0.0);
+        x[core.thickness] = 5.0;
+        x[core.middle.unwrap()] = 0.0;
+        x[core.inner_face.unwrap()] = 1.0;
+        assert_eq!(owner.row_violation(&x), 0.0);
+        let stack = plan::realized_stack(&owner, z, &x, false, "spar");
+        assert_eq!(counts(&stack), [Some(1), None, Some(1)]);
+
+        let balanced = ManufacturingRules {
+            balanced: true,
+            ..Default::default()
+        };
+        let ud = |angle| count_layer("carbon_ud", angle, 2);
+        let (owner, z, core) = planned(vec![ud(45.0), ud(-45.0)], balanced);
+        let mut x = initial_design(&owner);
+        x[core.thickness] = 5.0;
+        let entered = |v: &plan::Variable| {
+            v.zone == Some(z) && !v.candidate && matches!(v.kind, VariableKind::Plies { .. })
+        };
+        let groups: Vec<usize> = (0..x.len())
+            .filter(|&i| entered(&owner.variables[i]))
+            .collect();
+        assert_eq!(groups.len(), 1);
+        x[groups[0]] = 3.0;
+        let stack = plan::realized_stack(&owner, z, &x, false, "spar");
+        assert_eq!(counts(&stack), [Some(3), None, Some(3)]);
+
+        let consecutive = ManufacturingRules {
+            max_consecutive_plies: Some(3),
+            ..Default::default()
+        };
+        let (owner, _, core) = planned(vec![count_layer("thin_fabric", 45.0, 4)], consecutive);
+        let mut x = initial_design(&owner);
+        assert_eq!(owner.row_violation(&x), 1.0);
+        x[core.thickness] = 5.0;
+        assert_eq!(owner.row_violation(&x), 0.0);
+    }
+
+    /// The masses by which the move orders its designs (closed form: area times
+    /// plies, core and adhesive) are those of the complete evaluation, also for
+    /// tapered plies: the main web of the wing with its core taken out.
+    #[test]
+    fn a_new_core_is_weighed_like_in_the_evaluation() {
+        const WEB: &str = "wing/spar_web";
+        let mut project = legacy();
+        project.environments.clear();
+        let zones = &project.components.wing.layup_zones;
+        let zone = zones.iter().find(|z| z.name == "spar_web").unwrap();
+        let name = zone.stack.clone();
+        let laminates = project.laminates.as_mut().unwrap();
+        for core in &mut laminates.core_materials {
+            core.adhesive_kg_per_m2 = Some(0.05);
+        }
+        let stack = laminates.stacks.iter_mut().find(|s| s.name == name);
+        stack.unwrap().layers.retain(|l| l.core.is_none());
+        project.optimizer = Some(OptimizerSettings {
+            core_allowed_zones: vec![WEB.into()],
+            ..Default::default()
+        });
+        with_project(&project, "wing", |context, mut owner| {
+            let settings = project.optimizer.as_ref().unwrap();
+            let laminates = project.laminates.as_ref().unwrap();
+            let first = context.evaluate(&owner, &initial_design(&owner), false);
+            let structure = &project.components.wing.structure;
+            let stations = owner_stations(&first);
+            plan::plan_tapers(&mut owner, laminates, structure, settings, stations);
+            evaluate::set_masses(&mut owner, &first.perimeters);
+            plan::build_rows(&mut owner, laminates, settings, &first.adjacent);
+            let z = owner.zones.iter().position(|z| z.key == WEB).unwrap();
+            assert!(owner.tapers.iter().any(|t| t.zone == z), "tapered plies");
+            let core = owner.zones[z].optional_core.clone().unwrap();
+            let x = initial_design(&owner);
+            let key: Vec<i64> = (owner.variables.iter().zip(&x))
+                .map(|(v, value)| search::to_grid(v, *value))
+                .collect();
+            let columns = search::new_cores(&owner, &core, &key, &vec![true; x.len()]);
+            let column = columns.last().unwrap();
+            let last = column.designs.len() - 1;
+            assert!(last > 0, "plies to take");
+            let designs: Vec<Vec<f64>> = [&key, &column.designs[0], &column.designs[last]]
+                .map(|k| search::from_key(&owner, k))
+                .to_vec();
+            let e = context.evaluate_many(&owner, &designs, false);
+            let of = |i: usize| e[i].mass_kg - e[0].mass_kg;
+            let (all, least) = (column.masses[0], column.masses[last]);
+            assert!((of(1) - all).abs() < 1e-6, "{} {all}", of(1));
+            // the ramps between the stations are not in the closed form
+            let plies = all - least;
+            let difference = (of(1) - of(2) - plies).abs();
+            assert!(difference < 0.01 * plies, "{difference} {plies}");
+        });
+    }
+
+    /// Two derived fuselage segments of one structure range have the same
+    /// zones. The core is allowed under either name, and applying the design
+    /// takes both off the list: a listed zone with a core would be an error.
+    #[test]
+    fn a_core_is_allowed_by_the_name_of_the_carry_through() {
+        let mut project = legacy();
+        let fuselage = project.components.fuselage.as_mut().unwrap();
+        let ranges = &mut fuselage.structure.as_mut().unwrap().ranges;
+        ranges[0].x_end_m = ranges[1].x_end_m;
+        ranges.remove(1);
+        let errors = super::super::fuselage_segments::resolve(&mut project);
+        assert_eq!(errors, []);
+        let names = ["forward", "carry_through"].map(|s| format!("fuselage/{s}/sill_longeron"));
+        for listed in [vec![names[1].clone()], names.to_vec()] {
+            project.optimizer = Some(OptimizerSettings {
+                core_allowed_zones: listed,
+                ..Default::default()
+            });
+            let FullRun { built, .. } = full_run(&project, "test").unwrap();
+            let settings = project.optimizer.clone().unwrap();
+            let (owners, _) = plan::plan(&project, &built.derived, &settings);
+            let mut designs: Vec<Vec<f64>> = owners.iter().map(initial_design).collect();
+            let o = owners.iter().position(|o| o.key == "fuselage/forward");
+            let o = o.unwrap();
+            let zone = owners[o].zones.iter().find(|z| z.name == "sill_longeron");
+            let core = zone.unwrap().optional_core.as_ref().expect("allowed");
+            designs[o][core.thickness] = 5.0;
+            let (applied, ..) = optimized_project(&project, &owners, &designs);
+            assert_eq!(super::super::validate(&applied), []);
+        }
+    }
+
+    /// A design without a core stays one on the grid (a repair after the load
+    /// update brought the core back with its smallest thickness).
+    #[test]
+    fn a_removed_core_stays_removed_on_the_grid() {
+        with_owner("vertical_tail/rudder", |_, owner| {
+            let is_core = |v: &&plan::Variable| matches!(v.kind, VariableKind::Core { .. });
+            let core = owner.variables.iter().find(is_core).unwrap();
+            assert_eq!(search::to_grid(core, 0.0), 0);
+            assert_eq!(search::to_grid(core, core.lower), 2);
+        });
+    }
+
+    pub(super) fn initial_design(owner: &OwnerPlan) -> Vec<f64> {
         owner.variables.iter().map(|v| v.initial).collect()
+    }
+
+    /// A foam that carries load in its plane but has no strengths would take the
+    /// wall out of the section check, and the result would not load any more: it
+    /// is no choice for the core of a zone.
+    #[test]
+    fn core_without_strengths_is_no_option() {
+        let mut project = legacy();
+        let cores = &mut project.laminates.as_mut().unwrap().core_materials;
+        let mut incomplete = cores[0].clone();
+        incomplete.name = "incomplete".into();
+        incomplete.g_in_plane_mpa = 10.0;
+        incomplete.shear_strength_xz_mpa = None;
+        incomplete.shear_strength_yz_mpa = None;
+        incomplete.compressive_strength_mpa = None;
+        incomplete.conditions.clear();
+        let mut complete = cores[0].clone();
+        complete.name = "complete".into();
+        project.environments.clear();
+        let blocked = |project: &Project| {
+            let mut entries = selection::catalog(project).into_iter();
+            let is_core =
+                |e: &selection::SelectionEntry| e.kind == selection::SelectionKind::CoreMaterial;
+            entries.find(is_core).unwrap().blocked.is_some()
+        };
+        project
+            .laminates
+            .as_mut()
+            .unwrap()
+            .core_materials
+            .truncate(1);
+        let only = project.laminates.as_ref().unwrap().core_materials[0]
+            .name
+            .clone();
+        let stacks = &mut project.laminates.as_mut().unwrap().stacks;
+        for layer in stacks.iter_mut().flat_map(|s| &mut s.layers) {
+            if let Some(core) = &mut layer.core {
+                *core = only.clone();
+            }
+        }
+        let add = |project: &mut Project, core| {
+            let laminates = project.laminates.as_mut().unwrap();
+            laminates.core_materials.push(core);
+        };
+        add(&mut project, incomplete);
+        assert!(super::super::validate(&project).is_empty());
+        assert!(blocked(&project));
+        add(&mut project, complete);
+        assert!(!blocked(&project));
+        let derived = super::super::build(&project, "test").unwrap().derived;
+        let (owners, _) = plan::plan(&project, &derived, &OptimizerSettings::default());
+        let mut variables = owners.iter().flat_map(|o| &o.variables);
+        let options = variables.find_map(|v| match &v.kind {
+            VariableKind::CoreMaterial { options } => Some(options.clone()),
+            _ => None,
+        });
+        let mut options = options.unwrap();
+        options.sort();
+        let mut expected = vec!["complete".to_string(), only];
+        expected.sort();
+        assert_eq!(options, expected);
+    }
+
+    /// The walls from the project run give the mass the optimizer starts
+    /// from, both halves counted; a thicker core changes it by its volume.
+    #[test]
+    fn mass_from_the_zone_walls_is_the_initial_mass() {
+        let project = legacy();
+        let FullRun { built, runs, .. } = full_run(&project, "test").unwrap();
+        let walls = zone_walls::zone_walls(&built, &runs);
+        for (key, count) in [("wing", 2), ("wing/flap", 2), ("fuselage/forward", 1)] {
+            let walls = walls.iter().find(|w| w.is_of(key)).unwrap();
+            let mass = walls.mass(&project);
+            assert_eq!(mass.count, count, "{key}");
+            assert!((mass.total_kg() - count as f64 * mass.part_kg()).abs() < 1e-12);
+            with_owner(key, |context, owner| {
+                let e = context.evaluate(&owner, &initial_design(&owner), false);
+                let difference = mass.part_kg() / e.mass_kg - 1.0;
+                assert!(difference.abs() < 1e-9, "{key}: {difference}");
+            });
+        }
+
+        let of_wing = walls.iter().find(|w| w.is_of("wing")).unwrap();
+        let mut thicker = project.clone();
+        let stack = project.components.wing.layup_zones[0].stack.clone();
+        let laminates = thicker.laminates.as_mut().unwrap();
+        let stack = laminates.stacks.iter_mut().find(|s| s.name == stack);
+        let core = stack.unwrap().layers.iter_mut();
+        let core = core.into_iter().find(|l| l.core.is_some()).unwrap();
+        *core.thickness_mm.as_mut().unwrap() += 1.0;
+        let name = core.core.clone().unwrap();
+        let material = laminates.core_materials.iter().find(|m| m.name == name);
+        let density = material.unwrap().density_kg_per_m3;
+        let (before, after) = (of_wing.mass(&project), of_wing.mass(&thicker));
+        let added = after.total_kg() - before.total_kg();
+        let zones = after.zones.iter().zip(&before.zones);
+        let changed = zones.filter(|(a, b)| a.mass_kg != b.mass_kg);
+        let area: f64 = changed.map(|(a, _)| a.area_m2).sum();
+        let expected = 2.0 * area * 0.001 * density;
+        assert!((added / expected - 1.0).abs() < 1e-9, "{added} {expected}");
     }
 
     /// The run of an owner that ended at the design `x`.
@@ -2003,6 +2647,19 @@ mod tests {
                 .find(|d| d.starts_with(label.as_str()))
                 .unwrap();
             assert!(!detail.contains("zulässig"), "{detail}");
+            // sized so by a search in the dry environment, the load update
+            // repairs it until it holds in all of them
+            let mut less = x.clone();
+            less[i] -= owner.variables[i].step;
+            context.all_environments = false;
+            let evaluation = context.evaluate(&owner, &less, false);
+            assert!(evaluation.violation() <= VIOLATION_NOISE);
+            let mut run = sized(&owner, &less, evaluation);
+            context.all_environments = true;
+            assert!(!holds(&context, &owner, &less));
+            let mut go = |_: &Progress| true;
+            assert!(search::update_loads(&context, &owner, &mut run, &mut go, &mut 0).unwrap());
+            assert!(holds(&context, &owner, &run.x));
             checked.set(true);
         };
         for key in [
@@ -2084,6 +2741,111 @@ mod tests {
         assert_eq!(floor_of(&result).as_ref(), Some(&names[w][z]));
     }
 
+    /// The optimized project if every variable of every owner moves by one
+    /// step, with the planned owners and the new stack names.
+    fn moved(project: &Project) -> (Project, Vec<OwnerPlan>, Vec<Vec<String>>) {
+        let built = super::super::build(project, "test").unwrap();
+        let settings = OptimizerSettings::default();
+        let (owners, _) = plan::plan(project, &built.derived, &settings);
+        let up = |v: &plan::Variable| v.initial + v.step;
+        let designs: Vec<Vec<f64>> = owners
+            .iter()
+            .map(|o| o.variables.iter().map(up).collect())
+            .collect();
+        let (result, _, names) = optimized_project(project, &owners, &designs);
+        (result, owners, names)
+    }
+
+    /// A stack that something beside the zone uses keeps its lay-up; the zone
+    /// gets a stack of its own.
+    #[test]
+    fn uses_beside_the_zones_keep_their_layup() {
+        let mut plain = legacy();
+        // a stack of its own for a zone of the wing and of the fin
+        for (component, zone) in [("wing", 0), ("vertical_tail", 0)] {
+            let zones = plan::owner_zones_mut(&mut plain, component).unwrap();
+            let shared = zones[zone].stack.clone();
+            let own = definition_edit::copy(&mut plain, DefinitionKind::Stack, &shared).unwrap();
+            plan::owner_zones_mut(&mut plain, component).unwrap()[zone].stack = own;
+        }
+        let stack_of = |project: &Project, key: &str| {
+            let owners = layup::zone_owners(project);
+            let owner = owners.iter().find(|o| o.key == key).unwrap();
+            owner.zones[0].stack.clone()
+        };
+        let layers = |project: &Project, name: &str| {
+            let laminates = project.laminates.as_ref().unwrap();
+            layup::stack(laminates, name).unwrap().layers.clone()
+        };
+        let (result, ..) = moved(&plain);
+        for key in ["wing", "vertical_tail"] {
+            let name = stack_of(&plain, key);
+            assert_eq!(stack_of(&result, key), name);
+            assert_ne!(layers(&result, &name), layers(&plain, &name));
+        }
+
+        let cutouts = &plain.components.fuselage.as_ref().unwrap().cutouts;
+        let cutout = cutouts.iter().position(|c| {
+            let sill = c.sill_longeron.as_ref();
+            sill.is_some_and(|s| s.profile.is_some())
+        });
+        let flange = Place::CapFlange {
+            cutout: cutout.unwrap(),
+        };
+        for (key, place) in [
+            ("wing", Place::WindowPosts),
+            ("wing", flange),
+            ("vertical_tail", Place::CarryThroughFloor),
+        ] {
+            let name = stack_of(&plain, key);
+            let mut project = plain.clone();
+            assert!(
+                definition_edit::assign(&mut project, &place, Some(&name)),
+                "{place:?}"
+            );
+            let (result, ..) = moved(&project);
+            let used = definition_edit::current(&result, &place);
+            assert_eq!(used.as_ref(), Some(&name), "{place:?}");
+            assert_eq!(layers(&result, &name), layers(&plain, &name), "{place:?}");
+            let own = stack_of(&result, key);
+            assert_ne!(own, name, "{place:?}");
+            assert_ne!(layers(&result, &own), layers(&plain, &name), "{place:?}");
+        }
+    }
+
+    /// The stack names of the optimized examples depend on the zones alone:
+    /// none of them shares a stack of a zone with anything else.
+    #[test]
+    fn optimized_examples_keep_their_stack_names() {
+        for file in [
+            "legacy/LEGACY_PROJECT.json",
+            "varieze/VARIEZE_PROJECT.json",
+            "vtail4/VTAIL4_PROJECT.json",
+            "starship/STARSHIP_PROJECT.json",
+            "starship/STARSHIP_OPTIMIZED_PROJECT.json",
+        ] {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../examples")
+                .join(file);
+            let text = std::fs::read_to_string(path).unwrap();
+            let project = super::super::from_json(&text).unwrap();
+            // with derived segments, as the optimizer gets it
+            let built = super::super::build(&project, "test").unwrap();
+            let project = built.input_project();
+            let (_, owners, names) = moved(project);
+            let all = layup::zone_owners(project);
+            for (owner, names) in owners.iter().zip(&names) {
+                for (zone, name) in owner.zones.iter().zip(names) {
+                    let zones = all.iter().flat_map(|o| o.zones);
+                    let count = zones.filter(|z| z.stack == zone.stack).count();
+                    if count == 1 {
+                        assert_eq!(name, &zone.stack, "{file} {}", owner.key);
+                    }
+                }
+            }
+        }
+    }
+
     /// A design is applied to the input structure, also when the working
     /// project already holds a (web-moving) design of the owner.
     #[test]
@@ -2105,6 +2867,190 @@ mod tests {
             assert_eq!(json(&context.variant(&owner, &moved, false)), json(&first));
             assert_eq!(json(&context.variant(&owner, &x0, false)), input);
         });
+    }
+
+    /// The decks of an evaluation (its own, the carry-through) are those of the
+    /// complete build with the axis from all load cases, card by card.
+    #[test]
+    fn the_needed_decks_are_those_of_the_complete_build() {
+        for key in [
+            "wing",
+            "horizontal_tail",
+            "vertical_tail",
+            "fuselage/forward",
+        ] {
+            with_owner(key, |mut context, owner| {
+                // the panels do not matter here
+                context.considered = Considered::only(MarginCheck::SectionStrength);
+                let mut x = initial_design(&owner);
+                for (x, v) in x.iter_mut().zip(&owner.variables) {
+                    if v.kind.continuous() && !v.candidate && *x + v.step <= v.upper {
+                        *x += v.step;
+                    }
+                }
+                let Target::Deck(name) = &owner.target else {
+                    panic!("a deck")
+                };
+                let project = context.variant(&owner, &x, false);
+                let base = context.base;
+                let all = |derived: &super::super::derive::Derived| {
+                    super::super::build::build_decks(&project, derived, &base.loads, "test")
+                        .unwrap()
+                };
+                let own = |decks: &[super::super::build::ComponentDeck]| {
+                    let deck = decks.iter().find(|d| &d.name == name).unwrap();
+                    summary::run_deck(deck, &context.options)
+                };
+                let start = all(&base.derived);
+                let followed = super::super::shear_center::follow(&base.derived, &own(&start));
+                assert_eq!(followed.is_some(), !key.starts_with("fuselage"), "{key}");
+                let complete = followed.as_ref().map_or(start, all);
+                let evaluation = context.evaluate(&owner, &x, false);
+                assert_eq!(evaluation.failed, None);
+                assert_eq!(evaluation.runs.len(), 1 + owner.companions.len());
+                for run in &evaluation.runs {
+                    let deck = complete.iter().find(|d| d.name == run.deck.name).unwrap();
+                    assert!(run.deck.document == deck.document, "{key}: {}", deck.name);
+                }
+            });
+        }
+    }
+
+    /// The panel record of the continuous stage is there for the admission.
+    #[test]
+    fn the_continuous_stage_keeps_the_panel_record() {
+        with_owner("wing/flap", |context, mut owner| {
+            let x0 = initial_design(&owner);
+            let first = context.evaluate(&owner, &x0, false);
+            evaluate::set_masses(&mut owner, &first.perimeters);
+            let active: Vec<bool> = owner
+                .variables
+                .iter()
+                .map(|v| v.kind.continuous() && !v.candidate && v.upper > v.lower)
+                .collect();
+            let settings = OptimizerSettings {
+                max_iterations: 2,
+                ..Default::default()
+            };
+            let run = search::continuous_stage(
+                &context,
+                &owner,
+                &x0,
+                &first,
+                &settings,
+                &active,
+                0,
+                INITIAL_MOVE_STEPS,
+                None,
+                &mut 0,
+                &mut |_| true,
+                0,
+            )
+            .unwrap();
+            let report = run.evaluation.buckling.expect("the panel record");
+            assert!(!report.linearizations.is_empty());
+        });
+    }
+
+    /// What stops one step less is the same with the panels that cannot decide
+    /// predicted as with all panels solved, reserve factors included.
+    #[test]
+    fn governing_constraints_name_solved_panels_only() {
+        for key in ["horizontal_tail", "wing/flap"] {
+            with_owner(key, |context, owner| {
+                let x = initial_design(&owner);
+                let key: Vec<i64> = owner
+                    .variables
+                    .iter()
+                    .zip(&x)
+                    .map(|(v, x)| search::to_grid(v, *x))
+                    .collect();
+                let x = search::from_key(&owner, &key);
+                let movable: Vec<bool> =
+                    owner.variables.iter().map(|v| v.upper > v.lower).collect();
+                let [solved, predicted] =
+                    [buckling::PanelSolve::Full, buckling::PanelSolve::Record].map(|solve| {
+                        let evaluation = context.evaluate_with(&owner, &x, false, solve);
+                        let mut discrete = search::Discrete {
+                            context: &context,
+                            owner: &owner,
+                            cache: HashMap::from([(key.clone(), evaluation)]),
+                            evaluations: 0,
+                            limit: usize::MAX,
+                            iterations: 0,
+                            max_iterations: 0,
+                            confirm_all: false,
+                            hint: std::sync::atomic::AtomicUsize::new(0),
+                            base: None,
+                            gradient: None,
+                        };
+                        search::governing(&mut discrete, &key, &movable)
+                    });
+                assert_eq!(solved, predicted);
+                let named = |(_, details): &(Governing, Vec<String>)| {
+                    details.iter().any(|d| d.contains("Beulen"))
+                };
+                assert!(solved.0.iter().any(named), "{:?}", solved.0);
+            });
+        }
+    }
+
+    /// The design a search ends with has the margins of its complete solution,
+    /// not predicted ones, and holds: a tail or canard of every example.
+    #[test]
+    fn the_final_design_is_solved_completely() {
+        for (example, key) in [
+            ("legacy/LEGACY_PROJECT", "horizontal_tail"),
+            ("varieze/VARIEZE_PROJECT", "horizontal_tail"),
+            ("vtail4/VTAIL4_PROJECT", "horizontal_tail"),
+            ("starship/STARSHIP_PROJECT", "horizontal_tail"),
+        ] {
+            let path = format!(
+                "{}/../../examples/{example}.json",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let text = std::fs::read_to_string(path).unwrap();
+            let mut project = super::super::from_json(&text).unwrap();
+            // a few steps from a heavier design are enough
+            let settings = OptimizerSettings {
+                max_iterations: 3,
+                max_search_iterations: 3,
+                ..project.optimizer.take().unwrap_or_default()
+            };
+            project.optimizer = Some(settings.clone());
+            with_project(&project, key, |context, mut owner| {
+                for v in &mut owner.variables {
+                    let heavier = v.initial + 2.0 * v.step;
+                    let sizes = matches!(
+                        v.kind,
+                        VariableKind::Plies { .. } | VariableKind::Core { .. }
+                    );
+                    if sizes && !v.candidate && heavier <= v.upper {
+                        v.initial = heavier;
+                    }
+                }
+                let x0 = initial_design(&owner);
+                let first = context.evaluate(&owner, &x0, false);
+                evaluate::set_masses(&mut owner, &first.perimeters);
+                let mut go = |_: &Progress| true;
+                let run =
+                    search::optimize_owner(&context, &owner, &first, &settings, None, &mut go, 0)
+                        .unwrap();
+                let solved = context.evaluate(&owner, &run.x, false);
+                assert_ne!(run.x, x0);
+                assert!(!run.evaluation.partial);
+                assert_eq!(run.evaluation.constraints(), solved.constraints());
+                assert_eq!(run.evaluation.mass_kg, solved.mass_kg);
+                eprintln!(
+                    "{example}: {:.3} -> {:.3} kg, violation {:.1e} -> {:.1e}",
+                    first.mass_kg,
+                    solved.mass_kg,
+                    first.violation(),
+                    solved.violation()
+                );
+                assert!(solved.violation() <= first.violation().max(VIOLATION_NOISE));
+            });
+        }
     }
 
     /// Screening tells holding designs from violated ones exactly as the

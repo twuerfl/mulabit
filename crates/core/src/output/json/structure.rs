@@ -7,6 +7,7 @@ use crate::consts::RAD_TO_DEG;
 use crate::section::deflection::Deflection;
 use crate::section::fuselage::{RulaCard, RumpResult};
 use crate::section::station_input::{SectionLoads, SectionMode};
+use crate::section::stress::SegmentPoint;
 use crate::section::summary::{OldSummaryRecord, StationRecord, Summary};
 use crate::section::{SectionSolution, SectionStation, ShellPrint};
 use crate::strength::{self, MarginKind, StationAxis, StationMargin, StrengthParams};
@@ -342,8 +343,67 @@ pub struct SolutionOut {
     pub cells: Vec<CellOut>,
     /// Contour segments in walk order (including rigid connectors).
     pub segments: Vec<SegmentOut>,
+    /// The contour between the ends of every segment (panels of curved walls,
+    /// [`crate::project::buckling`]); not part of the document.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub segment_paths: Vec<SegmentPathOut>,
     /// Utilization per design load case (listing DESIGN LOADCASE).
     pub design_load_cases: Vec<DesignLoadCaseOut>,
+}
+
+/// The contour between the ends of a segment.
+#[derive(Clone, Debug)]
+pub struct SegmentPathOut {
+    /// Contour points with their stresses.
+    pub points: Vec<SegmentPoint>,
+    /// Arc length on the outer contour [cm]; 0: a web or a connector.
+    pub contour_arc_cm: f64,
+}
+
+/// Stresses at a point of a segment under the envelope loads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PointStress {
+    /// Fraction of the arc length from the start [-].
+    pub fraction: f64,
+    /// Normal stress of the bending moment, of the shear force and of the
+    /// torsion [N/cm^2].
+    pub sigma_n_per_cm2: f64,
+    pub sigma_shear_n_per_cm2: f64,
+    pub sigma_torsion_n_per_cm2: f64,
+    /// Shear flow of the shear force [N/cm] (that of the torsion is constant
+    /// over the segment).
+    pub shear_flow_n_per_cm: f64,
+}
+
+impl SolutionOut {
+    /// Stresses of a segment at its start, at the contour points of its path
+    /// and at its end; between them they are nearly linear.
+    pub fn point_stresses(&self, segment: usize) -> impl Iterator<Item = PointStress> + '_ {
+        let s = &self.segments[segment];
+        let end = |k: usize, sigma: f64, flow: f64| PointStress {
+            fraction: k as f64,
+            sigma_n_per_cm2: sigma,
+            sigma_shear_n_per_cm2: s.sigma_shear_n_per_cm2.map_or(0.0, |v| v[k]),
+            sigma_torsion_n_per_cm2: s.sigma_torsion_n_per_cm2.map_or(0.0, |v| v[k]),
+            shear_flow_n_per_cm: flow,
+        };
+        let between = self
+            .segment_paths
+            .get(segment)
+            .into_iter()
+            .flat_map(|path| &path.points)
+            .map(|p| PointStress {
+                fraction: p.arc_length_cm / s.arc_length_cm,
+                sigma_n_per_cm2: p.sigma_n_per_cm2,
+                sigma_shear_n_per_cm2: p.sigma_shear_n_per_cm2,
+                sigma_torsion_n_per_cm2: p.sigma_torsion_n_per_cm2,
+                shear_flow_n_per_cm: p.shear_flow_n_per_cm,
+            });
+        std::iter::once(end(0, s.sigma_start_n_per_cm2, s.shear_flow_start_n_per_cm))
+            .chain(between)
+            .chain([end(1, s.sigma_end_n_per_cm2, s.shear_flow_end_n_per_cm)])
+    }
 }
 
 /// A point of the section plane [cm].
@@ -423,6 +483,27 @@ pub struct SegmentOut {
     /// case (as at the start).
     pub utilization_end: Option<f64>,
     pub load_case_end: Option<usize>,
+    /// Largest utilization J at the contour points between the ends and its
+    /// load case, given only where it exceeds that of both ends (a fuselage
+    /// skin from crown to belly has its largest shear flow at the side).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub utilization_between: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load_case_between: Option<usize>,
+}
+
+impl SegmentOut {
+    /// Largest utilization J with its load case at the start, at the end and,
+    /// where it exceeds both, between them; empty: not evaluated.
+    pub fn utilizations(&self) -> impl Iterator<Item = (f64, Option<usize>)> {
+        [
+            (self.utilization_start, self.load_case_start),
+            (self.utilization_end, self.load_case_end),
+            (self.utilization_between, self.load_case_between),
+        ]
+        .into_iter()
+        .filter_map(|(utilization, case)| Some((utilization?, case)))
+    }
 }
 
 /// Utilization of one design load case at a section (LIMIT load).
@@ -995,6 +1076,18 @@ fn solution(solution: &SectionSolution) -> SolutionOut {
                     .utilization_end
                     .is_some_and(|u| u > 0.0)
                     .then_some(segment.load_case_end),
+                utilization_between: segment.utilization_between,
+                load_case_between: segment
+                    .utilization_between
+                    .map(|_| segment.load_case_between),
+            })
+            .collect(),
+        segment_paths: stress
+            .segments
+            .iter()
+            .map(|segment| SegmentPathOut {
+                points: segment.path.clone(),
+                contour_arc_cm: segment.contour_arc_cm,
             })
             .collect(),
         design_load_cases: stress

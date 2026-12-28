@@ -275,8 +275,11 @@ impl Copies {
 /// stack, the further conditions get copies ("<name>@<condition>").
 ///
 /// Stacks outside the zones: the profile elements of a sill longeron take
-/// the condition of its zone, the window posts and a carry-through floor
-/// stack of its own the default condition of the environment.
+/// the condition of its zone, the window posts, the frames with a profile and
+/// a carry-through floor stack of its own the default condition of the
+/// environment. A named cap
+/// profile is written into the sill longerons that use it, because their
+/// zones can have different conditions.
 ///
 /// A material without the requested set is an error, never a fallback.
 /// `project`: with derived fuselage segments; `path`: field path of the
@@ -324,7 +327,10 @@ pub fn at_environment(
             .iter()
             .filter_map(|c| c.sill_longeron.as_ref())
         {
-            if let Some(stack) = sill.profile.as_ref().and_then(|p| p.flange_stack.clone()) {
+            if let Some(stack) = project
+                .sill_profile(sill)
+                .and_then(|p| p.flange_stack.clone())
+            {
                 let (condition, unique) = sill_condition(&sill.zone);
                 if !unique {
                     errors.push(InputError::new(
@@ -361,6 +367,14 @@ pub fn at_environment(
         if let Some(stack) = &bulkhead.stack {
             let place = format!("Druckspant „{}“", bulkhead.frame);
             uses.push((stack.clone(), default, place));
+        }
+    }
+    let frame_profiles = super::frame_rings::used_profiles(project);
+    for profile in &frame_profiles {
+        let place = format!("Spantprofil „{}“", profile.name);
+        let own = [&profile.stack, &profile.profile.flange_stack];
+        for stack in own.into_iter().flatten() {
+            uses.push((stack.clone(), default, place.clone()));
         }
     }
     for (name, condition, place) in &uses {
@@ -437,6 +451,8 @@ pub fn at_environment(
             target.core_materials.push(core);
         }
     }
+    // written into the sill longerons below; the frames keep theirs
+    target.profiles = Vec::new();
     for ply in &mut target.ply_materials {
         ply.conditions = Vec::new();
     }
@@ -460,6 +476,13 @@ pub fn at_environment(
         }
     }
     let stack_name = |n: &str, c: &str| stacks.get(n, c).unwrap_or(n).to_string();
+    target.profiles.extend(frame_profiles.into_iter().map(|p| {
+        let mut profile = p.clone();
+        for stack in [&mut profile.stack, &mut profile.profile.flange_stack] {
+            *stack = stack.as_deref().map(|n| stack_name(n, default));
+        }
+        profile
+    }));
     for (owner, zones) in zones_mut(&mut out) {
         for zone in zones {
             let condition = zone_condition(environment, &owner, &zone.name);
@@ -485,6 +508,8 @@ pub fn at_environment(
             .filter_map(|c| c.sill_longeron.as_mut())
         {
             let condition = sill_condition(&sill.zone).0;
+            sill.profile = project.sill_profile(sill).cloned();
+            sill.profile_name = None;
             if let Some(stack) = sill.profile.as_mut().and_then(|p| p.flange_stack.as_mut()) {
                 *stack = stack_name(stack, condition);
             }

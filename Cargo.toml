@@ -30,7 +30,7 @@ fea-linalg = { git = "ssh://git@github.com/twuerfl/rust-fea.git", rev = "cba7614
 faer = "0.24"
 # Airfoil polars: panel method with boundary layer (MIT OR Apache-2.0), pinned
 # revision.
-rustfoil = { git = "https://github.com/twuerfl/rustfoil.git", rev = "1db9bf56af35b6c9c828f56c5ba04ebc7893f555" }
+rustfoil = { git = "https://github.com/twuerfl/rustfoil.git", rev = "f7981b032f9d6f607b046e729b7e194d784413b6" }
 fea-linalg-faer = { git = "ssh://git@github.com/twuerfl/rust-fea.git", rev = "cba761486f2100694949f64f68e99b98a065fb00" }
 
 # Bit identity: NO fast-math, NO target-cpu=native (no FMA contraction).

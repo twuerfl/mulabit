@@ -317,7 +317,7 @@
         "layers": [
           { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 },
           { "ply": "glass_fabric_light", "angle_deg": 45.0, "count": 2 },
-          { "core": "pvc_h80", "thickness_mm": 6.0 },
+          { "core": "pvc_h80", "thickness_mm": 7.0 },
           { "ply": "glass_fabric_light", "angle_deg": 45.0, "count": 2 }
         ]
       },
@@ -405,7 +405,7 @@
         "layers": [
           { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 },
           { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 },
-          { "core": "pvc_h80", "thickness_mm": 3.0 },
+          { "core": "pvc_h80", "thickness_mm": 4.0 },
           { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 }
         ]
       },
@@ -427,7 +427,6 @@
           { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 },
           { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 },
           { "ply": "carbon_ud", "angle_deg": 0.0, "count": 4 },
-          { "core": "pvc_h80", "thickness_mm": 6.0 },
           { "ply": "glass_fabric", "angle_deg": 45.0, "count": 1 },
           { "ply": "glass_fabric", "angle_deg": 0.0, "count": 1 }
         ]

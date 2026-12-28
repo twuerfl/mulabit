@@ -42,10 +42,29 @@
     "cl_max_flaps": 2.47,
     "cl_min": -0.9,
     "drag_penalty": {
-      "fraction": 0.25,
+      "fraction": 0.544,
+      "induced_fraction": 0.789,
       "landing_gear_area_m2": 0.0,
       "other_area_m2": 0.0,
-      "note": "assumption: 25 % of the computed section and fuselage drag for interference, cooling, gaps, leakage and protuberances; landing gear: retractable gear"
+      "note": "shares from drag_measurements (mulabit project drag-fit): turbulent flow, interference between wing and fuselage, cooling, gaps and trim"
+    },
+    "drag_measurements": {
+      "polar": [
+        { "lift_coefficient": 0.207, "drag_coefficient": 0.02247 },
+        { "lift_coefficient": 0.229, "drag_coefficient": 0.0228 },
+        { "lift_coefficient": 0.255, "drag_coefficient": 0.02415 },
+        { "lift_coefficient": 0.272, "drag_coefficient": 0.02498 },
+        { "lift_coefficient": 0.316, "drag_coefficient": 0.0277 },
+        { "lift_coefficient": 0.333, "drag_coefficient": 0.02896 },
+        { "lift_coefficient": 0.351, "drag_coefficient": 0.02951 },
+        { "lift_coefficient": 0.378, "drag_coefficient": 0.03031 },
+        { "lift_coefficient": 0.393, "drag_coefficient": 0.03166 },
+        { "lift_coefficient": 0.424, "drag_coefficient": 0.03318 },
+        { "lift_coefficient": 0.451, "drag_coefficient": 0.03533 }
+      ],
+      "reference_area_m2": 7.66,
+      "known_area_m2": 0.0,
+      "note": "evaluated from the 44 measured cruise points of N540L in the handbook ([POH] pp. IX-8, IX-9), mean of four points each, see SOURCES.md; assumed: 998 kg, 0.45 lb/(hp h), propeller efficiency 0.83"
     }
   },
   "performance": {

@@ -408,7 +408,8 @@ impl PlyCheck {
 
     /// Failure index of every layer under the membrane load `load` [N/mm]
     /// (strains eps = A^-1 N, ply stresses in the material axes); None for
-    /// a layer without strengths (core) or with a non-positive strength.
+    /// a layer without strengths (core), with a non-positive strength or
+    /// without thickness.
     pub fn indices(&self, load: [f64; 3], criterion: FailureCriterion) -> Vec<Option<f64>> {
         self.layer_strains(load)
             .map(|(layer, strains)| ply_index(layer, strains, criterion))
@@ -454,9 +455,10 @@ fn local_strains(angle_deg: f64, strains: [f64; 3]) -> [f64; 3] {
 }
 
 /// Failure index of one layer under the mid-plane strains (eps_x, eps_y,
-/// gamma_xy).
+/// gamma_xy); None without strengths, or for a layer without thickness (a ply
+/// group whose thickness table has run out): no ply is there.
 fn ply_index(layer: &Lamina, strains: [f64; 3], criterion: FailureCriterion) -> Option<f64> {
-    let strength = layer.strength?;
+    let strength = layer.strength.filter(|_| layer.thickness_mm > 0.0)?;
     let local = local_strains(layer.angle_deg, strains);
     let stress = multiply(&layer.elastic.reduced_stiffness(), local);
     let pick = |value: f64, tension: f64, compression: f64| {
@@ -821,6 +823,34 @@ mod tests {
         assert!(close(lambda, 1.0 / positive.1, EXACT));
         // unloaded: no governing ply
         assert_eq!(check.governing([0.0; 3], FailureCriterion::TsaiHill), None);
+    }
+
+    /// A ply group that has run out (thickness 0) cannot fail. Fabric of
+    /// 1 mm (E = 50 GPa, nu = 0, X = 400 MPa) under 100 N/mm: 100 MPa, index
+    /// 0.25, strain 0.2 %. The strain would load a UD ply of 150 GPa and
+    /// X = 300 MPa to 300 MPa, index 1.
+    #[test]
+    fn ply_without_thickness_does_not_govern() {
+        let layer = |e_mpa: f64, strength_mpa: f64, thickness_mm: f64| Lamina {
+            elastic: PlyElastic::isotropic_without_poisson(e_mpa, 0.5 * e_mpa),
+            strength: Some(PlyStrength {
+                tension_1_mpa: strength_mpa,
+                compression_1_mpa: strength_mpa,
+                tension_2_mpa: strength_mpa,
+                compression_2_mpa: strength_mpa,
+                shear_12_mpa: strength_mpa,
+            }),
+            angle_deg: 0.0,
+            thickness_mm,
+        };
+        let stack = [layer(50_000.0, 400.0, 1.0), layer(150_000.0, 300.0, 0.0)];
+        for criterion in [FailureCriterion::MaxStress, FailureCriterion::TsaiHill] {
+            let check = PlyCheck::new(&stack).unwrap();
+            let (governing, index) = check.governing([100.0, 0.0, 0.0], criterion).unwrap();
+            assert_eq!(governing, 0);
+            assert!((index - 0.25).abs() < 1e-12, "{index}");
+            assert_eq!(check.indices([100.0, 0.0, 0.0], criterion)[1], None);
+        }
     }
 
     #[test]

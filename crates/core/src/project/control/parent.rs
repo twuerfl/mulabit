@@ -21,7 +21,7 @@ use super::{parent_frame, ParentFrame, SurfaceResult};
 use crate::modal::beam::{cross, dot, sub};
 use crate::modal::{DOFS_PER_NODE, FIRST_ROTATION_DOF};
 use crate::output::json::Output;
-use crate::project::build::{fitted_title, ComponentKind, LOAD_CASE_TITLE_LENGTH};
+use crate::project::build::{fitted_title, LOAD_CASE_TITLE_LENGTH};
 use crate::project::model::{ControlSurfaceModel, ParentComponent, Project};
 use crate::project::modes::{self, ModesOptions, StickComponent, StickModel};
 use crate::project::summary::{case_title, DeckRun};
@@ -311,12 +311,8 @@ fn couple_surface(
         .surfaces
         .iter()
         .find(|s| s.parent == parent && s.index == index);
-    let kind = match parent {
-        ParentComponent::Wing => ComponentKind::Wing,
-        ParentComponent::HorizontalTail => ComponentKind::HorizontalTail,
-        ParentComponent::VerticalTail => ComponentKind::VerticalTail,
-    };
-    let output = runs.iter().find(|r| r.deck.kind == kind).map(|r| &r.output);
+    let run = runs.iter().find(|r| r.deck.kind.parent() == Some(parent));
+    let output = run.map(|r| &r.output);
     let points: Vec<[f64; 3]> = nodes
         .iter()
         .map(|&(_, n)| stick.model.nodes[n].position_m)

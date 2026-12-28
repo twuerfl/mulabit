@@ -1,4 +1,4 @@
-//! `mulabit project build|run|check|optimize|modes` and `schema --project|--project-run|--project-optimization`.
+//! `mulabit project new|build|run|check|optimize|modes` and `schema --project|--project-run|--project-optimization`.
 
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -196,6 +196,12 @@ fn optimize_proposes_and_applies_on_request() {
     assert!(listing.contains("lay-up optimization"), "{listing}");
     assert!(listing.contains("wing/rear_web"));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+    // the option for a core in a solid zone reaches the settings
+    let out = mulabit(&["project", "optimize", "--allow-core", "wing/nowhere", file]);
+    assert_eq!(out.status.code(), Some(1));
+    let errors = String::from_utf8_lossy(&out.stderr);
+    assert!(errors.contains("core_allowed_zones[0]"), "{errors}");
+    assert!(errors.contains("unbekannte Zone"), "{errors}");
     // JSON document
     let out = mulabit(&["project", "optimize", "--json", file]);
     assert_eq!(out.status.code(), Some(0));
@@ -225,12 +231,6 @@ fn optimize_proposes_and_applies_on_request() {
     // keeps the previous file
     let mut closed: serde_json::Value = serde_json::from_str(&before).unwrap();
     closed["components"]["fuselage"]["cutouts"] = serde_json::json!([]);
-    // the flap skin needs a thicker core to hold as a fixed zone
-    let stacks = closed["laminates"]["stacks"].as_array_mut().unwrap();
-    let skin = stacks.iter_mut().find(|s| s["name"] == "control_skin");
-    let layers = skin.unwrap()["layers"].as_array_mut().unwrap();
-    let core = layers.iter_mut().find(|l| l.get("core").is_some());
-    core.unwrap()["thickness_mm"] = 5.0.into();
     let before = serde_json::to_string_pretty(&closed).unwrap();
     std::fs::write(&path, &before).unwrap();
     let out = mulabit(&["project", "optimize", "--apply", file]);
@@ -281,4 +281,82 @@ fn modes_listing_json_and_bdf() {
     // an unknown mass case is an error
     let wrong = mulabit(&["project", "modes", "--mass-case", "nope", PROJECT]);
     assert!(!wrong.status.success());
+}
+
+/// A computed value far from the entered one is named without `--strict`;
+/// one named by `--keep` stays in the file and is not reported.
+#[test]
+fn section_values_warn_and_keep() {
+    /// Entered for both surfaces instead of about -0.11 and -0.12 [-].
+    const ESTIMATE: f64 = 0.01;
+    let source = workspace().join("examples/varieze/VARIEZE_PROJECT.json");
+    let mut project: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(source).unwrap()).unwrap();
+    let moment = |project: &serde_json::Value, surface: &str| {
+        project["components"][surface]["planform"]["profile_cm_half"].clone()
+    };
+    for surface in ["wing", "horizontal_tail"] {
+        project["components"][surface]["planform"]["profile_cm_half"] = ESTIMATE.into();
+    }
+    let dir = std::env::temp_dir().join(format!("mulabit_cli_sections_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("project.json");
+    std::fs::write(&path, project.to_string()).unwrap();
+    let kept = "wing/profile_cm_half";
+    let file = path.to_str().unwrap();
+    let run = mulabit(&["project", "sections", "--apply", "--keep", kept, file]);
+    let errors = String::from_utf8_lossy(&run.stderr);
+    assert!(run.status.success(), "{errors}");
+    let warning = "horizontal_tail/profile_cm_half weicht stark vom eingetragenen Wert ab";
+    assert!(errors.contains(warning), "{errors}");
+    assert!(!errors.contains(kept), "{errors}");
+    let new: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(moment(&new, "wing"), ESTIMATE);
+    assert!(moment(&new, "horizontal_tail").as_f64().unwrap() < -0.1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn new_project_from_a_template() {
+    let dir = std::env::temp_dir().join(format!("mulabit_cli_new_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("tourer.json");
+    let file = path.to_str().unwrap();
+    let new = |options: &[&str]| {
+        let mut args = vec!["project", "new", "--template", "legacy"];
+        args.extend(options);
+        args.push(file);
+        let out = mulabit(&args);
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        (out.status.code(), stderr)
+    };
+    let size = ["--name", "Tourer", "--span", "8.5", "--mass", "1100"];
+
+    // wrong command line: 2, wrong value: 1, each with its option
+    let (code, stderr) = new(&size[..4]);
+    assert_eq!(code, Some(2));
+    assert!(stderr.contains("--mass"), "{stderr}");
+    for (option, number, expected) in [("--vc", "300,5", 2), ("--vd", "100", 1)] {
+        let (code, stderr) = new(&[&size[..], &[option, number]].concat());
+        assert_eq!(code, Some(expected), "{stderr}");
+        assert!(stderr.contains(option), "{stderr}");
+    }
+    assert!(!path.exists());
+
+    let (code, stderr) = new(&[&size[..], &["--vc", "330", "--n-negative", "-2.5"]].concat());
+    assert_eq!(code, Some(0), "{stderr}");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let project: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(project["name"], "Tourer");
+    assert_eq!(project["speeds_kmh"]["VC"], 330.0);
+    assert_eq!(project["load_factors"]["maneuver_negative"], -2.5);
+    assert!(mulabit(&["project", "check", file]).status.success());
+
+    // an existing file stays
+    let (code, stderr) = new(&size);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    let _ = std::fs::remove_dir_all(&dir);
 }

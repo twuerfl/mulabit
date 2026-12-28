@@ -186,7 +186,7 @@ fn fuselage_cases(app: &MulabitApp, ui: &mut egui::Ui) {
 /// Strength margin per computed cross-section station (RF or MoS per the
 /// `[strength]` setting) with the governing load case.
 fn strength(app: &MulabitApp, ui: &mut egui::Ui) {
-    let strength_params = &app.run_options.params.strength;
+    let strength_params = &app.strength_params();
     let margins = mulabit_core::strength::evaluate(&app.sections, strength_params);
     if margins.is_empty() {
         return;

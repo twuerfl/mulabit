@@ -122,6 +122,7 @@ impl SurfaceResult {
             solver: solver().name().to_string(),
             reynolds_number: (mean / 1e5).round() * 1e5,
             reliable: self.reliable(),
+            kept: Vec::new(),
         }
     }
 }
@@ -538,29 +539,62 @@ fn surface(parent: &Parent, speed_m_s: f64) -> Result<SurfaceResult, String> {
     })
 }
 
-/// Enters the values and the note where they come from. A control surface
-/// without a moment term keeps none.
+/// Enters all values, see [`apply_except`].
 pub fn apply(project: &mut Project, results: &[SurfaceResult]) {
-    let controls = |surfaces: &mut [ControlSurface], results: &[ControlResult]| {
-        for surface in surfaces.iter_mut() {
-            let result = results.iter().find(|r| r.name == surface.name);
-            if let (Some(value), Some(result)) = (&mut surface.cm_slope_per_deg, result) {
-                *value = result.cm_slope_per_deg;
-            }
-        }
+    apply_except(project, results, &[]);
+}
+
+/// Enters the values and the note where they come from. A control surface
+/// without a moment term keeps none. The values named in `keep`
+/// ([`ValueChange::id`]) stay as entered; the note lists them. A surface
+/// all of whose values stay is left alone.
+pub fn apply_except(project: &mut Project, results: &[SurfaceResult], keep: &[String]) {
+    let kept = |component: ParentComponent, part: Option<&str>, quantity: Quantity| {
+        keep.contains(&value_id(component, part, quantity))
     };
+    let basis = |result: &SurfaceResult| -> Option<SectionValuesBasis> {
+        let changes = changes(std::slice::from_ref(result));
+        let (kept, entered): (Vec<_>, Vec<_>) = changes
+            .iter()
+            .filter(|c| c.applied)
+            .partition(|c| keep.contains(&c.id()));
+        let prefix = format!("{}/", result.component.key());
+        (kept.is_empty() || !entered.is_empty()).then(|| SectionValuesBasis {
+            kept: kept
+                .iter()
+                .map(|c| c.id().trim_start_matches(&prefix).to_string())
+                .collect(),
+            ..result.basis()
+        })
+    };
+    let controls =
+        |surfaces: &mut [ControlSurface], component: ParentComponent, results: &[ControlResult]| {
+            for surface in surfaces.iter_mut() {
+                if kept(component, Some(&surface.name), Quantity::ControlMoment) {
+                    continue;
+                }
+                let result = results.iter().find(|r| r.name == surface.name);
+                if let (Some(value), Some(result)) = (&mut surface.cm_slope_per_deg, result) {
+                    *value = result.cm_slope_per_deg;
+                }
+            }
+        };
     let components = &mut project.components;
     for result in results {
-        let surface = match result.component {
+        let component = result.component;
+        let kept_here = |quantity| kept(component, None, quantity);
+        let surface = match component {
             ParentComponent::Wing => Some(&mut components.wing),
             ParentComponent::HorizontalTail => components.horizontal_tail.as_mut(),
             ParentComponent::VerticalTail => {
                 if let Some(fin) = &mut components.vertical_tail {
-                    if fin.lift_slope_fraction_of_2pi.is_some() {
+                    if fin.lift_slope_fraction_of_2pi.is_some() && !kept_here(Quantity::LiftSlope) {
                         fin.lift_slope_fraction_of_2pi = Some(result.lift_slope_fraction);
                     }
-                    controls(&mut fin.control_surfaces, &result.controls);
-                    fin.section_values = Some(result.basis());
+                    controls(&mut fin.control_surfaces, component, &result.controls);
+                    if let Some(basis) = basis(result) {
+                        fin.section_values = Some(basis);
+                    }
                 }
                 None
             }
@@ -569,16 +603,191 @@ pub fn apply(project: &mut Project, results: &[SurfaceResult]) {
             for d in &result.distributions {
                 let entered = surface.alpha_distributions.iter_mut();
                 if let Some(entered) = entered.into_iter().find(|e| e.name == d.name) {
-                    entered.effective_angle_deg = Some(d.angle_deg);
-                    entered.flap_cm_slope_per_deg = Some(d.cm_slope_per_deg);
+                    if !kept(component, Some(&d.name), Quantity::FlapAngle) {
+                        entered.effective_angle_deg = Some(d.angle_deg);
+                    }
+                    if !kept(component, Some(&d.name), Quantity::FlapMoment) {
+                        entered.flap_cm_slope_per_deg = Some(d.cm_slope_per_deg);
+                    }
                 }
             }
-            surface.lift_slope_fraction_of_2pi = result.lift_slope_fraction;
-            surface.planform.profile_cm_half = result.moment.clone();
-            controls(&mut surface.control_surfaces, &result.controls);
-            surface.section_values = Some(result.basis());
+            if !kept_here(Quantity::LiftSlope) {
+                surface.lift_slope_fraction_of_2pi = result.lift_slope_fraction;
+            }
+            if !kept_here(Quantity::Moment) {
+                surface.planform.profile_cm_half = result.moment.clone();
+            }
+            controls(&mut surface.control_surfaces, component, &result.controls);
+            if let Some(basis) = basis(result) {
+                surface.section_values = Some(basis);
+            }
         }
     }
+}
+
+/// A quantity [`apply`] enters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quantity {
+    /// `lift_slope_fraction_of_2pi` [-].
+    LiftSlope,
+    /// `profile_cm_half` [-].
+    Moment,
+    /// `cm_slope_per_deg` of a control surface [1/deg].
+    ControlMoment,
+    /// `effective_angle_deg` of a wing distribution [deg].
+    FlapAngle,
+    /// `flap_cm_slope_per_deg` of a wing distribution [1/deg].
+    FlapMoment,
+}
+
+impl Quantity {
+    /// Field in the project file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Quantity::LiftSlope => "lift_slope_fraction_of_2pi",
+            Quantity::Moment => "profile_cm_half",
+            Quantity::ControlMoment => "cm_slope_per_deg",
+            Quantity::FlapAngle => "effective_angle_deg",
+            Quantity::FlapMoment => "flap_cm_slope_per_deg",
+        }
+    }
+}
+
+/// An entered value beside the computed one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ValueChange {
+    pub component: ParentComponent,
+    pub quantity: Quantity,
+    /// Control surface or wing distribution; None: the surface itself.
+    pub part: Option<String>,
+    pub entered: Option<CmHalf>,
+    pub computed: CmHalf,
+    pub reliable: bool,
+    /// [`apply`] enters it: a control surface without a moment term and a
+    /// fin without an entered lift slope keep none.
+    pub applied: bool,
+}
+
+/// Difference of a computed moment coefficient from the entered one above
+/// which the value is not taken over without being asked for [-]: a cambered
+/// section has about 0.05 to 0.1, so 0.03 is another kind of section or an
+/// estimate entered on purpose.
+const LARGE_MOMENT_DIFFERENCE: f64 = 0.03;
+
+/// The same for the other quantities, relative to the entered value [-]:
+/// thin-airfoil estimates of slopes and flap values are good to 10 to 20 %.
+const LARGE_RELATIVE_DIFFERENCE: f64 = 0.25;
+
+/// Name of a value: component, part (if any) and field, e.g.
+/// `wing/profile_cm_half` or `wing/flap/cm_slope_per_deg`.
+fn value_id(component: ParentComponent, part: Option<&str>, quantity: Quantity) -> String {
+    let part = part.map_or(String::new(), |p| format!("{p}/"));
+    format!("{}/{part}{}", component.key(), quantity.key())
+}
+
+/// Smallest and largest value of a constant or a table.
+fn extremes(value: &CmHalf) -> [f64; 2] {
+    match value {
+        CmHalf::Constant(v) => [*v, *v],
+        CmHalf::Table(points) => points
+            .iter()
+            .fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], p| {
+                [low.min(p.value), high.max(p.value)]
+            }),
+    }
+}
+
+impl ValueChange {
+    /// Name for [`apply_except`].
+    pub fn id(&self) -> String {
+        value_id(self.component, self.part.as_deref(), self.quantity)
+    }
+
+    /// The computed value is far from the entered one: compare them before
+    /// entering it, the entered one may be an estimate made on purpose.
+    pub fn differs_strongly(&self) -> bool {
+        let Some(entered) = &self.entered else {
+            return false;
+        };
+        let (old, new) = (extremes(entered), extremes(&self.computed));
+        old.iter().zip(&new).any(|(old, new)| {
+            let limit = match self.quantity {
+                Quantity::Moment => LARGE_MOMENT_DIFFERENCE,
+                _ => LARGE_RELATIVE_DIFFERENCE * old.abs(),
+            };
+            (new - old).abs() > limit
+        })
+    }
+}
+
+/// What [`apply`] would enter, in the order of the results.
+pub fn changes(results: &[SurfaceResult]) -> Vec<ValueChange> {
+    let mut list = Vec::new();
+    let one = CmHalf::Constant;
+    for r in results {
+        let sections = r.sections.iter().all(|s| s.polar.reliable);
+        let mut add = |quantity, part: Option<&String>, entered, computed, reliable, applied| {
+            list.push(ValueChange {
+                component: r.component,
+                quantity,
+                part: part.cloned(),
+                entered,
+                computed,
+                reliable,
+                applied,
+            });
+        };
+        let slope = r.entered_lift_slope_fraction;
+        let entered = r.component != ParentComponent::VerticalTail || slope.is_some();
+        add(
+            Quantity::LiftSlope,
+            None,
+            slope.map(one),
+            one(r.lift_slope_fraction),
+            sections,
+            entered,
+        );
+        if let Some(moment) = &r.moment {
+            add(
+                Quantity::Moment,
+                None,
+                r.entered_moment.clone(),
+                moment.clone(),
+                sections,
+                true,
+            );
+        }
+        for c in &r.controls {
+            add(
+                Quantity::ControlMoment,
+                Some(&c.name),
+                c.entered_cm_slope_per_deg.map(one),
+                one(c.cm_slope_per_deg),
+                c.reliable,
+                c.entered_cm_slope_per_deg.is_some(),
+            );
+        }
+        for d in &r.distributions {
+            for (quantity, entered, computed) in [
+                (Quantity::FlapAngle, d.entered_angle_deg, d.angle_deg),
+                (
+                    Quantity::FlapMoment,
+                    d.entered_cm_slope_per_deg,
+                    d.cm_slope_per_deg,
+                ),
+            ] {
+                add(
+                    quantity,
+                    Some(&d.name),
+                    entered.map(one),
+                    one(computed),
+                    d.reliable,
+                    true,
+                );
+            }
+        }
+    }
+    list
 }
 
 /// The values beside the entered ones, as text.
@@ -812,6 +1021,66 @@ mod tests {
         serde_json::to_value(project).unwrap()
     }
 
+    /// The value of the project a change is about.
+    fn value_of(project: &Project, change: &ValueChange) -> Option<CmHalf> {
+        let file = json(project);
+        let owner = &file["components"][change.component.key()];
+        let named = |list: &str| {
+            let part = change.part.as_deref().unwrap();
+            let mut entries = owner[list].as_array().unwrap().iter();
+            entries.find(|e| e["name"] == part).unwrap()
+        };
+        let parent = match change.quantity {
+            Quantity::LiftSlope => owner,
+            Quantity::Moment => &owner["planform"],
+            Quantity::ControlMoment => named("control_surfaces"),
+            Quantity::FlapAngle | Quantity::FlapMoment => named("alpha_distributions"),
+        };
+        let value = parent.get(change.quantity.key())?;
+        serde_json::from_value(value.clone()).unwrap()
+    }
+
+    /// [`changes`] foretells [`apply`]: the project holds the computed value
+    /// where it said so and the former one elsewhere, also for a fin
+    /// without an entered lift slope.
+    #[test]
+    fn changes_are_what_apply_enters() {
+        let text = include_str!("../../../../examples/legacy/LEGACY_PROJECT.json");
+        let with_slope = super::super::from_json(text).unwrap();
+        let mut without = with_slope.clone();
+        let fin = without.components.vertical_tail.as_mut().unwrap();
+        fin.lift_slope_fraction_of_2pi = None;
+        for (mut project, kept) in [(with_slope, 1), (without, 2)] {
+            let mut results = hand_made_results();
+            let fin = project.components.vertical_tail.as_ref().unwrap();
+            for result in &mut results {
+                result.entered_lift_slope_fraction = match result.component {
+                    ParentComponent::VerticalTail => fin.lift_slope_fraction_of_2pi,
+                    _ => Some(1.0),
+                };
+                for control in &mut result.controls {
+                    // as in the project: only the rudder has no moment term
+                    control.entered_cm_slope_per_deg = (control.name != "rudder").then_some(0.01);
+                }
+            }
+            let list = changes(&results);
+            // 3 lift slopes, 2 moments, 4 control surfaces, angle and moment
+            // of the flap
+            assert_eq!(list.len(), 11);
+            assert_eq!(list.iter().filter(|c| !c.applied).count(), kept);
+            let before: Vec<_> = list.iter().map(|c| value_of(&project, c)).collect();
+            apply(&mut project, &results);
+            for (change, before) in list.iter().zip(before) {
+                let expected = if change.applied {
+                    Some(change.computed.clone())
+                } else {
+                    before
+                };
+                assert_eq!(value_of(&project, change), expected, "{change:?}");
+            }
+        }
+    }
+
     /// The whole project file is compared: `apply` changes the listed
     /// fields and no other one, and a second `apply` changes nothing. The
     /// rudder has no moment term and keeps none.
@@ -867,6 +1136,69 @@ mod tests {
         assert_eq!(json(&project), expected);
         apply(&mut project, &results);
         assert_eq!(json(&project), expected);
+    }
+
+    /// Values named to be kept stay, the note lists them, everything else is
+    /// entered; a surface all of whose values are kept is left alone.
+    #[test]
+    fn kept_values_stay_as_entered() {
+        let text = include_str!("../../../../examples/legacy/LEGACY_PROJECT.json");
+        let start = super::super::from_json(text).unwrap();
+        let mut results = hand_made_results();
+        for result in &mut results {
+            // every surface of the example has one, the fin too
+            result.entered_lift_slope_fraction = Some(1.0);
+        }
+        for control in results.iter_mut().flat_map(|r| &mut r.controls) {
+            control.entered_cm_slope_per_deg = (control.name != "rudder").then_some(0.01);
+        }
+        let ids: Vec<String> = changes(&results).iter().map(ValueChange::id).collect();
+        assert!(ids.contains(&"wing/flap/cm_slope_per_deg".to_string()));
+        for id in &ids {
+            let mut project = start.clone();
+            apply_except(&mut project, &results, std::slice::from_ref(id));
+            for change in changes(&results).iter().filter(|c| c.applied) {
+                let expected = if &change.id() == id {
+                    value_of(&start, change)
+                } else {
+                    Some(change.computed.clone())
+                };
+                assert_eq!(value_of(&project, change), expected, "{id} {change:?}");
+            }
+        }
+        let mut project = start.clone();
+        let keep = vec!["wing/profile_cm_half".to_string()];
+        apply_except(&mut project, &results, &keep);
+        let note = project.components.wing.section_values.unwrap();
+        assert_eq!(note.kept, ["profile_cm_half"]);
+        let mut project = start.clone();
+        apply_except(&mut project, &results, &ids);
+        assert_eq!(project, start);
+    }
+
+    /// The estimate of the Starship wing (-0.01) against the value of its
+    /// tip contour (+0.095) is far off; a table counts by its extremes.
+    #[test]
+    fn strong_differences_are_named() {
+        let change = |quantity, entered: Option<f64>, computed: CmHalf| ValueChange {
+            component: ParentComponent::Wing,
+            quantity,
+            part: None,
+            entered: entered.map(CmHalf::Constant),
+            computed,
+            reliable: true,
+            applied: true,
+        };
+        let one = CmHalf::Constant;
+        assert!(change(Quantity::Moment, Some(-0.01), one(0.095)).differs_strongly());
+        assert!(!change(Quantity::Moment, Some(-0.05), one(-0.07)).differs_strongly());
+        assert!(!change(Quantity::Moment, None, one(0.2)).differs_strongly());
+        assert!(!change(Quantity::LiftSlope, Some(1.0), one(0.95)).differs_strongly());
+        assert!(change(Quantity::FlapAngle, Some(10.0), one(13.0)).differs_strongly());
+        let table: CmHalf =
+            serde_json::from_str(r#"[{"y_m": 0.0, "value": -0.01}, {"y_m": 1.0, "value": 0.05}]"#)
+                .unwrap();
+        assert!(change(Quantity::Moment, Some(-0.01), table).differs_strongly());
     }
 
     /// A fin without an entered lift slope keeps none, and surfaces without

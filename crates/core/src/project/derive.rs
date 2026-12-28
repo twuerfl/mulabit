@@ -5,8 +5,9 @@
 use super::model::*;
 use super::shear_center::ComputedLines;
 use crate::consts::{PERCENT_PER_UNIT, PI};
-use crate::input::json::{CmHalf, InputError, PositionPoint, WingGeometry};
+use crate::input::json::{CmHalf, HalfWidthPoint, InputError, PositionPoint, WingGeometry};
 use crate::section::station_input::Planform;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 /// Midpoint steps of the spanwise integrals (MAC, its y and leading edge)
@@ -622,6 +623,16 @@ pub struct Derived {
 }
 
 impl Derived {
+    /// Deck geometry of a lifting surface with its shear-centre line; None
+    /// for a fin without structure model.
+    pub fn surface(&self, parent: ParentComponent) -> Option<&SurfaceGeometry> {
+        match parent {
+            ParentComponent::Wing => Some(&self.wing),
+            ParentComponent::HorizontalTail => self.horizontal_tail.as_ref(),
+            ParentComponent::VerticalTail => self.vertical_tail_surface.as_ref(),
+        }
+    }
+
     /// Global x of a CG position.
     pub fn cg_x_m(&self, position: CgPosition) -> f64 {
         match position {
@@ -664,6 +675,7 @@ fn mean_profile_cm(geometry: &WingGeometry) -> f64 {
         Some(CmHalf::Constant(value)) => return *value,
         Some(CmHalf::Table(points)) => points,
     };
+    // differs from `interpolate` in the last bit at the last point of a table
     let at = |y: f64, table: &[(f64, f64)]| -> f64 {
         let (Some(first), Some(last)) = (table.first(), table.last()) else {
             return 0.0;
@@ -894,6 +906,16 @@ pub fn interpolate(points: &[(f64, f64)], x: f64) -> Option<f64> {
     })
 }
 
+/// Linear interpolation in a table of at least two (x, value) pairs with
+/// rising x, continued straight on beyond both ends.
+pub fn extrapolate(points: &[(f64, f64)], x: f64) -> f64 {
+    let k = points
+        .partition_point(|p| p.0 < x)
+        .clamp(1, points.len() - 1);
+    let ((x0, y0), (x1, y1)) = (points[k - 1], points[k]);
+    y0 + (x - x0) * (y1 - y0) / (x1 - x0)
+}
+
 impl Components {
     /// Local chord of the parent of a control surface [m]; 0 without it.
     pub fn parent_chord_at(&self, parent: ParentComponent, y_m: f64) -> f64 {
@@ -999,24 +1021,149 @@ impl VerticalTail {
 /// 1.4 the corners bulge past the enclosing rectangle (a square at sqrt 2).
 pub const SHAPE_FACTOR_RANGE: std::ops::RangeInclusive<f64> = 0.8..=1.4;
 
+/// Allowed `width_scale` and `height_scale` of a fuselage station [-]: a
+/// factor beyond a tenth or ten is a typing error (a length entered instead
+/// of a factor).
+pub const SECTION_SCALE_RANGE: std::ops::RangeInclusive<f64> = 0.1..=10.0;
+
+/// Points of the outline closer than this are at the same station [m].
+pub(super) const SAME_OUTLINE_STATION_M: f64 = 1e-6;
+
+/// Decimals of a scaled size of a cross section [decimals of m]: without the
+/// noise of the product, far below the card resolution.
+const SCALED_SIZE_DECIMALS: usize = 6;
+
+/// A size of a cross section at a station with a scale.
+fn scaled(size_m: f64, scale: Option<f64>) -> f64 {
+    match scale {
+        Some(scale) => round_decimals(size_m * scale, SCALED_SIZE_DECIMALS),
+        None => size_m,
+    }
+}
+
+/// A station of the side outline with the values that count there: its own
+/// numbers or those of its cross section.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OutlineStation {
+    /// Fuselage station x [m].
+    pub x_m: f64,
+    /// z of the section axis [m] (global).
+    pub axis_z_m: f64,
+    /// Upper half height b above the axis [m].
+    pub upper_m: f64,
+    /// Lower half height b' below the axis [m].
+    pub lower_m: f64,
+    /// Upper shape factor; None: the value of the structure range or segment.
+    pub upper_shape_factor: Option<f64>,
+    /// Lower shape factor, as `upper_shape_factor`.
+    pub lower_shape_factor: Option<f64>,
+}
+
+impl OutlineStation {
+    fn has_shape_factor(&self) -> bool {
+        self.upper_shape_factor.is_some() || self.lower_shape_factor.is_some()
+    }
+}
+
 impl Fuselage {
+    /// The named cross section.
+    pub fn cross_section(&self, name: &str) -> Option<&FuselageCrossSection> {
+        self.cross_sections.iter().find(|s| s.name == name)
+    }
+
+    /// The cross section of a point of the side outline; None without a
+    /// reference or with a broken one.
+    fn section_of(&self, point: &FuselageHeightPoint) -> Option<&FuselageCrossSection> {
+        self.cross_section(point.cross_section.as_deref()?)
+    }
+
+    fn resolved_station(&self, point: &FuselageHeightPoint) -> Option<OutlineStation> {
+        let (upper_m, lower_m, upper_shape_factor, lower_shape_factor) =
+            if point.cross_section.is_some() {
+                let section = self.section_of(point)?;
+                (
+                    scaled(section.upper_m, point.height_scale),
+                    scaled(section.lower_m, point.height_scale),
+                    section.upper_shape_factor,
+                    section.lower_shape_factor,
+                )
+            } else {
+                (
+                    point.upper_m?,
+                    point.lower_m?,
+                    point.upper_shape_factor,
+                    point.lower_shape_factor,
+                )
+            };
+        Some(OutlineStation {
+            x_m: point.x_m,
+            axis_z_m: point.axis_z_m,
+            upper_m,
+            lower_m,
+            upper_shape_factor,
+            lower_shape_factor,
+        })
+    }
+
+    /// Point `index` of the side outline with the values that count. None:
+    /// no such point, or an invalid one (broken reference, height missing).
+    pub fn outline_station(&self, index: usize) -> Option<OutlineStation> {
+        self.resolved_station(self.height.get(index)?)
+    }
+
+    /// The side outline with the values that count, without invalid points.
+    pub fn outline_stations(&self) -> Vec<OutlineStation> {
+        let points = self.height.iter();
+        points.filter_map(|p| self.resolved_station(p)).collect()
+    }
+
+    /// Does a station of the outline have its own shape factor, entered there
+    /// or in its cross section?
+    pub fn has_station_shape_factors(&self) -> bool {
+        let mut stations = self.outline_stations().into_iter();
+        stations.any(|s| s.has_shape_factor())
+    }
+
+    /// The half width a(x) that counts: the entered points and the width of
+    /// every station with a cross section.
+    pub fn half_width_table(&self) -> Cow<'_, [HalfWidthPoint]> {
+        let mut table = Cow::Borrowed(self.half_width.as_slice());
+        for point in &self.height {
+            let Some(section) = self.section_of(point) else {
+                continue;
+            };
+            let list = table.to_mut();
+            // an entered point at the station is an input error
+            list.retain(|p| (p.x_m - point.x_m).abs() >= SAME_OUTLINE_STATION_M);
+            let at = list.partition_point(|p| p.x_m < point.x_m);
+            let width = HalfWidthPoint {
+                x_m: point.x_m,
+                half_width_m: scaled(section.half_width_m, point.width_scale),
+            };
+            list.insert(at, width);
+        }
+        table
+    }
+
     /// Half width a(x) [m] (linear; None without a table).
     pub fn half_width_at(&self, x: f64) -> Option<f64> {
         let table: Vec<(f64, f64)> = self
-            .half_width
+            .half_width_table()
             .iter()
             .map(|p| (p.x_m, p.half_width_m))
             .collect();
         interpolate(&table, x)
     }
 
-    /// Axis z, upper and lower half height at x (linear).
-    pub fn height_at(&self, x: f64) -> Option<FuselageHeightPoint> {
-        let pick = |f: fn(&FuselageHeightPoint) -> f64| {
-            let table: Vec<(f64, f64)> = self.height.iter().map(|p| (p.x_m, f(p))).collect();
+    /// Axis z, upper and lower half height at x (linear; without the shape
+    /// factors, see [`Fuselage::shape_factors_at`]).
+    pub fn height_at(&self, x: f64) -> Option<OutlineStation> {
+        let stations = self.outline_stations();
+        let pick = |f: fn(&OutlineStation) -> f64| {
+            let table: Vec<(f64, f64)> = stations.iter().map(|p| (p.x_m, f(p))).collect();
             interpolate(&table, x)
         };
-        Some(FuselageHeightPoint {
+        Some(OutlineStation {
             x_m: x,
             axis_z_m: pick(|p| p.axis_z_m)?,
             upper_m: pick(|p| p.upper_m)?,
@@ -1052,20 +1199,17 @@ impl Fuselage {
     }
 
     /// Upper and lower shape factor at x: linear between the stations of
-    /// the height table; a station without its own value takes `fallback`
+    /// the side outline; a station without a value of its own or of its
+    /// cross section takes `fallback`
     /// (the factors of the structure range or segment at x), so without
     /// entries the fallback is returned unchanged.
     pub fn shape_factors_at(&self, x: f64, fallback: (f64, f64)) -> (f64, f64) {
-        if self
-            .height
-            .iter()
-            .all(|p| p.upper_shape_factor.is_none() && p.lower_shape_factor.is_none())
-        {
+        let stations = self.outline_stations();
+        if !stations.iter().any(OutlineStation::has_shape_factor) {
             return fallback;
         }
-        let pick = |f: fn(&FuselageHeightPoint) -> Option<f64>, default: f64| {
-            let table: Vec<(f64, f64)> = self
-                .height
+        let pick = |f: fn(&OutlineStation) -> Option<f64>, default: f64| {
+            let table: Vec<(f64, f64)> = stations
                 .iter()
                 .map(|p| (p.x_m, f(p).unwrap_or(default)))
                 .collect();
@@ -1097,6 +1241,25 @@ impl Fuselage {
 mod tests {
     use super::*;
     use crate::tolerance::FLOAT_EXACT;
+
+    /// Between the points both read the same line; beyond the ends one stays
+    /// constant and the other goes on with the slope of the end interval.
+    #[test]
+    fn tables_between_and_beyond_their_ends() {
+        let table = [(1.0, 10.0), (2.0, 20.0), (4.0, 24.0)];
+        for (x, constant, straight) in [
+            (0.0, 10.0, 0.0),
+            (1.0, 10.0, 10.0),
+            (1.5, 15.0, 15.0),
+            (2.0, 20.0, 20.0),
+            (3.0, 22.0, 22.0),
+            (4.0, 24.0, 24.0),
+            (5.0, 24.0, 26.0),
+        ] {
+            assert_eq!(interpolate(&table, x), Some(constant), "{x}");
+            assert_eq!(extrapolate(&table, x), straight, "{x}");
+        }
+    }
 
     /// Tapered surface: root chord 2 m, tip chord 1 m at y = 5 m, leading
     /// edge swept back 0.5 m, placed at x = 3 m, z = -0.3 m.

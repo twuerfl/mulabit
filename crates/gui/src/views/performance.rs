@@ -116,6 +116,7 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
         return;
     }
     inputs(app, ui, &project);
+    super::drag_measurements::show(app, ui, &project);
     let Some(project) = app
         .project
         .as_ref()
@@ -260,6 +261,7 @@ fn inputs(app: &mut MulabitApp, ui: &mut egui::Ui, project: &Project) {
         .unwrap_or_default();
     let mut values = [
         100.0 * penalty.fraction,
+        100.0 * penalty.induced_fraction.unwrap_or(0.0),
         penalty.landing_gear_area_m2,
         penalty.other_area_m2,
         performance.propeller_efficiency,
@@ -273,8 +275,9 @@ fn inputs(app: &mut MulabitApp, ui: &mut egui::Ui, project: &Project) {
             egui::Grid::new("performance_inputs")
                 .num_columns(2)
                 .show(ui, |ui| {
-                    let rows: [(&str, f64, std::ops::RangeInclusive<f64>, &str); 6] = [
+                    let rows: [(&str, f64, std::ops::RangeInclusive<f64>, &str); 7] = [
                         (tr("Zuschlag auf den Profil- und Rumpfwiderstand"), 0.5, 0.0..=200.0, " %"),
+                        (tr("Zuschlag auf den induzierten Widerstand"), 0.5, 0.0..=400.0, " %"),
                         (tr("Fahrwerk D/q"), 0.002, 0.0..=5.0, " m²"),
                         (tr("Sonstiges D/q"), 0.002, 0.0..=5.0, " m²"),
                         (tr("Propellerwirkungsgrad"), 0.005, 0.1..=1.0, ""),
@@ -295,7 +298,7 @@ fn inputs(app: &mut MulabitApp, ui: &mut egui::Ui, project: &Project) {
                     }
                 });
             ui.weak(tr(
-                "Feste Fahrwerke eines Flugzeugs von 1360 kg: D/q 0,05 bis 0,36 m² (NACA Report 485). Der Zuschlag deckt Interferenz, Kühlung, Spalte, Leckage und Anbauteile.",
+                "Feste Fahrwerke eines Flugzeugs von 1360 kg: D/q 0,05 bis 0,36 m² (NACA Report 485). Der erste Zuschlag deckt Interferenz, Kühlung, Spalte, Leckage, Anbauteile und turbulente Strömung, der zweite Trimmung und Interferenz, die mit dem Auftrieb wachsen.",
             ));
         });
     egui::CollapsingHeader::new(tr("Reserve und Flugplatz"))
@@ -359,14 +362,15 @@ fn inputs(app: &mut MulabitApp, ui: &mut egui::Ui, project: &Project) {
             .drag_penalty
             .get_or_insert_with(Default::default);
         penalty.fraction = values[0] / 100.0;
-        penalty.landing_gear_area_m2 = values[1];
-        penalty.other_area_m2 = values[2];
+        penalty.induced_fraction = (values[1] > 0.0).then_some(values[1] / 100.0);
+        penalty.landing_gear_area_m2 = values[2];
+        penalty.other_area_m2 = values[3];
         let Some(performance) = p.performance.as_mut() else {
             return false;
         };
-        performance.propeller_efficiency = values[3];
-        performance.fuel_consumption_kg_per_kwh = values[4];
-        performance.cruise_altitude_m = values[5];
+        performance.propeller_efficiency = values[4];
+        performance.fuel_consumption_kg_per_kwh = values[5];
+        performance.cruise_altitude_m = values[6];
         performance.reserve_min = (reserve_min > 0.0).then_some(reserve_min);
         performance.runway = runway;
         performance.propeller = propeller;

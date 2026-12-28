@@ -17,6 +17,8 @@ use crate::project::model::{OptimizerSettings, SensitivityMethod, StackLayer, St
 use std::collections::HashMap;
 use std::sync::atomic::AtomicUsize;
 
+pub(super) mod surrogate;
+
 /// A candidate ply group is screened only in zones with a response
 /// constraint below this reserve factor [-]: a group can only save mass
 /// where a constraint is (nearly) active. Chosen by the port: the
@@ -30,6 +32,12 @@ pub const SCREENING_ACTIVE_RF: f64 = 1.25;
 /// are only as good as the existing groups (no saving, more variables)
 /// out.
 pub const ADMISSION_MARGIN: f64 = 0.1;
+
+/// Score (gain of the candidate over that of the best existing group) of the
+/// first-order evaluation from which a candidate ply group is solved [-]. Chosen
+/// by the port, well below the 1.1 of an admission: the entering ply is a finite
+/// change of the stiffness, whose prediction has an error of second order.
+const ADMISSION_NEAR: f64 = 0.6;
 
 /// Levels of partial taper moves besides the full one (halves, quarters)
 /// [-]. Chosen by the port: a global constraint (tip deflection,
@@ -65,6 +73,16 @@ fn generic_groups(owner: &OwnerPlan) -> Vec<usize> {
     variables.filter(|(_, v)| adds(v)).map(|(i, _)| i).collect()
 }
 
+/// The active variables that move in the continuous stage from the design x:
+/// not the thickness of a core that may be there and is not; there is nothing
+/// between no core and the smallest one.
+pub(super) fn present(owner: &OwnerPlan, active: &[bool], x: &[f64]) -> Vec<bool> {
+    let variables = owner.variables.iter().zip(active).zip(x);
+    variables
+        .map(|((v, active), x)| *active && !(removable_core(v) && *x <= 0.0))
+        .collect()
+}
+
 /// The generic design with `GENERIC_PLIES[levels[z]]` plies in every free group
 /// of zone z: cores to match and of the strongest material, webs where they are.
 fn generic_design(owner: &OwnerPlan, active: &[bool], levels: &[usize]) -> Vec<f64> {
@@ -86,8 +104,38 @@ fn generic_design(owner: &OwnerPlan, active: &[bool], levels: &[usize]) -> Vec<f
             to_grid(v, value)
         })
         .collect();
+    for core in owner.zones.iter().filter_map(|z| z.optional_core.as_ref()) {
+        if let Some(middle) = core.middle.filter(|_| key[core.thickness] > 0) {
+            key[middle] = 0;
+        }
+    }
     plan::repair_taper(owner, &mut key);
     from_key(owner, &key)
+}
+
+/// The generic start of an owner with zones that may get a core: with the core
+/// in all of them and in none of them; the better one counts.
+fn generic_starts(
+    context: &Context,
+    owner: &OwnerPlan,
+    active: &[bool],
+    evaluations: &mut usize,
+) -> Option<(Vec<f64>, Evaluation)> {
+    let first = generic_start(context, owner, active, evaluations);
+    let mut solid = active.to_vec();
+    for core in owner.zones.iter().filter_map(|z| z.optional_core.as_ref()) {
+        solid[core.thickness] = false;
+    }
+    if solid.as_slice() == active {
+        return first;
+    }
+    let second = generic_start(context, owner, &solid, evaluations);
+    let score =
+        |(x, e): &(Vec<f64>, Evaluation)| (e.violation() + owner.row_violation(x), e.mass_kg);
+    match (first, second) {
+        (Some(a), Some(b)) => Some(if better(score(&b), score(&a)) { b } else { a }),
+        (a, b) => a.or(b),
+    }
 }
 
 /// Starting design independent of the entered ply counts. First the lightest
@@ -373,6 +421,13 @@ pub(super) fn sensitivities(
     out
 }
 
+/// Do the webs stand elsewhere in y than in x? Then the panels have another
+/// width, and no record of the one design fits the other.
+fn moves_a_web(owner: &OwnerPlan, x: &[f64], y: &[f64]) -> bool {
+    let mut variables = owner.variables.iter().zip(x.iter().zip(y));
+    variables.any(|(v, (a, b))| matches!(v.kind, VariableKind::WebPosition { .. }) && a != b)
+}
+
 /// Result of a continuous stage.
 pub(super) struct ContinuousRun {
     pub x: Vec<f64>,
@@ -481,6 +536,7 @@ pub(super) fn continuous_stage(
         let linear_rows: Vec<(Vec<f64>, f64)> = owner
             .rows
             .iter()
+            .filter(|r| r.applies(&x))
             .filter_map(|r| {
                 let a = reduce(&r.coefficients);
                 if a.iter().all(|c| *c == 0.0) {
@@ -533,8 +589,14 @@ pub(super) fn continuous_stage(
         for (k, &i) in index.iter().enumerate() {
             candidate[i] = trial[k];
         }
-        // the next base of the sensitivities
-        let evaluation = context.evaluate_with(owner, &candidate, true, PanelSolve::Record);
+        // the next base of the sensitivities; panels far from their limit keep
+        // the prediction from their record
+        let report = current.buckling.clone();
+        let solve = match &report {
+            Some(base) if !moves_a_web(owner, &x, &candidate) => PanelSolve::Decide(base),
+            _ => PanelSolve::Record,
+        };
+        let evaluation = context.evaluate_with(owner, &candidate, true, solve);
         *evaluations += 1;
         let phi_new = merit(owner, &candidate, &evaluation, penalty);
         if phi_new < phi - 1e-12 {
@@ -561,7 +623,8 @@ pub(super) fn continuous_stage(
         }
     }
     current.runs = Vec::new();
-    current.buckling = None;
+    // the panel record stays: the admission predicts the panels of the other
+    // zones from it ([`screen`])
     Ok(ContinuousRun {
         x,
         evaluation: current,
@@ -577,7 +640,9 @@ pub(super) fn continuous_stage(
 /// candidate of a zone with an active constraint is evaluated with one
 /// ply; it is admitted when its gain of ln RF per kg for an active
 /// constraint beats the best existing group of the zone by
-/// [`ADMISSION_MARGIN`] (at most `max_added_groups_per_zone` per zone).
+/// [`ADMISSION_MARGIN`] (at most `max_added_groups_per_zone` per zone). In two
+/// stages: all candidates to first order, then the panels of the zone solved
+/// for the best ones that come near the margin.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn screen(
     context: &Context,
@@ -632,14 +697,12 @@ pub(super) fn screen(
         Some(report) => PanelSolve::Redistributed(report),
         None => PanelSolve::Full,
     };
-    let results = context.evaluate_many_with(owner, &points, true, solve);
-    *evaluations += points.len();
-    let mut scored: Vec<(usize, usize, f64)> = Vec::new();
-    for (&c, e) in candidates.iter().zip(&results) {
+    // zone and score of candidate c, evaluated with one ply
+    let rate = |c: usize, e: &Evaluation| -> Option<(usize, f64)> {
         let z = owner.variables[c].zone.expect("zone of a ply group");
         let dm = e.mass_kg - current.mass_kg;
         if e.failed.is_some() || dm <= 0.0 {
-            continue;
+            return None;
         }
         let mut score: f64 = 0.0;
         for &r in active_responses.iter().filter(|&&r| touches(r, z)) {
@@ -665,8 +728,31 @@ pub(super) fn screen(
             };
             score = score.max(ratio);
         }
-        if score > 1.0 + ADMISSION_MARGIN {
-            scored.push((z, c, score));
+        Some((z, score))
+    };
+    // indices of the candidates to solve
+    let mut near: Vec<usize> = (0..candidates.len()).collect();
+    if let Some(report) = &current.buckling {
+        let solve = PanelSolve::Linearized(report);
+        let results = context.evaluate_many_with(owner, &points, true, solve);
+        *evaluations += points.len();
+        let first: Vec<Option<(usize, f64)>> = candidates
+            .iter()
+            .zip(&results)
+            .map(|(&c, e)| rate(c, e))
+            .collect();
+        near = nearest_candidates(&first, settings.max_added_groups_per_zone as usize + 1);
+        if *evaluations + near.len() > settings.max_evaluations as usize {
+            return Vec::new();
+        }
+    }
+    let solved: Vec<Vec<f64>> = near.iter().map(|&i| points[i].clone()).collect();
+    let results = context.evaluate_many_with(owner, &solved, true, solve);
+    *evaluations += solved.len();
+    let mut scored: Vec<(usize, usize, f64)> = Vec::new();
+    for (&i, e) in near.iter().zip(&results) {
+        if let Some((z, score)) = rate(candidates[i], e).filter(|r| r.1 > 1.0 + ADMISSION_MARGIN) {
+            scored.push((z, candidates[i], score));
         }
     }
     scored.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.1.cmp(&b.1)));
@@ -683,6 +769,25 @@ pub(super) fn screen(
     admitted
 }
 
+/// Indices of the candidates to solve after the first-order evaluation: those
+/// above [`ADMISSION_NEAR`], the best `most` of every zone. `first`: (zone,
+/// score) per candidate, None: no candidate.
+fn nearest_candidates(first: &[Option<(usize, f64)>], most: usize) -> Vec<usize> {
+    let rated = first.iter().enumerate();
+    let mut near: Vec<(usize, usize, f64)> = rated
+        .filter_map(|(i, r)| r.map(|(zone, score)| (i, zone, score)))
+        .filter(|(_, _, score)| *score > ADMISSION_NEAR)
+        .collect();
+    near.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
+    let mut taken: HashMap<usize, usize> = HashMap::new();
+    near.retain(|(_, zone, _)| {
+        let count = taken.entry(*zone).or_default();
+        *count += 1;
+        *count <= most
+    });
+    near.into_iter().map(|(i, _, _)| i).collect()
+}
+
 pub(super) fn from_key(owner: &OwnerPlan, key: &[i64]) -> Vec<f64> {
     owner
         .variables
@@ -697,6 +802,10 @@ pub(super) fn from_key(owner: &OwnerPlan, key: &[i64]) -> Vec<f64> {
 pub(super) fn to_grid(v: &plan::Variable, value: f64) -> i64 {
     let lower = (v.lower / v.step - GRID_TOLERANCE).ceil() as i64;
     let upper = (v.upper / v.step + GRID_TOLERANCE).floor() as i64;
+    if value <= 0.0 && removable_core(v) {
+        // no core; the smallest thickness would bring it back
+        return 0;
+    }
     let k = match v.kind {
         VariableKind::WebPosition { .. } | VariableKind::CoreMaterial { .. } => {
             (value / v.step).round() as i64
@@ -745,6 +854,9 @@ pub(super) struct Discrete<'a, 'b> {
     /// Iterations so far and their limit.
     pub iterations: usize,
     pub max_iterations: usize,
+    /// Evaluate the neighbours too that the model rules out, before the search
+    /// ends ([`OptimizerSettings::confirm_all_neighbours`]).
+    pub confirm_all: bool,
     /// See [`crate::project::buckling::Screen`].
     pub hint: AtomicUsize,
     /// The design the neighbours are predicted from, with its recorded panels.
@@ -1083,7 +1195,10 @@ fn swaps(owner: &OwnerPlan, key: &[i64], movable: &[bool]) -> Vec<Vec<i64>> {
 fn trades(owner: &OwnerPlan, key: &[i64], movable: &[bool]) -> Vec<Vec<i64>> {
     let mut supports: Vec<(Vec<i64>, f64)> = Vec::new();
     for (i, v) in owner.variables.iter().enumerate() {
-        if movable[i] && matches!(v.kind, VariableKind::CoreMaterial { .. }) {
+        if movable[i]
+            && matches!(v.kind, VariableKind::CoreMaterial { .. })
+            && !idle_core_material(owner, key, i)
+        {
             let mut k = key.to_vec();
             k[i] += 1;
             // its mass depends on the thickness: left to the evaluation
@@ -1127,7 +1242,8 @@ const MAX_PLIES_FOR_CORE: i64 = 4;
 /// A sandwich zone as a solid laminate: the core with its adhesive goes, alone
 /// or for plies of one or two groups of the zone (a tapered group: one ply at
 /// every station), as long as the zone gets lighter. No gradient leads there:
-/// a thinner core is always worse until it is gone.
+/// a thinner core bends and crimps more easily until it is gone (on a honeycomb
+/// it only holds the faces better against wrinkling).
 fn solids(owner: &OwnerPlan, key: &[i64], movable: &[bool]) -> Vec<Vec<i64>> {
     let mut list = Vec::new();
     for (c, v) in owner.variables.iter().enumerate() {
@@ -1182,6 +1298,258 @@ fn solids(owner: &OwnerPlan, key: &[i64], movable: &[bool]) -> Vec<Vec<i64>> {
     list
 }
 
+/// The material of a core that is not there: a step of it changes nothing.
+fn idle_core_material(owner: &OwnerPlan, key: &[i64], i: usize) -> bool {
+    let v = &owner.variables[i];
+    matches!(v.kind, VariableKind::CoreMaterial { .. })
+        && owner.variables.iter().zip(key).any(|(core, k)| {
+            *k == 0 && removable_core(core) && core.zone == v.zone && core.layers == v.layers
+        })
+}
+
+/// Ratio of two neighbouring core thicknesses tried for a new core [-], from
+/// the smallest to the largest allowed one. Chosen by the port: about half of
+/// the step is left to the single steps of the search that follow.
+const NEW_CORE_THICKNESS_RATIO: f64 = 1.5;
+
+/// The designs with a new core in a solid zone for one core material and
+/// thickness: all plies kept first, then one ply less at a time.
+pub(super) struct NewCore {
+    pub designs: Vec<Vec<i64>>,
+    /// Mass above the solid design [kg].
+    pub masses: Vec<f64>,
+}
+
+/// Sandwich designs of a solid zone that may get a core and has none
+/// ([`plan::OptionalCore`]). The plies go one by one, always from the group
+/// with the most plies (a tapered group: one ply at every station; of equal
+/// ones the heavier), as long as the rows hold: this keeps the faces alike.
+pub(super) fn new_cores(
+    owner: &OwnerPlan,
+    core: &plan::OptionalCore,
+    key: &[i64],
+    movable: &[bool],
+) -> Vec<NewCore> {
+    let thickness = &owner.variables[core.thickness];
+    let Some(z) = thickness.zone else {
+        return Vec::new();
+    };
+    let area = owner.zones[z].area_m2 * thickness.layers.len() as f64;
+    // the plies of the faces: from the entered ones down
+    let mut faces = key.to_vec();
+    faces[core.thickness] = to_grid(thickness, thickness.lower);
+    if let Some(middle) = core.middle {
+        faces[middle] = 0;
+    }
+    if let Some(inner) = core.inner_face {
+        faces[inner] = faces[inner].max(1);
+    }
+    let mut groups: Vec<(Vec<usize>, f64)> = sizing(owner, movable)
+        .filter(|(i, _)| {
+            let v = &owner.variables[*i];
+            v.zone == Some(z) && matches!(v.kind, VariableKind::Plies { .. })
+        })
+        .map(|(i, mass)| (vec![i], mass))
+        .collect();
+    for taper in owner.tapers.iter().filter(|t| t.zone == z) {
+        let range = taper.first_variable..taper.first_variable + owner.stations_m.len();
+        if range.clone().all(|i| movable[i]) {
+            let mass = range.clone().map(|i| owner.variables[i].unit_mass_kg).sum();
+            groups.push((range.collect(), mass));
+        }
+    }
+    let rows = |k: &[i64]| owner.row_violation(&from_key(owner, k));
+    let mut chain = vec![faces];
+    loop {
+        let last = chain.last().expect("the entered plies");
+        let violation = rows(last);
+        let plies = |g: &[usize]| g.iter().map(|&i| last[i]).max().unwrap_or(0);
+        let next = groups
+            .iter()
+            .filter_map(|(group, mass)| {
+                let mut k = last.clone();
+                for &i in group {
+                    let one_less = (k[i] - 1) as f64 * owner.variables[i].step;
+                    if one_less >= owner.variables[i].lower - GRID_TOLERANCE {
+                        k[i] -= 1;
+                    }
+                }
+                plan::repair_taper(owner, &mut k);
+                let allowed = k != *last && rows(&k) <= violation + VIOLATION_NOISE;
+                allowed.then(|| (plies(group), *mass, k))
+            })
+            // the first of equal ones
+            .reduce(|a, b| if (b.0, b.1) > (a.0, a.1) { b } else { a });
+        match next {
+            Some((_, _, k)) => chain.push(k),
+            None => break,
+        }
+    }
+    let mut thicknesses = Vec::new();
+    let mut value = thickness.lower;
+    while value < thickness.upper {
+        thicknesses.push(to_grid(thickness, value));
+        value *= NEW_CORE_THICKNESS_RATIO;
+    }
+    thicknesses.push(to_grid(thickness, thickness.upper));
+    thicknesses.dedup();
+    let materials: Vec<Option<i64>> = match core.material.filter(|&m| movable[m]) {
+        Some(_) => (0..core.masses.len() as i64).map(Some).collect(),
+        None => vec![None],
+    };
+    let mut list = Vec::new();
+    for material in materials {
+        let entered = core.material.map_or(0, |m| key[m]);
+        let index = material.unwrap_or(entered);
+        let (density, glue) = core.masses[index as usize];
+        for &t in &thicknesses {
+            // [kg/m^3] * [mm] / 1000 = [kg/m^2]
+            let core_mass = area * (density * t as f64 * thickness.step / 1000.0 + glue);
+            let designs: Vec<Vec<i64>> = chain
+                .iter()
+                .map(|faces| {
+                    let mut k = faces.clone();
+                    k[core.thickness] = t;
+                    if let Some(m) = core.material {
+                        k[m] = index;
+                    }
+                    k
+                })
+                .collect();
+            let plies = |k: &[i64]| -> f64 {
+                let variables = owner.variables.iter().enumerate();
+                variables
+                    .filter(|(i, v)| *i != core.thickness && v.zone == Some(z))
+                    .map(|(i, v)| (k[i] - key[i]) as f64 * v.step * v.unit_mass_kg)
+                    .sum()
+            };
+            let masses = designs.iter().map(|k| core_mass + plies(k)).collect();
+            list.push(NewCore { designs, masses });
+        }
+    }
+    list
+}
+
+/// A sandwich in place of a switched-on solid zone, the counterpart of
+/// [`solids`]: for every core material and a ladder of thicknesses the fewest
+/// plies that hold (bisection: fewer plies are taken as weaker), of these the
+/// best one. From a feasible design only lighter ones count; from another one
+/// those that make the zone hold, for a zone that violates a constraint or
+/// where a constraint of the whole component does. If none holds the one
+/// nearest to it. Returns the design and whether every look was within the
+/// evaluation limit.
+fn open_core(discrete: &mut Discrete, key: &[i64], movable: &[bool]) -> (Option<Vec<i64>>, bool) {
+    let owner = discrete.owner;
+    let Some(current) = discrete.score(key) else {
+        return (None, true);
+    };
+    let feasible = current.0 <= VIOLATION_NOISE;
+    let zone_violation = |e: &Evaluation, z: usize| -> f64 {
+        let own = |id: ConstraintId| id.zone().is_none_or(|zone| zone == z);
+        let values = e.constraints().into_iter().filter(|(id, _)| own(*id));
+        values.map(|(_, g)| (-g).max(0.0)).sum()
+    };
+    let mut complete = true;
+    let mut found: Option<(Vec<i64>, (f64, f64))> = None;
+    for (z, zone) in owner.zones.iter().enumerate() {
+        let Some(core) = &zone.optional_core else {
+            continue;
+        };
+        if key[core.thickness] > 0 || !movable[core.thickness] {
+            continue;
+        }
+        let before = discrete
+            .cache
+            .get(key)
+            .map_or(0.0, |e| zone_violation(e, z));
+        if !feasible && before <= VIOLATION_NOISE {
+            continue;
+        }
+        let columns = new_cores(owner, core, key, movable);
+        // per column the range of ply steps still open: `strong` holds
+        let mut open: Vec<(usize, usize, usize)> = Vec::new();
+        let look = |discrete: &mut Discrete, keys: &[Vec<i64>]| {
+            if feasible {
+                discrete.screen(key, keys)
+            } else {
+                discrete.ensure(keys)
+            }
+        };
+        let holds = |discrete: &Discrete, k: &[i64]| {
+            let improves = discrete.score(k).is_some_and(|s| better(s, current));
+            let own = discrete.cache.get(k).map(|e| zone_violation(e, z));
+            improves && (feasible || own.is_some_and(|v| v <= VIOLATION_NOISE))
+        };
+        let mut first = Vec::new();
+        for (c, column) in columns.iter().enumerate() {
+            // the most plies that can win
+            let start = column.masses.iter().position(|m| !feasible || *m < 0.0);
+            if let Some(start) = start {
+                first.push((c, start));
+            }
+        }
+        let keys: Vec<Vec<i64>> = first
+            .iter()
+            .map(|&(c, r)| columns[c].designs[r].clone())
+            .collect();
+        complete &= look(discrete, &keys);
+        for &(c, r) in &first {
+            if holds(discrete, &columns[c].designs[r]) {
+                open.push((c, r, columns[c].designs.len()));
+            }
+        }
+        if open.is_empty() && !feasible {
+            // nothing makes the zone hold: the nearest
+            for k in keys {
+                let Some(s) = discrete.score(&k) else {
+                    continue;
+                };
+                if better(s, current) && found.as_ref().is_none_or(|f| better(s, f.1)) {
+                    found = Some((k, s));
+                }
+            }
+            continue;
+        }
+        while open.iter().any(|(_, strong, weak)| strong + 1 < *weak) {
+            // a column that cannot become the lightest one is left
+            let lightest = open.iter().map(|&(c, strong, _)| columns[c].masses[strong]);
+            let lightest = lightest.fold(f64::INFINITY, f64::min);
+            open.retain(|&(c, _, weak)| columns[c].masses[weak - 1] <= lightest);
+            let middle = |&(_, strong, weak): &(usize, usize, usize)| (strong + weak) / 2;
+            let keys: Vec<Vec<i64>> = open
+                .iter()
+                .filter(|(_, strong, weak)| strong + 1 < *weak)
+                .map(|entry| columns[entry.0].designs[middle(entry)].clone())
+                .collect();
+            complete &= look(discrete, &keys);
+            for entry in &mut open {
+                if entry.1 + 1 < entry.2 {
+                    let at = middle(entry);
+                    if holds(discrete, &columns[entry.0].designs[at]) {
+                        entry.1 = at;
+                    } else {
+                        entry.2 = at;
+                    }
+                }
+            }
+        }
+        // the lightest of the zone; the lightest zone (feasible) or the
+        // largest repair (not feasible) goes first
+        let best = open
+            .iter()
+            .min_by(|a, b| columns[a.0].masses[a.1].total_cmp(&columns[b.0].masses[b.1]));
+        if let Some(&(c, r, _)) = best {
+            let k = columns[c].designs[r].clone();
+            if let Some(s) = discrete.score(&k) {
+                if found.as_ref().is_none_or(|f| better(s, f.1)) {
+                    found = Some((k, s));
+                }
+            }
+        }
+    }
+    (found.map(|(k, _)| k), complete)
+}
+
 /// Neighbours of the discrete search evaluated at a time, in the order of
 /// their prediction ([`Discrete::rank`]); the search goes on with the next
 /// chunk only if none of them improves. Chosen by the port: the best
@@ -1232,7 +1600,23 @@ pub(super) fn discrete_stage(
             *stop = StopReason::EvaluationLimit;
             return Ok(key);
         }
+        // many steps at a time first; the single steps, swaps and trades go on
+        // from there
+        let mut watch = surrogate::Watch {
+            observer: &mut *observer,
+            total_evaluations,
+        };
+        let descent = surrogate::integer_descent(discrete, key, movable, goal, &mut watch)?;
+        key = descent.key;
+        let mut model = descent.model;
+        if descent.stop != StopReason::Converged {
+            *stop = descent.stop;
+            return Ok(key);
+        }
+        // the last pass with nothing ruled out ([`Discrete::confirm_all`])
+        let mut confirming = false;
         loop {
+            let mut ruled_out = 0;
             let current = discrete.score(&key).expect("evaluated");
             if goal == Goal::Feasible && current.0 <= VIOLATION_NOISE {
                 return Ok(key);
@@ -1263,6 +1647,7 @@ pub(super) fn discrete_stage(
                 })
                 .flat_map(|i| [-1, 1].map(|d| (i, d)))
                 .filter(|&(i, d)| !(feasible && heavier(i, d)))
+                .filter(|&(i, _)| !idle_core_material(owner, &key, i))
                 .map(|(i, d)| {
                     let mut k = key.clone();
                     k[i] += d;
@@ -1270,10 +1655,21 @@ pub(super) fn discrete_stage(
                 })
                 .filter(|(_, k)| in_bounds(owner, k))
                 .collect();
+            // evaluated for the model already, with the panels of the other
+            // zones predicted: rejected there as in the screening
+            let known = model
+                .as_ref()
+                .filter(|m| feasible && !confirming && m.is_at(&key));
+            let (singles, rejected): (Vec<_>, Vec<_>) = singles.into_iter().partition(|(_, k)| {
+                known
+                    .and_then(|m| m.violation_of(k))
+                    .is_none_or(|v| v <= surrogate::REJECTED)
+            });
+            ruled_out += rejected.len();
             let keys: Vec<Vec<i64>> = singles.iter().map(|(_, k)| k.clone()).collect();
             // the most promising first, a chunk at a time, until one improves
             // (a repair: the best of that chunk per added mass); a local
-            // minimum is still confirmed on all of them
+            // minimum is still confirmed on all that the model lets through
             let mut complete = true;
             let order = discrete.rank(&key, &keys, goal);
             for chunk in order.chunks(RANK_CHUNK) {
@@ -1338,15 +1734,40 @@ pub(super) fn discrete_stage(
                     }
                 }
             }
+            if best.is_none() && complete {
+                // a core in a solid zone where it is switched on
+                let (opened, all) = open_core(discrete, &key, movable);
+                complete = all;
+                best = opened.and_then(|k| discrete.score(&k).map(|s| (k, s)));
+            }
             if best.is_none() && complete && current.0 <= VIOLATION_NOISE {
                 // a solid laminate in place of a sandwich, swaps of one step
                 // of a heavy variable for a lighter one, then the trades for
                 // more support
-                for list in [
-                    solids(owner, &key, movable),
-                    swaps(owner, &key, movable),
-                    trades(owner, &key, movable),
+                for (list, filtered) in [
+                    (solids(owner, &key, movable), false),
+                    (swaps(owner, &key, movable), true),
+                    (trades(owner, &key, movable), true),
                 ] {
+                    let mut list = list;
+                    if filtered && !confirming {
+                        // a model only where it costs less than it can save
+                        let at_hand = model.as_ref().is_some_and(|m| m.is_at(&key));
+                        if !at_hand && list.len() > surrogate::model_cost(owner, &key, movable) {
+                            let mut watch = surrogate::Watch {
+                                observer: &mut *observer,
+                                total_evaluations,
+                            };
+                            model = surrogate::Model::new(discrete, &key, movable, &mut watch)?;
+                        }
+                        if let Some(m) = model.as_ref().filter(|m| m.is_at(&key)) {
+                            let before = list.len();
+                            list.retain(|k| {
+                                m.violation_of(k).is_none_or(|v| v <= surrogate::RULED_OUT)
+                            });
+                            ruled_out += before - list.len();
+                        }
+                    }
                     complete = look(discrete, &list);
                     for k in &list {
                         let Some(s) = discrete.score(k) else { continue };
@@ -1374,8 +1795,13 @@ pub(super) fn discrete_stage(
             if !observer(&progress) {
                 return Err("Optimierung abgebrochen".into());
             }
+            if best.is_none() && complete && ruled_out > 0 && discrete.confirm_all {
+                confirming = true;
+                continue;
+            }
             match best {
                 Some((k, s)) => {
+                    confirming = false;
                     // pattern move: repeat the accepted change while it
                     // keeps improving (one evaluation per repetition)
                     let delta: Vec<i64> = k.iter().zip(&key).map(|(a, b)| a - b).collect();
@@ -1559,9 +1985,11 @@ fn reasons(
 
 /// What stops one step less of every variable (web positions: one step
 /// either way; tapers: one ply less at every station), per zone, per web
-/// and per taper.
+/// and per taper. Where the design itself was evaluated with its panels
+/// recorded, the neighbours keep the predictions of the panels far from their
+/// limit; every panel named here is solved ([`PanelSolve::Explain`]).
 #[allow(clippy::type_complexity)]
-fn governing(
+pub(super) fn governing(
     discrete: &mut Discrete,
     key: &[i64],
     movable: &[bool],
@@ -1575,6 +2003,10 @@ fn governing(
     let mut neighbours: Vec<(Option<usize>, Vec<i64>, &'static str)> = Vec::new();
     for (i, v) in owner.variables.iter().enumerate() {
         if !movable[i] || matches!(v.kind, VariableKind::Taper { .. }) {
+            continue;
+        }
+        // a core that is not there has no step less
+        if removable_core(v) && key[i] == 0 || idle_core_material(owner, key, i) {
             continue;
         }
         let mut down = key.to_vec();
@@ -1605,6 +2037,28 @@ fn governing(
         .collect();
     // the neighbours of the result are evaluated beyond `max_evaluations`
     // (the report needs them; at most two per variable and one per taper)
+    let recorded = discrete.cache.get(key).and_then(|e| e.buckling.clone());
+    if let Some(base) = recorded.as_deref() {
+        let x = from_key(owner, key);
+        let points: Vec<(&Vec<i64>, Vec<f64>)> = keys
+            .iter()
+            .map(|k| (k, from_key(owner, k)))
+            .filter(|(_, y)| !moves_a_web(owner, &x, y))
+            .collect();
+        let designs: Vec<Vec<f64>> = points.iter().map(|(_, y)| y.clone()).collect();
+        let solve = PanelSolve::Explain(base);
+        let context = discrete.context;
+        let results = context.evaluate_many_with(owner, &designs, false, solve);
+        discrete.evaluations += results.len();
+        // what holds is solved completely: here, or with several environments
+        // in all of them afterwards ([`explain`])
+        let several = context.base.environments.is_some();
+        for ((k, _), e) in points.into_iter().zip(results) {
+            if several || e.violation() > VIOLATION_NOISE {
+                discrete.cache.insert(k.clone(), e);
+            }
+        }
+    }
     discrete.limit = discrete.limit.max(discrete.evaluations + keys.len());
     discrete.ensure(&keys);
     let mut zones: Vec<(Option<Governing>, Vec<String>)> =
@@ -1748,6 +2202,12 @@ pub(super) fn optimize_owner(
         .iter()
         .map(|v| !v.kind.continuous() && free(v))
         .collect();
+    // the ply that would be the inner face of a new sandwich
+    for zone in owner.zones.iter().filter_map(|z| z.optional_core.as_ref()) {
+        if let Some(inner) = zone.inner_face {
+            active[inner] = active[zone.thickness] && free(&owner.variables[inner]);
+        }
+    }
     if !active.iter().chain(&categorical).any(|a| *a) {
         let mut evaluation = initial.clone();
         evaluation.runs = Vec::new();
@@ -1793,6 +2253,7 @@ pub(super) fn optimize_owner(
         limit: settings.max_evaluations as usize,
         iterations: 0,
         max_iterations: settings.max_search_iterations as usize,
+        confirm_all: settings.confirm_all_neighbours,
         hint: AtomicUsize::new(0),
         base: None,
         gradient: resume.and_then(|r| r.sensitivity.clone()),
@@ -1803,7 +2264,7 @@ pub(super) fn optimize_owner(
     let mut from = match resume {
         None => match settings.start {
             StartDesign::Input => None,
-            StartDesign::Generic => generic_start(context, owner, &active, &mut evaluations),
+            StartDesign::Generic => generic_starts(context, owner, &active, &mut evaluations),
         }
         .or_else(|| Some((x0, initial.clone()))),
         Some(r)
@@ -1823,16 +2284,41 @@ pub(super) fn optimize_owner(
     let mut move_steps = resume.map_or(INITIAL_MOVE_STEPS, |r| r.move_steps);
     let mut state = resume.map(|r| r.state.clone());
     let mut relaxed = resume.map(|r| (r.relaxed.clone(), r.continuous_stop, r.mass_continuous_kg));
+    let movable: Vec<bool> = active
+        .iter()
+        .zip(&categorical)
+        .map(|(a, c)| *a || *c)
+        .collect();
+    let optional = owner.zones.iter().any(|z| z.optional_core.is_some());
+    if optional && resume.is_none() && settings.start == StartDesign::Input {
+        // a solid zone that does not hold gets its core first: otherwise the
+        // continuous stage, which cannot see it, piles up plies
+        let mut key = reference.clone();
+        discrete.ensure(std::slice::from_ref(&key));
+        while discrete.score(&key).is_some_and(|s| s.0 > VIOLATION_NOISE) {
+            let (Some(next), _) = open_core(&mut discrete, &key, &movable) else {
+                break;
+            };
+            key = next;
+        }
+        if key != reference {
+            let x = from_key(owner, &key);
+            let evaluation = discrete.cache.get(&key).cloned();
+            from = evaluation.map(|e| (x, e));
+        }
+        evaluations += std::mem::take(&mut discrete.evaluations);
+    }
     let mut restarts = 0;
     let (key, discrete_stop, movable) = loop {
         if let Some((x, evaluation)) = from.take() {
+            let mut active_now = present(owner, &active, &x);
             let mut run = continuous_stage(
                 context,
                 owner,
                 &x,
                 &evaluation,
                 settings,
-                &active,
+                &active_now,
                 iterations,
                 move_steps,
                 state.take(),
@@ -1850,7 +2336,7 @@ pub(super) fn optimize_owner(
                         owner,
                         &run.x,
                         &run.evaluation,
-                        &active,
+                        &active_now,
                         settings.sensitivities,
                         &mut evaluations,
                     ),
@@ -1861,7 +2347,7 @@ pub(super) fn optimize_owner(
                     &run.x,
                     &run.evaluation,
                     &sensitivity,
-                    &active,
+                    &active_now,
                     settings,
                     &mut evaluations,
                 );
@@ -1870,6 +2356,7 @@ pub(super) fn optimize_owner(
                 if !admitted.is_empty() {
                     for &c in &admitted {
                         active[c] = true;
+                        active_now[c] = true;
                     }
                     run = continuous_stage(
                         context,
@@ -1877,7 +2364,7 @@ pub(super) fn optimize_owner(
                         &run.x.clone(),
                         &run.evaluation.clone(),
                         settings,
-                        &active,
+                        &active_now,
                         iterations,
                         INITIAL_MOVE_STEPS,
                         None,
@@ -1997,9 +2484,10 @@ pub(super) fn optimize_owner(
 
 /// Load update of one owner: `context` carries the loads of the optimized
 /// project. The design is evaluated again; when it was feasible under the
-/// loads it was sized with and violates a constraint now, the discrete
-/// search repairs it from there (at most [`LOAD_UPDATE_EVALUATIONS`]
-/// evaluations). Returns whether the design changed.
+/// loads it was sized with and violates a constraint now, it is repaired from
+/// there: with the model of the violated environment, and if its design does not
+/// hold in all of them, with the discrete search step by step (at most
+/// [`LOAD_UPDATE_EVALUATIONS`] evaluations). Returns whether the design changed.
 pub(super) fn update_loads(
     context: &Context,
     owner: &OwnerPlan,
@@ -2025,15 +2513,63 @@ pub(super) fn update_loads(
         .zip(&run.x)
         .map(|(v, value)| to_grid(v, *value))
         .collect();
+    // many steps at a time in the environment that is violated; what comes out
+    // has to hold in all of them
+    let mut owner_there = owner.clone();
+    owner_there.environment = current.environment;
+    let single = context.in_one_environment();
+    let mut there = Discrete {
+        context: &single,
+        owner: &owner_there,
+        cache: HashMap::new(),
+        evaluations: 0,
+        // one left for the check
+        limit: LOAD_UPDATE_EVALUATIONS - 1,
+        iterations: 0,
+        max_iterations: usize::MAX,
+        confirm_all: false,
+        hint: AtomicUsize::new(0),
+        base: None,
+        gradient: None,
+    };
+    there.ensure(std::slice::from_ref(&start));
+    let mut watch = surrogate::Watch {
+        observer: &mut *observer,
+        total_evaluations: *total_evaluations,
+    };
+    let descent = surrogate::integer_descent(
+        &mut there,
+        start.clone(),
+        &run.movable,
+        Goal::Feasible,
+        &mut watch,
+    )?;
+    let mut spent = there.evaluations;
+    run.search_iterations += there.iterations;
+    let repaired = (descent.key != start).then(|| {
+        spent += 1;
+        let x = from_key(owner, &descent.key);
+        (context.evaluate(owner, &x, false), x)
+    });
+    run.evaluations += spent;
+    *total_evaluations += spent;
+    if let Some((evaluation, x)) = repaired {
+        if evaluation.violation() + owner.row_violation(&x) <= VIOLATION_NOISE {
+            run.evaluation = evaluation;
+            run.x = x;
+            return Ok(true);
+        }
+    }
     let mut discrete = Discrete {
         context,
         owner,
         cache: HashMap::from([(start.clone(), current)]),
         evaluations: 0,
-        limit: LOAD_UPDATE_EVALUATIONS,
+        limit: LOAD_UPDATE_EVALUATIONS - spent,
         iterations: 0,
         // bounded by the evaluations
         max_iterations: usize::MAX,
+        confirm_all: false,
         hint: AtomicUsize::new(0),
         base: None,
         gradient: run.sensitivity.clone(),
@@ -2093,6 +2629,7 @@ pub(super) fn explain(
             limit: usize::MAX,
             iterations: 0,
             max_iterations: 0,
+            confirm_all: false,
             hint: AtomicUsize::new(0),
             base: None,
             gradient: None,
@@ -2102,6 +2639,12 @@ pub(super) fn explain(
             discrete
                 .cache
                 .retain(|k, e| *k != key && e.violation() > VIOLATION_NOISE);
+        } else {
+            // recorded: the neighbours are predicted from it
+            let evaluation =
+                context.evaluate_with(owner, &from_key(owner, &key), false, PanelSolve::Record);
+            discrete.evaluations += 1;
+            discrete.cache.insert(key.clone(), evaluation);
         }
         discrete.ensure(std::slice::from_ref(&key));
         (run.governing, run.web_details, run.taper_details) =
@@ -2115,6 +2658,24 @@ pub(super) fn explain(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The admission solves the best candidates of every zone that come near
+    /// the margin to first order, in the order of their score.
+    #[test]
+    fn only_the_nearest_candidates_are_solved() {
+        let first = [
+            Some((0, 0.2)),
+            Some((0, 1.3)),
+            None,
+            Some((1, 0.7)),
+            Some((0, 0.9)),
+            Some((0, 1.3)),
+            Some((0, f64::INFINITY)),
+        ];
+        assert_eq!(nearest_candidates(&first, 3), [6, 1, 5, 3]);
+        assert_eq!(nearest_candidates(&first, 1), [6, 3]);
+        assert!(nearest_candidates(&[None, Some((0, ADMISSION_NEAR))], 3).is_empty());
+    }
 
     /// Repair steps from a design with violation 0.10 and mass 20 kg.
     #[test]

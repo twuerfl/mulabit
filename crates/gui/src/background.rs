@@ -8,6 +8,7 @@ use crate::app::MulabitApp;
 use crate::i18n::tr;
 use crate::trf;
 use crate::views::aircraft::ProjectState;
+use mulabit_core::project::Project;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
@@ -27,6 +28,21 @@ pub enum LoadKind {
     Reload(Option<Message>),
     /// Changed in the GUI, not saved: page and component stay.
     Recompute,
+    /// From the start form: written to its file once it is computed, then as
+    /// opened.
+    New(Box<Project>),
+}
+
+/// What a file dialog asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathChoice {
+    /// An existing file.
+    Open,
+    /// A folder.
+    Folder,
+    /// The file to write to; the dialog asks before an existing one is
+    /// replaced.
+    Save,
 }
 
 /// What happens with a finished job.
@@ -115,6 +131,7 @@ impl MulabitApp {
         let file = path.to_path_buf();
         let changed = match (&kind, &self.project) {
             (LoadKind::Recompute, Some(state)) => Some(state.built.input_project().clone()),
+            (LoadKind::New(project), _) => Some((**project).clone()),
             _ => None,
         };
         match run(self.background.window.as_ref(), move || match changed {
@@ -135,19 +152,17 @@ impl MulabitApp {
         }
     }
 
-    /// Lets the user choose a file (or folder) and calls `then` with it.
+    /// Lets the user choose a path and calls `then` with it.
     pub(crate) fn choose_path(
         &mut self,
         dialog: rfd::FileDialog,
-        folder: bool,
+        choice: PathChoice,
         then: fn(&mut MulabitApp, &Path),
     ) {
-        match run(self.background.window.as_ref(), move || {
-            if folder {
-                dialog.pick_folder()
-            } else {
-                dialog.pick_file()
-            }
+        match run(self.background.window.as_ref(), move || match choice {
+            PathChoice::Open => dialog.pick_file(),
+            PathChoice::Folder => dialog.pick_folder(),
+            PathChoice::Save => dialog.save_file(),
         }) {
             Ok(result) => {
                 self.background.pending = Some(Pending {
@@ -321,6 +336,42 @@ mod tests {
         assert_eq!(app.project.as_ref().unwrap().active_deck, Some(1));
         assert_eq!(app.persistent.nav, crate::app::Nav::Layup);
         assert_eq!(app.message, Some(("fertig".into(), false)));
+    }
+
+    /// A new project is computed in the background and written afterwards; if
+    /// it cannot be written, form and opened project stay.
+    #[test]
+    fn new_project_is_written_once_computed() {
+        use mulabit_core::project::new_project::{create, StartValues, Template};
+        let dir = std::env::temp_dir().join(format!("mulabit-gui-new-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let ctx = egui::Context::default();
+        let mut app = with_window(&ctx);
+        app.open_path(&example("legacy/LEGACY_PROJECT.json"));
+        wait(&ctx, &mut app);
+        let legacy = name(&app);
+        let mut values = StartValues::preset(Template::Varieze, 7.0, 500.0);
+        (values.name, values.file_stem) = ("Tourer".into(), "tourer".into());
+        let project = create(&values).unwrap();
+
+        app.open_new_project_form();
+        let no_folder = dir.join("missing").join("tourer.json");
+        app.load_project(&no_folder, LoadKind::New(Box::new(project.clone())));
+        wait(&ctx, &mut app);
+        assert!(app.new_project.is_some() && !no_folder.exists());
+        assert_eq!(name(&app), legacy);
+
+        let file = dir.join("tourer.json");
+        app.load_project(&file, LoadKind::New(Box::new(project.clone())));
+        assert!(app.background.waiting() && !file.exists());
+        wait(&ctx, &mut app);
+        assert!(app.new_project.is_none() && !app.project_dirty());
+        assert_eq!(name(&app), "Tourer");
+        let text = std::fs::read_to_string(&file).unwrap();
+        let written = mulabit_core::project::from_json(&text).unwrap();
+        assert_eq!(written, project);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// An optimization belongs to its project: another project drops it
@@ -579,6 +630,449 @@ mod tests {
                 app.edit_geometry(&item, field, value + 0.01);
                 frame(&ctx, &mut app);
                 assert!(app.project_editor.outdated, "{key:?}");
+            }
+        }
+    }
+
+    /// Material data sets and environments: the message of the core stands at
+    /// its field (one more visible text), undo gives the project back, and the
+    /// changed values are in the results after computing.
+    #[test]
+    fn data_set_and_environment_are_edited() {
+        use crate::app::Nav;
+        use crate::views::conditions::Selection;
+        use mulabit_core::project::condition_edit::{self as edit, EnvironmentEdit, MaterialRef};
+        let ctx = egui::Context::default();
+        let mut app = with_window(&ctx);
+        app.open_path(&example("legacy/LEGACY_PROJECT.json"));
+        wait(&ctx, &mut app);
+        app.persistent.nav = Nav::Materials;
+        app.conditions.active = true;
+        let texts = |app: &mut MulabitApp| -> Vec<String> {
+            let mut found = Vec::new();
+            for _ in 0..3 {
+                let output = ctx.run_ui(egui::RawInput::default(), |ui| app.draw(ui));
+                found = output
+                    .shapes
+                    .iter()
+                    .filter_map(|s| match &s.shape {
+                        egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+                        _ => None,
+                    })
+                    .collect();
+            }
+            found
+        };
+        let shows = |list: &[String], text: &str| list.iter().any(|t| t.contains(text));
+        assert!(!shows(&texts(&mut app), "E1 [MPa]"), "values after a click");
+        let ply = MaterialRef::Ply(0);
+        app.conditions.selection = Some(Selection::DataSet(ply, Some(0)));
+        let drawn = texts(&mut app);
+        assert!(shows(&drawn, "E1 [MPa]") && !shows(&drawn, "must be > 0"));
+        let original = app.computed_project().unwrap().clone();
+        app.edit_project(None, |p| edit::set_value(p, ply, Some(0), "e1_mpa", 0.0));
+        assert!(shows(&texts(&mut app), "must be > 0"));
+        app.undo_project(true);
+        assert!(!app.project_editor.outdated);
+
+        // a fault without a field on this page blocks the computation: named
+        app.edit_project(None, |p| {
+            p.laminates.as_mut().unwrap().stacks[0].layers.clear();
+            true
+        });
+        assert!(shows(&texts(&mut app), "laminates.stacks[0].layers: "));
+        app.undo_project(true);
+
+        // a load case that does not exist: found by the computation
+        app.conditions.selection = Some(Selection::Environment(1));
+        let cases = EnvironmentEdit::LoadCases(vec!["99.999".into()]);
+        app.edit_project(None, |p| edit::edit_environment(p, 1, &cases));
+        app.recompute_project();
+        wait(&ctx, &mut app);
+        assert!(app.project_editor.error.is_some());
+        assert!(shows(&texts(&mut app), "kein Lastfall"));
+        app.undo_project(true);
+        let project = |app: &MulabitApp| {
+            let state = app.project.as_ref().unwrap();
+            state.built.input_project().clone()
+        };
+        assert_eq!(project(&app), original);
+
+        // one environment less is computed
+        app.edit_project(None, |p| edit::remove_environment(p, 1));
+        app.recompute_project();
+        wait(&ctx, &mut app);
+        assert_eq!(app.project_editor.error, None);
+        let count = app.project.as_ref().unwrap().run.environments.len();
+        assert_eq!(count, original.environments.len() - 1);
+    }
+
+    /// Library entries come in as one step: other unsaved changes and the
+    /// steps before stay, the file is written only by saving; nothing comes in
+    /// while a result of the optimizer waits.
+    #[test]
+    fn library_import_is_a_normal_edit() {
+        use crate::app::Nav;
+        use mulabit_core::project::layup_edit::StackEdit;
+        use mulabit_core::project::library::EntryKind;
+        use mulabit_core::project::{layup, optimizer};
+        let dir = std::env::temp_dir().join(format!("mulabit-import-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("project.json");
+        std::fs::copy(example("legacy/LEGACY_PROJECT.json"), &file).unwrap();
+        let written = std::fs::read(&file).unwrap();
+        let ctx = egui::Context::default();
+        let mut app = with_window(&ctx);
+        app.open_path(&file);
+        wait(&ctx, &mut app);
+        app.persistent.nav = Nav::Library;
+        frame(&ctx, &mut app);
+        let project = |app: &MulabitApp| {
+            let state = app.project.as_ref().unwrap();
+            state.built.input_project().clone()
+        };
+        let original = project(&app);
+        let layers = &original.laminates.as_ref().unwrap().stacks[0].layers;
+        let layer = layers.iter().position(|l| l.count.is_some()).unwrap();
+        app.edit_stack("wing", "box_skin", &StackEdit::Count { layer, count: 9 });
+        let edited = project(&app);
+        assert_ne!(edited, original);
+
+        let stack = "wing_skin_glass_sandwich";
+        let check = |app: &mut MulabitApp| {
+            let key = (0, EntryKind::Stack, stack.to_string());
+            app.library.checked.insert(key);
+        };
+        check(&mut app);
+
+        // a result that waits: locked, with the reason
+        // (every zone but one kept: the result counts here, not the search)
+        let keys = layup::zone_owners(&original)
+            .iter()
+            .flat_map(|o| o.zones.iter().map(move |z| format!("{}/{}", o.key, z.name)))
+            .filter(|key| key != "vertical_tail/rudder/skin")
+            .collect();
+        let mut searched = original.clone();
+        let settings = searched.optimizer.get_or_insert_with(Default::default);
+        settings.fixed_zones = keys;
+        let result = optimizer::optimize(&searched, "project.json", &mut |_| true);
+        app.optimizer.result = Some(Ok(result.unwrap()));
+        frame(&ctx, &mut app);
+        app.import_library_entries();
+        assert_eq!(project(&app), edited);
+        assert_eq!(app.library.checked.len(), 1, "still checked");
+        let reason = app.project_locked().unwrap().to_string();
+        assert_eq!(app.message, Some((reason, true)));
+        app.optimizer.discard();
+
+        app.import_library_entries();
+        assert!(!app.background.waiting(), "not read again");
+        let imported = project(&app);
+        let laminates = imported.laminates.as_ref().unwrap();
+        assert!(laminates.stacks.iter().any(|s| s.name == stack));
+        for name in ["gf_fabric_7781_300", "pvc_h60"] {
+            let mut plies = laminates.ply_materials.iter().map(|p| &p.name);
+            let mut cores = laminates.core_materials.iter().map(|c| &c.name);
+            assert!(plies.any(|n| n == name) || cores.any(|n| n == name));
+        }
+        assert!(app.library.checked.is_empty());
+        assert!(app.project_dirty() && app.project_editor.outdated);
+        assert_eq!(std::fs::read(&file).unwrap(), written, "not saved yet");
+        frame(&ctx, &mut app);
+
+        // a second import finds everything: no step
+        check(&mut app);
+        app.import_library_entries();
+        assert_eq!(project(&app), imported);
+
+        app.undo_project(true);
+        assert_eq!(project(&app), edited, "one step");
+        app.undo_project(true);
+        assert_eq!(project(&app), original);
+        app.undo_project(false);
+        app.undo_project(false);
+        assert_eq!(project(&app), imported);
+
+        app.recompute_project();
+        wait(&ctx, &mut app);
+        assert_eq!(app.project_editor.error, None);
+        assert!(app.save_project() && !app.project_dirty());
+        app.reload_project(None);
+        wait(&ctx, &mut app);
+        let read = project(&app);
+        assert_eq!(read.laminates, imported.laminates);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// "Save as": the project goes on with the new file, the old one and the
+    /// steps to undo stay; refused, it keeps its file.
+    #[test]
+    fn project_is_saved_under_another_name() {
+        use mulabit_core::project::layup_edit::StackEdit;
+        let dir = std::env::temp_dir().join(format!("mulabit-save-as-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = dir.join("first.json");
+        std::fs::copy(example("legacy/LEGACY_PROJECT.json"), &first).unwrap();
+        let written = std::fs::read(&first).unwrap();
+        let ctx = egui::Context::default();
+        let mut app = with_window(&ctx);
+        assert!(!app.save_project_as(&dir.join("none.json")), "no project");
+        app.open_path(&first);
+        wait(&ctx, &mut app);
+        let project = |app: &MulabitApp| {
+            let state = app.project.as_ref().unwrap();
+            (state.path.clone(), state.built.input_project().clone())
+        };
+        let original = project(&app).1;
+        let layers = &original.laminates.as_ref().unwrap().stacks[0].layers;
+        let layer = layers.iter().position(|l| l.count.is_some()).unwrap();
+        app.edit_stack("wing", "box_skin", &StackEdit::Count { layer, count: 9 });
+        let edited = project(&app).1;
+        assert_ne!(edited, original);
+
+        // the extension is added; a file found that way is not replaced
+        let second = dir.join("second.v2.json");
+        assert!(app.save_project_as(&dir.join("second.v2")));
+        assert_eq!(project(&app), (second.clone(), edited.clone()));
+        assert!(!app.project_dirty() && app.project_editor.outdated);
+        assert_eq!(app.persistent.recent_files[0], second);
+        assert_eq!(std::fs::read(&first).unwrap(), written);
+        let saved = std::fs::read(&second).unwrap();
+        assert_ne!(saved, written);
+        assert!(!app.save_project_as(&dir.join("second.v2")));
+        assert!(app.message.as_ref().unwrap().1);
+
+        // invalid: not written, still the second file
+        app.edit_project(None, |p| {
+            p.laminates.as_mut().unwrap().stacks[0].layers.clear();
+            true
+        });
+        let third = dir.join("third.json");
+        assert!(!app.save_project_as(&third));
+        assert!(!third.exists() && app.project_dirty());
+        assert_eq!(project(&app).0, second);
+        assert_eq!(app.persistent.recent_files[0], second);
+        app.undo_project(true);
+        app.undo_project(true);
+        assert_eq!(project(&app).1, original, "the steps are kept");
+
+        // computing and saving go on with the new file
+        app.recompute_project();
+        wait(&ctx, &mut app);
+        assert_eq!(project(&app).0, second);
+        assert!(app.save_project());
+        assert_ne!(std::fs::read(&second).unwrap(), saved);
+        assert_eq!(std::fs::read(&first).unwrap(), written);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Ctrl+S: the project if only it has changes, with the entry still being
+    /// typed; nothing without changes; not while a question is open.
+    #[test]
+    fn shortcut_saves_the_project() {
+        use crate::app::{Nav, PendingAction};
+        use crate::views::conditions::Selection;
+        let dir = std::env::temp_dir().join(format!("mulabit-shortcut-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("project.json");
+        std::fs::copy(example("legacy/LEGACY_PROJECT.json"), &file).unwrap();
+        let written = std::fs::read(&file).unwrap();
+        let ctx = egui::Context::default();
+        let mut app = with_window(&ctx);
+        app.open_path(&file);
+        wait(&ctx, &mut app);
+        let send = |app: &mut MulabitApp, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(input, |ui| app.draw(ui)).textures_delta.clear();
+        };
+        let press_save = |app: &mut MulabitApp| {
+            let key = egui::Event::Key {
+                key: egui::Key::S,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            };
+            send(app, vec![key]);
+        };
+        // a deck of the project without changes: no file dialog
+        press_save(&mut app);
+        assert!(!app.message.as_ref().unwrap().1);
+        assert_eq!(std::fs::read(&file).unwrap(), written);
+
+        // a name is typed and not yet left
+        app.persistent.nav = Nav::Materials;
+        app.conditions.active = true;
+        app.conditions.selection = Some(Selection::Environment(1));
+        send(&mut app, Vec::new());
+        let field = egui::Id::unique(("conditions_text", "environments[1].name")).with("field");
+        ctx.memory_mut(|m| m.request_focus(field));
+        send(&mut app, Vec::new());
+        send(&mut app, vec![egui::Event::Text("typed".into())]);
+        let name = |app: &MulabitApp| {
+            let state = app.project.as_ref().unwrap();
+            state.built.input_project().environments[1].name.clone()
+        };
+        assert!(!name(&app).contains("typed") && !app.project_dirty());
+        press_save(&mut app);
+        assert!(name(&app).contains("typed"), "{}", name(&app));
+        assert!(!app.project_dirty());
+        let saved = std::fs::read_to_string(&file).unwrap();
+        assert!(saved.contains("typed"));
+
+        // a question is open: it is answered first
+        app.edit_project(None, |p| {
+            p.name.push('!');
+            true
+        });
+        app.pending_action = Some(PendingAction::Quit);
+        press_save(&mut app);
+        assert!(app.project_dirty());
+        app.pending_action = None;
+        press_save(&mut app);
+        assert!(!app.project_dirty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The spar attachment moves to another frame in two choices: each is one
+    /// step to undo, afterwards the project can be computed.
+    #[test]
+    fn moved_spar_attachment_is_computed() {
+        use mulabit_core::project::geometry_rows::{add_frame, set_frame_purpose};
+        use mulabit_core::project::{validate, FramePurpose};
+        let ctx = egui::Context::default();
+        let mut app = with_window(&ctx);
+        app.open_path(&example("legacy/LEGACY_PROJECT.json"));
+        wait(&ctx, &mut app);
+        let project = |app: &MulabitApp| {
+            let state = app.project.as_ref().unwrap();
+            state.built.input_project().clone()
+        };
+        // a frame between the spars
+        let fuselage = project(&app).components.fuselage.unwrap();
+        let index = |name: &str| fuselage.frames.iter().position(|f| f.name == name);
+        let front = index("main_spar").unwrap();
+        app.edit_project(None, |p| add_frame(p, front).is_some());
+        let original = project(&app);
+        let (new, old) = (front + 1, front + 2);
+        app.edit_project(None, |p| {
+            set_frame_purpose(p, new, FramePurpose::SparAttachment)
+        });
+        let between = project(&app);
+        assert!(!validate(&between).is_empty());
+        app.edit_project(None, |p| set_frame_purpose(p, old, FramePurpose::Other));
+        let moved = project(&app);
+        assert!(validate(&moved).is_empty());
+        app.undo_project(true);
+        assert_eq!(project(&app), between);
+        app.undo_project(true);
+        assert_eq!(project(&app), original);
+        app.undo_project(false);
+        app.undo_project(false);
+        assert_eq!(project(&app), moved);
+        app.recompute_project();
+        wait(&ctx, &mut app);
+        assert_eq!(app.project_editor.error, None);
+        let ranges = |p: &mulabit_core::project::Project| {
+            let fuselage = p.components.fuselage.as_ref().unwrap();
+            fuselage.structure.as_ref().unwrap().ranges.clone()
+        };
+        assert_eq!(ranges(&project(&app)), ranges(&moved));
+    }
+
+    /// The section values are computed outside the drawing and entered only
+    /// after the confirmation, as one step; a project changed since refuses
+    /// them.
+    #[test]
+    fn section_values_are_confirmed() {
+        use mulabit_core::project::geometry_edit::{GeometryField, GeometryItem};
+        let ctx = egui::Context::default();
+        let mut app = with_window(&ctx);
+        app.open_path(&example("legacy/LEGACY_PROJECT.json"));
+        wait(&ctx, &mut app);
+        app.persistent.nav = crate::app::Nav::Airfoils;
+        let project = |app: &MulabitApp| {
+            let state = app.project.as_ref().unwrap();
+            state.built.input_project().clone()
+        };
+        let original = project(&app);
+        let compute = |app: &mut MulabitApp| {
+            let now = project(app);
+            app.section_values.start(&now, Some(&ctx));
+            let start = Instant::now();
+            while app.section_values.waiting() {
+                assert!(start.elapsed() < TIMEOUT, "no section values");
+                frame(&ctx, app);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        assert!(!app.apply_section_values(), "nothing computed");
+        compute(&mut app);
+        assert!(app.section_values.changes().unwrap().len() > 3);
+        assert_eq!(project(&app), original, "only shown");
+        // only what is ticked is entered
+        let slope = "wing/lift_slope_fraction_of_2pi".to_string();
+        app.section_values.kept = vec![slope];
+        assert!(app.apply_section_values());
+        let wing = project(&app).components.wing;
+        assert_eq!(
+            wing.lift_slope_fraction_of_2pi,
+            original.components.wing.lift_slope_fraction_of_2pi
+        );
+        assert_eq!(
+            wing.section_values.unwrap().kept,
+            ["lift_slope_fraction_of_2pi"]
+        );
+        assert_ne!(project(&app), original);
+        assert!(project(&app).components.wing.section_values.is_some());
+        app.undo_project(true);
+        assert_eq!(project(&app), original);
+
+        compute(&mut app);
+        let rib = GeometryItem::Rib {
+            component: "wing".into(),
+            index: 1,
+        };
+        let fields = mulabit_core::project::geometry_edit::fields(&original, &rib);
+        app.edit_geometry(&rib, GeometryField::Y, fields[0].value + 0.02);
+        let changed = project(&app);
+        assert!(!app.apply_section_values());
+        assert_eq!(project(&app), changed);
+
+        // another project starts without them
+        app.open_path(&example("varieze/VARIEZE_PROJECT.json"));
+        wait(&ctx, &mut app);
+        assert!(app.section_values.changes().is_none());
+    }
+
+    /// Every segment draws the outline up to its neighbour; together they
+    /// draw every point, the cowling too.
+    #[test]
+    fn outline_beside_the_segments_is_drawn() {
+        for file in [
+            "legacy/LEGACY_PROJECT.json",
+            "varieze/VARIEZE_PROJECT.json",
+            "vtail4/VTAIL4_PROJECT.json",
+            "starship/STARSHIP_PROJECT.json",
+        ] {
+            let mut state = ProjectState::load(&example(file)).unwrap();
+            let project = state.built.input_project().clone();
+            let mut ranges = Vec::new();
+            for deck in 0..state.built.decks.len() {
+                state.active_deck = Some(deck);
+                if let Some(range) = state.drawn_outline_range(&project) {
+                    let (_, segment) = state.active_segment(&project).unwrap();
+                    assert!(range.0 <= segment.x_start_m && segment.x_end_m <= range.1);
+                    ranges.push(range);
+                }
+            }
+            let fuselage = project.components.fuselage.as_ref().unwrap();
+            for x in fuselage.height.iter().map(|p| p.x_m) {
+                let drawn = ranges.iter().any(|r| r.0 <= x && x <= r.1);
+                assert!(drawn, "{file}: {x} {ranges:?}");
             }
         }
     }

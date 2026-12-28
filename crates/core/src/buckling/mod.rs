@@ -10,6 +10,7 @@
 //!    periodic) and quadrature
 //!  * [`ritz`]     -- energy assembly, condensation, critical load factor,
 //!    finite and infinitely long panels
+//!  * [`local_wave`] -- value from below where the series converges slowly
 //!  * [`sandwich`] -- core shear stiffness, wrinkling, dimpling
 //!  * [`imperfection`] -- SP-8007 knock-down of curved panels in
 //!    compression
@@ -23,6 +24,7 @@ pub mod basis;
 pub mod eigen;
 pub mod foundation;
 pub mod imperfection;
+pub mod local_wave;
 pub mod ritz;
 pub mod sandwich;
 #[cfg(test)]

@@ -352,35 +352,53 @@ pub fn to_string(output: &Output) -> String {
     text
 }
 
-/// The JSON Schema of [`Output`] (draft 2020-12) as a value.
-///
-/// Post-processed for a strict, stable contract: every property of an
-/// object is required (the document always writes all fields, optional
-/// values as null), descriptions are joined to single paragraphs, and all
-/// object keys are sorted.
+/// The JSON Schema of [`Output`] (draft 2020-12) as a value
+/// (see [`output_document_schema`]).
 pub fn schema_value() -> serde_json::Value {
-    let mut schema = schemars::schema_for!(Output);
-    schema.insert("$id".to_string(), SCHEMA_ID.into());
-    canonical_schema(schema.to_value())
+    output_document_schema::<Output>(SCHEMA_ID)
 }
 
-fn canonical_schema(value: serde_json::Value) -> serde_json::Value {
-    canonical_schema_with(value, true)
+/// JSON Schema (draft 2020-12) of a document the program writes, `id` as
+/// its `$id`.
+///
+/// Generated for the serialized form: a field is required exactly when the
+/// document always contains it (optional values as null); a field that is
+/// omitted when empty (`skip_serializing_if`) is optional. Descriptions are
+/// joined to single paragraphs, `required` and all object keys are sorted.
+pub(crate) fn output_document_schema<T: JsonSchema>(id: &str) -> serde_json::Value {
+    let mut schema = schemars::generate::SchemaSettings::draft2020_12()
+        .for_serialize()
+        .into_generator()
+        .into_root_schema_for::<T>();
+    schema.insert("$id".to_string(), id.into());
+    let mut value = canonical_schema_text(schema.to_value());
+    sort_required_names(&mut value);
+    value
 }
 
-/// Schema post-processing of an output document (every property required,
-/// descriptions joined, keys sorted); used by the project run document.
-pub(crate) fn canonical_output_schema(value: serde_json::Value) -> serde_json::Value {
-    canonical_schema(value)
+/// Sorts the names of every `required` list, so that the order of the
+/// fields in the code does not show in the schema.
+fn sort_required_names(value: &mut serde_json::Value) {
+    use serde_json::Value;
+    match value {
+        Value::Object(map) => {
+            for (key, child) in map {
+                match child {
+                    Value::Array(names) if key == "required" => {
+                        names.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+                    }
+                    _ => sort_required_names(child),
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(sort_required_names),
+        _ => {}
+    }
 }
 
-/// Schema post-processing without the "every property required" rule:
-/// descriptions joined to single paragraphs, keys sorted (input schema).
+/// Schema post-processing: descriptions joined to single paragraphs, all
+/// object keys sorted.
 pub(crate) fn canonical_schema_text(value: serde_json::Value) -> serde_json::Value {
-    canonical_schema_with(value, false)
-}
-
-fn canonical_schema_with(value: serde_json::Value, require_all: bool) -> serde_json::Value {
     use serde_json::Value;
     match value {
         Value::Object(map) => {
@@ -388,28 +406,13 @@ fn canonical_schema_with(value: serde_json::Value, require_all: bool) -> serde_j
                 .into_iter()
                 .map(|(key, value)| match (key.as_str(), value) {
                     ("description", Value::String(text)) => (key, Value::String(join_lines(&text))),
-                    (_, value) => (key, canonical_schema_with(value, require_all)),
+                    (_, value) => (key, canonical_schema_text(value)),
                 })
                 .collect();
-            let property_names: Option<Vec<Value>> = entries
-                .iter()
-                .find(|(key, _)| key == "properties")
-                .and_then(|(_, properties)| properties.as_object())
-                .map(|properties| properties.keys().cloned().map(Value::String).collect());
-            if let (Some(mut names), true) = (property_names, require_all) {
-                names.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
-                entries.retain(|(key, _)| key != "required");
-                entries.push(("required".to_string(), Value::Array(names)));
-            }
             entries.sort_by(|a, b| a.0.cmp(&b.0));
             Value::Object(entries.into_iter().collect())
         }
-        Value::Array(items) => Value::Array(
-            items
-                .into_iter()
-                .map(|item| canonical_schema_with(item, require_all))
-                .collect(),
-        ),
+        Value::Array(items) => Value::Array(items.into_iter().map(canonical_schema_text).collect()),
         other => other,
     }
 }

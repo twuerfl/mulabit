@@ -6,6 +6,7 @@
 use super::super::environment;
 use super::super::layup::{self, Construction};
 use super::super::model::*;
+use super::super::owner::owner_parts;
 use super::geometry::{self, WebPlan};
 use super::selection::{self, SelectionKind};
 use super::{RULE_RATIO_NOISE, VIOLATION_NOISE};
@@ -20,10 +21,13 @@ use std::collections::HashMap;
 /// every face keeps [`MIN_FACE_PLIES`].
 pub const MIN_GROUP_PLIES: f64 = 1.0;
 
+/// Rounding of a sum of ply counts [plies]: the thickness of a LIVT layer
+/// divided by that of its ply is no whole number.
+const GROUP_PLIES_NOISE: f64 = 1e-6;
+
 /// Smallest number of plies of a sandwich face or of a solid laminate
 /// [plies]: a sandwich cannot lose a face (it would not be a sandwich any
-/// more) and a solid laminate cannot vanish (user decision: no switch
-/// between sandwich and solid laminate).
+/// more) and a solid laminate cannot vanish.
 pub const MIN_FACE_PLIES: f64 = 1.0;
 
 /// Relaxed ply count below which a group is left out of the stack in the
@@ -97,6 +101,9 @@ pub(super) enum RowKind {
     Bounds,
 }
 
+/// A core variable and whether the core is there; None: always.
+type CoreCondition = Option<(usize, bool)>;
+
 /// A linear row a . x >= b on the owner variables.
 #[derive(Clone, Debug)]
 pub(super) struct LinearRow {
@@ -107,13 +114,42 @@ pub(super) struct LinearRow {
     pub zones: Vec<usize>,
     /// German description.
     pub text: String,
+    /// The row counts only with (true) or without (false) the core of this
+    /// variable: a solid zone that may get a core has other faces with it.
+    pub only: CoreCondition,
 }
 
 impl LinearRow {
+    /// Does the row count for the design x ([`LinearRow::only`])?
+    pub(super) fn applies(&self, x: &[f64]) -> bool {
+        self.only.is_none_or(|(core, with)| (x[core] > 0.0) == with)
+    }
+
     pub(super) fn violation(&self, x: &[f64]) -> f64 {
+        if !self.applies(x) {
+            return 0.0;
+        }
         let value: f64 = self.coefficients.iter().zip(x).map(|(a, v)| a * v).sum();
         (self.rhs - value).max(0.0)
     }
+}
+
+/// The core a solid zone may get (`optimizer.core_allowed_zones`): a layer
+/// of thickness 0 in the design stack until the search opens it. The fields
+/// are indices of the owner's variables.
+#[derive(Clone, Debug)]
+pub(super) struct OptionalCore {
+    pub thickness: usize,
+    /// None with a single core material.
+    pub material: Option<usize>,
+    /// Ply group that becomes the inner face where the entered laminate has
+    /// no ply left for it: the ply of the outer surface.
+    pub inner_face: Option<usize>,
+    /// The middle ply of an odd symmetric laminate; it goes with a core.
+    pub middle: Option<usize>,
+    /// Core material options: density [kg/m^3] and adhesive of both sides
+    /// [kg/m^2].
+    pub masses: Vec<(f64, f64)>,
 }
 
 #[derive(Clone, Debug)]
@@ -145,6 +181,8 @@ pub(super) struct ZonePlan {
     pub fixed_plies: f64,
     /// Symmetry/balance rule cannot be met by ply counts.
     pub rule_unsatisfiable: bool,
+    /// The core a switched-on solid zone may get.
+    pub optional_core: Option<OptionalCore>,
 }
 
 /// A tapered ply group: one LIVT distribution of one zone as ply counts
@@ -230,6 +268,14 @@ impl OwnerPlan {
         self.tapers.iter().any(|t| t.zone == zone)
     }
 
+    /// Does an evaluation of this owner, whose own deck is `own`, need the deck
+    /// named `deck`: its own one, a carry-through on its zones, the floor?
+    pub(super) fn needs_deck(&self, own: &str, deck: &str) -> bool {
+        deck == own
+            || self.companions.iter().any(|c| c.deck == deck)
+            || self.floor.as_ref().is_some_and(|f| f.deck == deck)
+    }
+
     /// Index of a station position in `stations_m`.
     pub(super) fn station_index(&self, y_m: f64) -> Option<usize> {
         self.stations_m
@@ -308,9 +354,15 @@ fn empty_layer(ply: &str, angle_deg: f64) -> StackLayer {
 /// count 0) inserted next to the core (sandwich: outer face before the
 /// first core, inner face mirrored after the last core) or in the middle
 /// of a solid laminate (with the symmetry rule mirrored). Where a face has
-/// fixed layers on both of its sides they go between them. Returns the stack
+/// fixed layers on both of its sides they go between them. `middle`: the
+/// middle ply before an optional core, not part of a face. Returns the stack
 /// and the candidate layer indices.
-fn design_stack(laminates: &Laminates, stack: &Stack, symmetric: bool) -> (Stack, Vec<usize>) {
+fn design_stack(
+    laminates: &Laminates,
+    stack: &Stack,
+    symmetric: bool,
+    middle: Option<usize>,
+) -> (Stack, Vec<usize>) {
     let present = |range: &std::ops::Range<usize>, ply: &PlyMaterial, angle: f64| {
         // nothing is added to a fixed layer: its group may come once more
         stack.layers[range.clone()].iter().any(|l| {
@@ -339,16 +391,32 @@ fn design_stack(laminates: &Laminates, stack: &Stack, symmetric: bool) -> (Stack
     let mut inserted: Vec<(usize, Vec<StackLayer>)> = Vec::new();
     let faces = layup::faces(stack);
     if faces.len() == 2 {
-        let (outer, inner) = (&faces[0], &faces[1]);
-        let outer_list = candidates_for(outer);
+        let (outer, inner) = (&(0..middle.unwrap_or(faces[0].end)), &faces[1]);
+        let mut outer_list = candidates_for(outer);
         let mut inner_list = candidates_for(inner);
         inner_list.reverse();
+        if inner.is_empty() {
+            // nothing entered covers them: the fabric at the surface
+            let fabric = |l: &StackLayer| {
+                let index = l
+                    .ply
+                    .as_deref()
+                    .and_then(|p| layup::ply_index(laminates, p));
+                index.is_some_and(|k| laminates.ply_materials[k].form == PlyForm::Fabric)
+            };
+            inner_list.sort_by_key(fabric);
+            if outer.is_empty() {
+                // a middle ply alone: the outer face is the mirror image
+                outer_list = inner_list.iter().rev().cloned().collect();
+            }
+        }
         let fixed = |l: usize| stack.layers[l].fixed;
+        // `at`: the layer of the face next to the core (none in an empty face)
         let covered = |face: &std::ops::Range<usize>, at: usize| {
-            fixed(at) && face.clone().filter(|&l| fixed(l)).count() > 1
+            face.contains(&at) && fixed(at) && face.clone().filter(|&l| fixed(l)).count() > 1
         };
         let inner_at = inner.start + usize::from(covered(inner, inner.start));
-        let outer_at = outer.end - usize::from(covered(outer, outer.end - 1));
+        let outer_at = outer.end - usize::from(covered(outer, outer.end.saturating_sub(1)));
         inserted.push((inner_at, inner_list));
         inserted.push((outer_at, outer_list));
     } else {
@@ -384,12 +452,131 @@ fn design_stack(laminates: &Laminates, stack: &Stack, symmetric: bool) -> (Stack
     )
 }
 
+/// A solid stack with the layer of an optional core.
+struct OpenedStack {
+    stack: Stack,
+    /// Layer of the input stack of every layer; None: the core.
+    base_layer: Vec<Option<usize>>,
+    core: usize,
+    middle: Option<usize>,
+}
+
+/// Put a core of thickness 0 into the middle of a solid stack: half of the
+/// plies outside of it (an odd one more), a ply group across the middle is
+/// divided. The order of the plies and with it both surfaces stay as
+/// entered. With the symmetry rule the middle ply of an odd laminate stands
+/// alone. `plies`: plies of a layer (a LIVT layer: at its thickest).
+/// None: the rules leave no place for a core.
+fn opened_stack(
+    laminates: &Laminates,
+    base: &Stack,
+    core: &str,
+    rules: &ManufacturingRules,
+    plies: impl Fn(&StackLayer) -> f64,
+) -> Option<OpenedStack> {
+    let part = |l: usize, count: u32| {
+        let layer = StackLayer {
+            count: Some(count),
+            ..base.layers[l].clone()
+        };
+        (count > 0).then_some((layer, Some(l)))
+    };
+    // the layer across the middle and its plies outside, in and inside of it
+    let n = base.layers.len();
+    let mut cut: Option<(usize, [u32; 3])> = None;
+    let mut before = 0;
+    if rules.symmetric {
+        before = n / 2;
+        if n % 2 == 1 {
+            let layer = &base.layers[before];
+            let count = layer.count?;
+            if count % 2 == 1 && layer.fixed {
+                return None;
+            }
+            cut = Some((before, [count / 2, count % 2, count / 2]));
+        }
+    } else {
+        let half = (base.layers.iter().map(&plies).sum::<f64>() / 2.0).ceil();
+        let mut sum = 0.0;
+        while before < n && sum + plies(&base.layers[before]) <= half + GROUP_PLIES_NOISE {
+            sum += plies(&base.layers[before]);
+            before += 1;
+        }
+        if let Some(layer) = base.layers.get(before) {
+            // the balance rule pairs whole groups
+            let alone = layer.ply.as_deref().is_some_and(|name| {
+                layup::ply_index(laminates, name).is_some_and(|k| {
+                    self_balanced(&laminates.ply_materials[k], layer.angle_deg.unwrap_or(0.0))
+                })
+            });
+            match layer.count {
+                Some(count) if !rules.balanced || alone => {
+                    let outside = (half - sum).round() as u32;
+                    if outside > 0 {
+                        cut = Some((before, [outside, 0, count - outside]));
+                    }
+                }
+                _ if before == 0 => before = 1,
+                _ => {}
+            }
+        }
+    }
+    let whole = |l: usize| (base.layers[l].clone(), Some(l));
+    let mut layers: Vec<(StackLayer, Option<usize>)> = (0..before).map(whole).collect();
+    let mut middle = None;
+    if let Some((l, [outside, centre, _])) = cut {
+        layers.extend(part(l, outside));
+        middle = part(l, centre).map(|entry| {
+            layers.push(entry);
+            layers.len() - 1
+        });
+    }
+    let at = layers.len();
+    let empty = StackLayer {
+        ply: None,
+        angle_deg: None,
+        count: None,
+        core: Some(core.to_string()),
+        thickness_mm: Some(0.0),
+        ..empty_layer("", 0.0)
+    };
+    layers.push((empty, None));
+    if let Some((l, [_, _, inside])) = cut {
+        layers.extend(part(l, inside));
+    }
+    layers.extend((before + usize::from(cut.is_some())..n).map(whole));
+    let (layers, base_layer) = layers.into_iter().unzip();
+    Some(OpenedStack {
+        stack: Stack {
+            layers,
+            ..base.clone()
+        },
+        base_layer,
+        core: at,
+        middle,
+    })
+}
+
+/// Core materials the optimizer may use, by increasing density.
+fn core_options(laminates: &Laminates) -> Vec<&CoreMaterial> {
+    let usable = |c: &&CoreMaterial| !layup::core_lacks_strengths(c);
+    let mut options: Vec<_> = laminates.core_materials.iter().filter(usable).collect();
+    options.sort_by(|a, b| {
+        a.density_kg_per_m3
+            .total_cmp(&b.density_kg_per_m3)
+            .then(a.name.cmp(&b.name))
+    });
+    options
+}
+
 /// The design variables of one zone (ply groups, cores, core materials;
 /// not the tapered groups); their `zone` is set by the caller.
+#[allow(clippy::too_many_arguments)]
 fn zone_variables(
     laminates: &Laminates,
     stack: &Stack,
     candidate_layers: &[usize],
+    middle: Option<usize>,
     settings: &OptimizerSettings,
     topology: bool,
     notes: &mut Vec<String>,
@@ -398,14 +585,20 @@ fn zone_variables(
     let layers = &stack.layers;
     let n = layers.len();
     let mut parent: Vec<usize> = (0..n).collect();
+    // the layers of the symmetry rule: the middle ply is its own mirror
+    let mirrored_layers: Vec<usize> = (0..n).filter(|i| Some(*i) != middle).collect();
+    let mirror = |i: usize| {
+        let place = mirrored_layers.iter().position(|&l| l == i);
+        place.map_or(i, |p| mirrored_layers[mirrored_layers.len() - 1 - p])
+    };
     // a layer mirrored to a fixed one stays as well
     let fixed: Vec<bool> = (0..n)
-        .map(|i| layers[i].fixed || settings.rules.symmetric && layers[n - 1 - i].fixed)
+        .map(|i| layers[i].fixed || settings.rules.symmetric && layers[mirror(i)].fixed)
         .collect();
     let is_count = |l: &StackLayer| l.ply.is_some() && l.count.is_some();
     if settings.rules.symmetric {
-        for i in 0..n / 2 {
-            let (a, b) = (&layers[i], &layers[n - 1 - i]);
+        for &i in &mirrored_layers[..mirrored_layers.len() / 2] {
+            let (a, b) = (&layers[i], &layers[mirror(i)]);
             let mirrored = match (&a.ply, &b.ply) {
                 (Some(pa), Some(pb)) => {
                     pa == pb
@@ -424,10 +617,10 @@ fn zone_variables(
                 notes.push(format!(
                     "Symmetrieregel: Lage {} und Lage {} sind nicht spiegelbildlich; der Stapel kann über Lagenzahlen nicht symmetrisch werden",
                     i + 1,
-                    n - i
+                    mirror(i) + 1
                 ));
             } else if is_count(a) || a.core.is_some() {
-                union(&mut parent, i, n - 1 - i);
+                union(&mut parent, i, mirror(i));
             }
         }
     }
@@ -499,13 +692,10 @@ fn zone_variables(
             }
         }
     }
-    let mut core_options: Vec<(f64, String)> = laminates
-        .core_materials
-        .iter()
-        .map(|c| (c.density_kg_per_m3, c.name.clone()))
+    let core_options: Vec<String> = core_options(laminates)
+        .into_iter()
+        .map(|c| c.name.clone())
         .collect();
-    core_options.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    let core_options: Vec<String> = core_options.into_iter().map(|(_, n)| n).collect();
     let group_lower = if topology { 0.0 } else { MIN_GROUP_PLIES };
     let mut variables: Vec<Variable> = Vec::new();
     let mut root_variable: HashMap<usize, Vec<usize>> = HashMap::new();
@@ -547,7 +737,11 @@ fn zone_variables(
                 },
                 layers: vec![i],
                 lower: group_lower.min(initial),
-                upper: f64::from(settings.max_plies_per_group).max(initial),
+                upper: if Some(i) == middle {
+                    initial
+                } else {
+                    f64::from(settings.max_plies_per_group).max(initial)
+                },
                 step: 1.0,
                 initial,
                 unit_mass_kg: 0.0,
@@ -564,6 +758,8 @@ fn zone_variables(
             else {
                 continue;
             };
+            // the optional core of a solid zone is not there yet
+            let there = thickness > 0.0;
             created.push(Variable {
                 zone: None,
                 kind: VariableKind::Core {
@@ -572,12 +768,20 @@ fn zone_variables(
                     removable: topology,
                 },
                 layers: vec![i],
-                lower: settings.core_thickness_min_mm.min(thickness),
+                lower: if there {
+                    settings.core_thickness_min_mm.min(thickness)
+                } else {
+                    settings.core_thickness_min_mm
+                },
                 upper: settings.core_thickness_max_mm.max(thickness),
                 step: settings.core_thickness_step_mm,
                 initial: thickness,
                 unit_mass_kg: 0.0,
-                label: format!("{name} (Kern)"),
+                label: if there {
+                    format!("{name} (Kern)")
+                } else {
+                    "Kern (neu)".into()
+                },
                 candidate: false,
             });
             if settings.change_topology && core_options.len() > 1 {
@@ -613,6 +817,63 @@ fn zone_variables(
         }
     }
     variables
+}
+
+/// Layer of the design stack that becomes the inner face where the entered
+/// laminate has no ply left for it: the added group of the ply at the outer
+/// surface. Outer None: there is no such group and no core is possible;
+/// inner None: the inner face has entered plies.
+fn inner_face_layer(
+    laminates: &Laminates,
+    opened: &OpenedStack,
+    design: &Stack,
+    candidates: &[usize],
+) -> Option<Option<usize>> {
+    if opened.core + 1 < opened.stack.layers.len() {
+        return Some(None);
+    }
+    let core = design.layers.iter().position(|l| l.core.is_some())?;
+    let mut outer = design.layers[0..core].iter();
+    let entered = outer.find(|l| l.count != Some(0))?;
+    let ply = &laminates.ply_materials[layup::ply_index(laminates, entered.ply.as_deref()?)?];
+    let angle = entered.angle_deg.unwrap_or(0.0);
+    let same = |l: &usize| {
+        let layer = &design.layers[*l];
+        *l > core
+            && layer.ply == entered.ply
+            && layer.angle_deg.is_some_and(|a| same_group(ply, a, angle))
+    };
+    candidates.iter().copied().find(same).map(Some)
+}
+
+/// The optional core of a zone from its variables (`first`: number of the
+/// first one in the owner; `inner_face`: layer of [`inner_face_layer`]).
+fn optional_core(
+    laminates: &Laminates,
+    middle: Option<usize>,
+    design: &Stack,
+    inner_face: Option<usize>,
+    variables: &[Variable],
+    first: usize,
+) -> Option<OptionalCore> {
+    let core = design.layers.iter().position(|l| l.core.is_some())?;
+    let of_layer = |layer: usize, material: bool| {
+        let found = variables.iter().position(|v| {
+            v.layers.contains(&layer)
+                && matches!(v.kind, VariableKind::CoreMaterial { .. }) == material
+        });
+        found.map(|i| first + i)
+    };
+    let options = core_options(laminates).into_iter();
+    Some(OptionalCore {
+        thickness: of_layer(core, false)?,
+        material: of_layer(core, true),
+        inner_face: inner_face.and_then(|l| of_layer(l, false)),
+        middle: middle.and_then(|l| of_layer(l, false)),
+        masses: options
+            .map(|c| (c.density_kg_per_m3, layup::adhesive_areal_mass(c)))
+            .collect(),
+    })
 }
 
 /// Input-stack layer of every design-stack layer (None: candidate group).
@@ -702,43 +963,7 @@ pub(in crate::project) fn owner_zones_mut<'a>(
     project: &'a mut Project,
     key: &str,
 ) -> Option<&'a mut Vec<LayupZone>> {
-    let c = &mut project.components;
-    match key {
-        "wing" => Some(&mut c.wing.layup_zones),
-        "horizontal_tail" => c.horizontal_tail.as_mut().map(|t| &mut t.layup_zones),
-        "vertical_tail" => c.vertical_tail.as_mut().map(|t| &mut t.layup_zones),
-        _ => {
-            if let Some(segment) = key.strip_prefix("fuselage/") {
-                let fuselage = c.fuselage.as_mut()?;
-                // a derived segment: its zones live in the structure range
-                let range = fuselage
-                    .segments
-                    .iter()
-                    .find(|s| s.name == segment)?
-                    .derived
-                    .as_ref()
-                    .map(|d| d.range);
-                if let (Some(range), Some(structure)) = (range, fuselage.structure.as_mut()) {
-                    return structure.ranges.get_mut(range).map(|r| &mut r.layup_zones);
-                }
-                return fuselage
-                    .segments
-                    .iter_mut()
-                    .find(|s| s.name == segment)
-                    .map(|s| &mut s.layup_zones);
-            }
-            let (parent_key, name) = key.split_once('/')?;
-            let list = match parent_key {
-                "wing" => &mut c.wing.control_surfaces,
-                "horizontal_tail" => &mut c.horizontal_tail.as_mut()?.control_surfaces,
-                "vertical_tail" => &mut c.vertical_tail.as_mut()?.control_surfaces,
-                _ => return None,
-            };
-            list.iter_mut()
-                .find(|s| s.name == name)
-                .map(|s| &mut s.layup_zones)
-        }
-    }
+    owner_parts(project, key).map(|p| p.zones)
 }
 
 /// Plans of all owners with zones; the working project gets a private
@@ -807,17 +1032,86 @@ pub(super) fn plan(
             // only materials with the data sets the zone needs
             let available = environment::available_laminates(project, &owner.key, &zone.name);
             let available = available.as_ref().unwrap_or(laminates);
-            let (design, candidates) = if !fixed && topology {
-                design_stack(available, stack, settings.rules.symmetric)
+            // the carry-through segment has the same zones
+            let listed = companions
+                .iter()
+                .map(|c| format!("{}/{}", c.key, zone.name))
+                .chain([key.clone()])
+                .any(|k| settings.core_allowed_zones.contains(&k));
+            let wanted =
+                listed && !fixed && layup::construction(stack) == Construction::SolidLaminate;
+            let mut opened = None;
+            if wanted && !topology {
+                notes.push("kein Kern möglich: Änderung der Lagengruppen ausgeschaltet (change_topology, topology)".into());
+            } else if wanted {
+                let material = |name: &str| {
+                    let index = layup::ply_index(available, name)?;
+                    Some(available.ply_materials[index].ply_thickness_mm)
+                };
+                let plies = |layer: &StackLayer| {
+                    let table = layer
+                        .thickness_distribution
+                        .and_then(|d| distributions.get(usize::try_from(d).ok()?.checked_sub(1)?));
+                    let largest = table.map(|t| t.iter().map(|p| p.value).fold(0.0, f64::max));
+                    let ply_mm = layer.ply.as_deref().and_then(material);
+                    match (layer.count, largest, ply_mm) {
+                        (Some(count), _, _) => f64::from(count),
+                        (None, Some(thickness), Some(ply_mm)) => thickness / ply_mm,
+                        _ => 0.0,
+                    }
+                };
+                let cores = core_options(available);
+                opened = cores
+                    .first()
+                    .and_then(|c| opened_stack(available, stack, &c.name, &settings.rules, plies));
+                notes.extend(opened.is_none().then(|| {
+                    if cores.is_empty() {
+                        "kein Kern möglich: kein verwendbarer Kernwerkstoff im Projekt".into()
+                    } else {
+                        "kein Kern möglich: die mittlere Lage steht fest oder ist verjüngt (Symmetrieregel)".into()
+                    }
+                }));
+            }
+            let with_groups = |opened: Option<&OpenedStack>| {
+                let base = opened.map_or(stack, |o| &o.stack);
+                let middle = opened.and_then(|o| o.middle);
+                design_stack(available, base, settings.rules.symmetric, middle)
+            };
+            let (mut design, mut candidates) = if !fixed && topology {
+                with_groups(opened.as_ref())
             } else {
                 (stack.clone(), Vec::new())
             };
-            let base_layer = base_layers(&design, &candidates);
+            let mut inner_face = None;
+            if let Some(o) = &opened {
+                match inner_face_layer(available, o, &design, &candidates) {
+                    Some(layer) => inner_face = layer,
+                    None => {
+                        // planned like a zone that is not listed
+                        notes.push(
+                            "kein Kern möglich: keine Lage für die innere Deckschicht".into(),
+                        );
+                        opened = None;
+                        (design, candidates) = with_groups(None);
+                    }
+                }
+            }
+            let middle = opened.as_ref().and_then(|o| o.middle);
+            let mut base_layer = base_layers(&design, &candidates);
+            if let Some(opened) = &opened {
+                for layer in &mut base_layer {
+                    *layer = layer.and_then(|l| opened.base_layer[l]);
+                }
+            }
+            let core_layer = design.layers.iter().position(|l| l.core.is_some());
+            let middle = middle.and(core_layer).map(|c| c - 1);
+            let mut core = None;
             if !fixed {
                 let mut list = zone_variables(
                     available,
                     &design,
                     &candidates,
+                    middle,
                     settings,
                     topology,
                     &mut notes,
@@ -830,6 +1124,10 @@ pub(super) fn plan(
                     if let VariableKind::Core { removable, .. } = &mut v.kind {
                         *removable &= !sandwich;
                     }
+                }
+                let first = variables.len();
+                if opened.is_some() {
+                    core = optional_core(available, middle, &design, inner_face, &list, first);
                 }
                 variables.extend(list);
             } else {
@@ -853,6 +1151,7 @@ pub(super) fn plan(
                 area_m2: 0.0,
                 fixed_plies: 0.0,
                 rule_unsatisfiable: unsatisfiable,
+                optional_core: core,
             });
         }
         let zoned_shells: Vec<i64> = zones.iter().map(|z| z.shell).collect();
@@ -1005,10 +1304,7 @@ pub(super) fn plan_tapers(
     stations_m: Vec<f64>,
 ) {
     owner.stations_m = stations_m;
-    let lifting = matches!(
-        owner.key.as_str(),
-        "wing" | "horizontal_tail" | "vertical_tail"
-    );
+    let lifting = selection::is_lifting_surface(&owner.key);
     if !settings.taper || !lifting || owner.stations_m.is_empty() {
         return;
     }
@@ -1184,15 +1480,28 @@ pub(super) fn realized_stack(
     // candidate layers without a variable (fixed zones have none) and
     // zero counts
     for (l, layer) in stack.layers.iter().enumerate() {
-        if layer.count == Some(0) && layer.relaxed_count.is_none() {
+        let empty = layer.count == Some(0) && layer.relaxed_count.is_none();
+        if empty || layer.core.is_some() && layer.thickness_mm == Some(0.0) {
             keep[l] = false;
         }
     }
-    let mut k = 0;
-    stack.layers.retain(|_| {
-        k += 1;
-        keep[k - 1]
-    });
+    let mut kept = keep.iter();
+    let mut layers: Vec<(StackLayer, Option<usize>)> = std::mem::take(&mut stack.layers)
+        .into_iter()
+        .zip(zone.base_layer.iter().copied())
+        .filter(|_| *kept.next().expect("one entry per layer"))
+        .collect();
+    if !relaxed {
+        // without a core the parts of a divided group are one again
+        layers.dedup_by(|(part, a), (group, b)| match (part.count, group.count) {
+            (Some(count), Some(sum)) if a.is_some() && a == b => {
+                group.count = Some(sum + count);
+                true
+            }
+            _ => false,
+        });
+    }
+    stack.layers = layers.into_iter().map(|(layer, _)| layer).collect();
     stack
 }
 
@@ -1274,7 +1583,24 @@ pub(super) fn build_rows(
         total_plies.push((coefficients, fixed_plies));
         // construction: every face keeps a ply
         if !zone.fixed && zone.topology {
+            // a solid zone that may get a core: both faces with it, the whole
+            // laminate without it
+            let core = zone.optional_core.as_ref().map(|c| c.thickness);
+            let mut parts: Vec<(std::ops::Range<usize>, CoreCondition, String)> = Vec::new();
             for (f, range) in layup::faces(stack).into_iter().enumerate() {
+                let side = if f == 0 { "äußere" } else { "innere" };
+                let face = format!("{side} Deckschicht");
+                parts.push(match (core, zone.construction) {
+                    (Some(core), _) => (range, Some((core, true)), face),
+                    (None, Construction::Sandwich) => (range, None, face),
+                    (None, Construction::SolidLaminate) => (range, None, "das Laminat".into()),
+                });
+            }
+            if let Some(core) = core {
+                let all = 0..stack.layers.len();
+                parts.push((all, Some((core, false)), "das Laminat".into()));
+            }
+            for (range, only, name) in parts {
                 let mut coefficients = vec![0.0; n];
                 let mut constant = 0.0;
                 for l in range {
@@ -1295,18 +1621,28 @@ pub(super) fn build_rows(
                         rhs: MIN_FACE_PLIES - constant,
                         kind: RowKind::Bounds,
                         zones: vec![z],
-                        text: match zone.construction {
-                            Construction::Sandwich => format!(
-                                "Aufbau: {} Deckschicht behält mindestens {MIN_FACE_PLIES} Lage",
-                                if f == 0 { "äußere" } else { "innere" }
-                            ),
-                            Construction::SolidLaminate => format!(
-                                "Aufbau: das Laminat behält mindestens {MIN_FACE_PLIES} Lage"
-                            ),
-                        },
+                        text: format!("Aufbau: {name} behält mindestens {MIN_FACE_PLIES} Lage"),
+                        only,
                     });
                 }
             }
+        }
+        // with a core a symmetric laminate has no middle ply
+        if let Some((core, middle)) = zone
+            .optional_core
+            .as_ref()
+            .and_then(|c| Some((c.thickness, c.middle?)))
+        {
+            let mut coefficients = vec![0.0; n];
+            coefficients[middle] = -1.0;
+            rows.push(LinearRow {
+                coefficients,
+                rhs: 0.0,
+                kind: RowKind::Manufacturing,
+                zones: vec![z],
+                text: "Symmetrieregel: mit Kern keine mittlere Lage".into(),
+                only: Some((core, true)),
+            });
         }
         // manufacturing: minimum thickness
         if let Some(t_min) = settings.rules.min_thickness_mm {
@@ -1344,6 +1680,7 @@ pub(super) fn build_rows(
                     kind: RowKind::Manufacturing,
                     zones: vec![z],
                     text: format!("Fertigung: Dicke mindestens {t_min} mm"),
+                    only: None,
                 });
             }
         }
@@ -1385,10 +1722,60 @@ pub(super) fn build_rows(
                                 l + 1,
                                 end
                             ),
+                            only: None,
                         });
                     }
                 }
                 l = end;
+            }
+            // without the core the entered plies on both sides of it follow
+            // each other (added groups between them are not counted)
+            if let Some(core) = &zone.optional_core {
+                let entered: Vec<usize> = (0..layers.len())
+                    .filter(|&l| zone.base_layer[l].is_some())
+                    .collect();
+                let at = entered.iter().filter(|&&l| layers[l].core.is_none());
+                let entered: Vec<usize> = at.copied().collect();
+                let place = layers.iter().position(|l| l.core.is_some()).unwrap_or(0);
+                let inside = entered.iter().position(|&l| l > place);
+                if let Some(inside) = inside.filter(|&i| i > 0) {
+                    let kind = |l: usize| {
+                        let layer = &layers[l];
+                        layer.count.is_some().then(|| {
+                            (
+                                layer.ply.clone(),
+                                layup::normalize_angle(layer.angle_deg.unwrap_or(0.0)),
+                            )
+                        })
+                    };
+                    let own = kind(entered[inside]);
+                    let same = |l: &&usize| own.is_some() && kind(**l) == own;
+                    let run: Vec<usize> = (entered[..inside].iter().rev().take_while(same))
+                        .chain(entered[inside..].iter().take_while(same))
+                        .copied()
+                        .collect();
+                    let crosses = run.iter().any(|&l| l < place);
+                    let mut coefficients = vec![0.0; n];
+                    let mut constant = 0.0;
+                    for l in run {
+                        match variable_of(l) {
+                            Some(v) => coefficients[v] -= 1.0,
+                            None => constant += f64::from(layers[l].count.unwrap_or(0)),
+                        }
+                    }
+                    if crosses && coefficients.iter().any(|c| *c != 0.0) {
+                        rows.push(LinearRow {
+                            coefficients,
+                            rhs: -(f64::from(max) - constant),
+                            kind: RowKind::Manufacturing,
+                            zones: vec![z],
+                            text: format!(
+                                "Fertigung: höchstens {max} gleiche Lagen in Folge (ohne Kern)"
+                            ),
+                            only: Some((core.thickness, false)),
+                        });
+                    }
+                }
             }
         }
     }
@@ -1415,6 +1802,7 @@ pub(super) fn build_rows(
                         "Fertigung: Lagensprung zwischen {} und {} höchstens {drop}",
                         owner.zones[a].name, owner.zones[b].name
                     ),
+                    only: None,
                 });
             }
         }
@@ -1439,6 +1827,7 @@ pub(super) fn build_rows(
                     "Verjüngung LIVT {}: nach außen nicht dicker (y = {y:.3} m)",
                     taper.distribution + 1
                 ),
+                only: None,
             });
             rows.push(LinearRow {
                 coefficients: drop,
@@ -1450,6 +1839,7 @@ pub(super) fn build_rows(
                     taper.distribution + 1,
                     taper.max_drop[s]
                 ),
+                only: None,
             });
         }
     }
@@ -1479,6 +1869,7 @@ pub(super) fn build_rows(
                     "Stegabstand mindestens {} % Tiefe",
                     settings.min_web_spacing_pct
                 ),
+                only: None,
             });
         }
     }

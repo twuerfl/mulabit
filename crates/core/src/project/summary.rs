@@ -933,6 +933,25 @@ pub(super) fn summarize_environments(
     (run, other_runs)
 }
 
+/// Positions of all sections of the lifting surfaces and control surfaces [m],
+/// with the key of their lay-up zones.
+fn section_stations(built: &Built, runs: &[DeckRun]) -> Vec<(String, Vec<f64>)> {
+    let surfaces = super::buckling::surface_sections(&built.surfaces);
+    let positions = |sections: &[out::SectionOut]| sections.iter().map(|s| s.position_m).collect();
+    runs.iter()
+        .filter(|run| run.deck.kind != ComponentKind::FuselageSegment)
+        .map(|run| {
+            let key = run.deck.kind.key().to_string();
+            (key, positions(&run.output.sections))
+        })
+        .chain(
+            surfaces
+                .iter()
+                .map(|(key, sections, _)| (key.clone(), positions(sections))),
+        )
+        .collect()
+}
+
 /// The run document of one environment.
 fn summarize_one(built: &Built, runs: &[DeckRun], file: &str, with_modes: bool) -> ProjectRun {
     // components without a load case in the environment are not evaluated
@@ -947,6 +966,10 @@ fn summarize_one(built: &Built, runs: &[DeckRun], file: &str, with_modes: bool) 
     let mut buckling = super::buckling::evaluate(built, runs);
     buckling.zones.retain(|z| evaluated(&z.component));
     buckling.panels.retain(|p| evaluated(&p.component));
+    buckling.narrow_zones.retain(|z| evaluated(&z.component));
+    buckling
+        .bays_without_station
+        .retain(|b| evaluated(&b.component));
     diagnostics.extend(super::buckling::checks(&buckling, project.strength.margin));
     let mut ply_strength = super::ply_strength::evaluate(built, runs);
     ply_strength.zones.retain(|z| evaluated(&z.component));
@@ -962,11 +985,16 @@ fn summarize_one(built: &Built, runs: &[DeckRun], file: &str, with_modes: bool) 
         project.laminates.as_ref(),
         project.strength.margin,
     ));
+    diagnostics.extend(super::layup::distribution_range_checks(
+        project,
+        &section_stations(built, runs),
+    ));
     diagnostics.extend(cutout_bay_notes(runs));
     diagnostics.extend(window_post_notes(built, runs));
     diagnostics.extend(bay_torque_notes(built, runs));
     diagnostics.extend(super::shear_center::notes(built, runs));
     diagnostics.extend(super::pressurization::checks(built, runs));
+    diagnostics.extend(super::frame_rings::stiffness_checks(built, runs));
     let (mut bulkheads, notes) = super::pressure_bulkhead::evaluate(project);
     bulkheads.retain(|b| evaluated(&b.component));
     diagnostics.extend(notes);
@@ -1099,36 +1127,10 @@ pub fn to_json(run: &ProjectRun) -> String {
     text
 }
 
-/// Properties the run document leaves out when they are empty, so that a
-/// project without `environments` gives the document without them: (type,
-/// None for the document itself; property). All others are required.
-const OMITTED_WHEN_EMPTY: &[(Option<&str>, &str)] = &[
-    (None, "environments"),
-    (Some("MarginRecord"), "environment"),
-    (None, "damage_tolerance"),
-    (Some("ComponentMargins"), "damage_tolerance"),
-    (Some("EnvironmentResult"), "zones"),
-    (Some("EnvironmentResult"), "load_cases"),
-    (Some("SurfaceResult"), "indeterminate"),
-    (Some("SurfaceCaseResult"), "track_moments_n_m"),
-    (Some("ParentPointLoad"), "track_moment_n_m"),
-];
-
-/// JSON Schema of the run document.
+/// JSON Schema of the run document (fields that are omitted when empty are
+/// optional, all others required).
 pub fn schema() -> String {
-    let mut schema = schemars::schema_for!(ProjectRun);
-    schema.insert("$id".to_string(), RUN_SCHEMA_ID.into());
-    let mut value = crate::output::json::canonical_output_schema(schema.to_value());
-    for (of, property) in OMITTED_WHEN_EMPTY {
-        let object = match of {
-            Some(name) => &mut value["$defs"][name],
-            None => &mut value,
-        };
-        object["required"]
-            .as_array_mut()
-            .expect("type of the run document with properties")
-            .retain(|name| name != property);
-    }
+    let value = crate::output::json::output_document_schema::<ProjectRun>(RUN_SCHEMA_ID);
     let mut text = serde_json::to_string_pretty(&value).expect("schema serializes");
     text.push('\n');
     text

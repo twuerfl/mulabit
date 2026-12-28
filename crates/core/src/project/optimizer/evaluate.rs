@@ -6,15 +6,17 @@
 use super::super::buckling::{self, Criterion, PanelSolve};
 use super::super::control;
 use super::super::critical::{deck_key, surface_key, MarginCheck};
+use super::super::derive::{Derived, ShearCenterLine};
 use super::super::environment::at_environment;
+use super::super::loads::ResolvedLoads;
 use super::super::model::*;
 use super::super::summary::{self, DeckRun};
-use super::super::{build, layup, modes, Built};
+use super::super::{build, layup, modes, shear_center, Built};
 use super::aggregate;
 use super::considered::Considered;
 use super::plan::{self, OwnerPlan, VariableKind};
-use super::Target;
 use super::VIOLATION_NOISE;
+use super::{FullRun, Target};
 use crate::aero::cards::RunOptions;
 use crate::output::json::{SectionOut, SectionRun};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -162,8 +164,8 @@ pub(super) struct Evaluation {
     /// several environments those of the first one.
     pub runs: Vec<DeckRun>,
     /// The buckling report with the linearizations of the plate factors
-    /// (evaluated with [`PanelSolve::Record`]): the base of the analytic
-    /// sensitivities.
+    /// (evaluated with [`PanelSolve::Record`] or
+    /// [`PanelSolve::Decide`]): the base of the predictions.
     pub buckling: Option<std::sync::Arc<buckling::BucklingReport>>,
     /// Environment (index) of the smallest response margin.
     pub environment: usize,
@@ -302,10 +304,14 @@ pub(super) fn frequency_value(report: &modes::ModesReport, limit: &FrequencyLimi
 /// violated; closer to 1 the evaluation is completed and judged as ever.
 const REJECTED_UTILIZATION: f64 = 1.0 + 1e-6;
 
-/// The same where the panels of unchanged lay-up are only predicted [-]: the
-/// buckling mode kept gives an upper bound of the buckling load, so that a
-/// prediction errs to the safe side of the search; the half percent covers the
-/// linearization of the load change. Anything closer is evaluated exactly.
+/// The same where the panels of unchanged lay-up are only predicted [-]. The
+/// buckling mode and the load case kept give an upper bound of the buckling
+/// load (Rayleigh quotient of the curved panel and of its flat twin, with the
+/// knock-down factor of the load case as in the solution), so that a design
+/// rejected by a prediction is violated in the solution too. The half percent
+/// covers what is only first order: the change of the curvature, the mean over
+/// nearly equal modes, a load that falls to less than half. Anything closer is
+/// evaluated exactly.
 const REJECTED_PREDICTION: f64 = 1.005;
 
 /// How a design is screened ([`Context::screen_many`]).
@@ -325,6 +331,7 @@ impl Screening<'_> {
 }
 
 /// Shared data of the optimization.
+#[derive(Clone)]
 pub(super) struct Context<'a> {
     pub base: &'a Built,
     /// The input project on the working stacks: the structure every
@@ -345,6 +352,39 @@ pub(super) struct Context<'a> {
     pub all_environments: bool,
     /// The checks that are constraints.
     pub considered: Considered,
+}
+
+impl Context<'_> {
+    /// The same optimization under the loads and deck runs of `full`, with
+    /// the designs in `working`.
+    pub fn rebased<'b>(
+        &self,
+        full: &'b FullRun,
+        working: Project,
+        all_environments: bool,
+    ) -> Context<'b> {
+        Context {
+            base: &full.built,
+            input: self.input.clone(),
+            working,
+            options: self.options.clone(),
+            source: self.source.clone(),
+            safety_factor: self.safety_factor,
+            runs: full.runs.clone(),
+            frequency_limits: self.frequency_limits.clone(),
+            modes_options: self.modes_options.clone(),
+            all_environments,
+            considered: self.considered.clone(),
+        }
+    }
+
+    /// The same context for a search in the environment of the owner alone.
+    pub fn in_one_environment(&self) -> Self {
+        Context {
+            all_environments: false,
+            ..self.clone()
+        }
+    }
 }
 
 /// Strength utilization point of a section: (station, j J, load case,
@@ -372,13 +412,7 @@ fn zone_points(
                 .zones
                 .iter()
                 .position(|z| z.shell == i64::from(segment.laminate));
-            for (j, case) in [
-                (segment.utilization_start, segment.load_case_start),
-                (segment.utilization_end, segment.load_case_end),
-            ] {
-                let Some(j) = j.filter(|j| *j > 0.0) else {
-                    continue;
-                };
+            for (j, case) in segment.utilizations().filter(|(j, _)| *j > 0.0) {
                 let point = (station, safety_factor * j, case, section.position_m);
                 match zone {
                     Some(z) => points[z].push(point),
@@ -480,13 +514,8 @@ pub(super) fn floor_points(
                 && s.laminate != crate::section::contour_integral::OPENING_LAMINATE
                 && !segment_shells.contains(&i64::from(s.laminate))
         }) {
-            for (j, case) in [
-                (segment.utilization_start, segment.load_case_start),
-                (segment.utilization_end, segment.load_case_end),
-            ] {
-                if let Some(j) = j.filter(|j| *j > 0.0) {
-                    points.push((NO_STATION, safety_factor * j, case, section.position_m));
-                }
+            for (j, case) in segment.utilizations().filter(|(j, _)| *j > 0.0) {
+                points.push((NO_STATION, safety_factor * j, case, section.position_m));
             }
         }
     }
@@ -846,6 +875,51 @@ impl Context<'_> {
         result.unwrap_or_default()
     }
 
+    /// Build the decks named by `needed` and run the owner's own one, `name`.
+    fn run_own_deck(
+        &self,
+        name: &str,
+        project: &Project,
+        derived: &Derived,
+        loads: &ResolvedLoads,
+        needed: &dyn Fn(&str) -> bool,
+    ) -> Result<(Vec<build::ComponentDeck>, DeckRun), String> {
+        let decks = build::build_decks_of(project, derived, loads, &self.source, needed)
+            .map_err(|e| format!("Deck nicht erzeugt: {}", e.len()))?;
+        let deck = decks.iter().find(|d| d.name == name).ok_or("Deck fehlt")?;
+        let run = summary::run_deck(deck, &self.options);
+        Ok((decks, run))
+    }
+
+    /// The derived data with the beam axis of the owner's surface through the
+    /// shear centres of the design; None: the axis of `base` stays (prescribed,
+    /// or a fuselage segment). The shear centre follows from the walls and
+    /// cells, not from the loads: one load case is enough.
+    pub(super) fn followed_axis(
+        &self,
+        owner: &OwnerPlan,
+        name: &str,
+        project: &Project,
+        base: &Built,
+    ) -> Result<Option<Derived>, String> {
+        let surfaces = [
+            ParentComponent::Wing,
+            ParentComponent::HorizontalTail,
+            ParentComponent::VerticalTail,
+        ];
+        let computed = |parent: &ParentComponent| {
+            let geometry = base.derived.surface(*parent);
+            geometry.is_some_and(|g| matches!(g.shear_center, ShearCenterLine::Computed { .. }))
+        };
+        if !surfaces.iter().any(|p| p.key() == owner.key && computed(p)) {
+            return Ok(None);
+        }
+        let loads = base.loads.first_cases();
+        let own = |deck: &str| deck == name;
+        let (_, run) = self.run_own_deck(name, project, &base.derived, &loads, &own)?;
+        Ok(shear_center::follow(&base.derived, &run))
+    }
+
     /// Evaluate the variant project of one environment; `base`: the build
     /// of that environment (loads, derived data).
     #[allow(clippy::too_many_arguments)]
@@ -870,6 +944,7 @@ impl Context<'_> {
             let limit = screen.map_or(REJECTED_UTILIZATION, |s| s.rejected_above());
             points.iter().flatten().any(|p| p.1 > limit)
         };
+        let records = solve.records();
         let solve = match screen {
             Some(s) => PanelSolve::Screen(buckling::Screen {
                 reject: &reject,
@@ -880,22 +955,14 @@ impl Context<'_> {
         };
         match &owner.target {
             Target::Deck(name) => {
-                let build = |derived: &crate::project::derive::Derived| {
-                    let decks = build::build_decks(project, derived, &base.loads, &self.source)
-                        .map_err(|e| format!("Deck nicht erzeugt: {}", e.len()))?;
-                    let deck = decks.iter().find(|d| &d.name == name).ok_or("Deck fehlt")?;
-                    let run = summary::run_deck(deck, &self.options);
-                    Ok::<_, String>((decks, run))
-                };
-                let mut built = build(derived);
                 // the beam axis follows the webs and walls of the design
-                if let Some(followed) = built
-                    .as_ref()
-                    .ok()
-                    .and_then(|(_, run)| crate::project::shear_center::follow(derived, run))
-                {
-                    built = build(&followed);
-                }
+                let built = self
+                    .followed_axis(owner, name, project, base)
+                    .and_then(|followed| {
+                        let derived = followed.as_ref().unwrap_or(derived);
+                        let needed = |deck: &str| owner.needs_deck(name, deck);
+                        self.run_own_deck(name, project, derived, &base.loads, &needed)
+                    });
                 // a section without a result has no margins: not a design that
                 // holds every constraint
                 let unsolved =
@@ -1035,7 +1102,7 @@ impl Context<'_> {
                 (evaluation.perimeters, evaluation.adjacent) =
                     zone_geometry(runs.iter().flat_map(|r| &r.output.sections), owner);
                 evaluation.runs = runs;
-                if matches!(solve, PanelSolve::Record) {
+                if records {
                     evaluation.buckling = Some(std::sync::Arc::new(report));
                 }
             }
@@ -1103,7 +1170,7 @@ impl Context<'_> {
                     evaluation.responses.clear();
                 }
                 (evaluation.perimeters, evaluation.adjacent) = zone_geometry(&sections, owner);
-                if matches!(solve, PanelSolve::Record) {
+                if records {
                     evaluation.buckling = Some(std::sync::Arc::new(report));
                 }
             }
@@ -1190,19 +1257,33 @@ fn in_parallel(
     points: &[Vec<f64>],
     evaluate: impl Fn(&[f64]) -> Evaluation + Sync,
 ) -> Vec<Evaluation> {
+    parallel_map(super::PARALLEL_EVALUATIONS, points.len(), |i| {
+        let mut e = evaluate(&points[i]);
+        e.runs = Vec::new();
+        e
+    })
+}
+
+/// `task` of 0 to `count` - 1 on at most `threads` threads; the results in this
+/// order, whatever thread was faster.
+pub(super) fn parallel_map<T: Send>(
+    threads: usize,
+    count: usize,
+    task: impl Fn(usize) -> T + Sync,
+) -> Vec<T> {
     let next = AtomicUsize::new(0);
-    let threads = super::PARALLEL_EVALUATIONS.min(points.len()).max(1);
-    let mut results: Vec<(usize, Evaluation)> = std::thread::scope(|scope| {
+    let threads = threads.min(count).max(1);
+    let mut results: Vec<(usize, T)> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..threads)
             .map(|_| {
                 scope.spawn(|| {
                     let mut done = Vec::new();
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(x) = points.get(i) else { break };
-                        let mut e = evaluate(x);
-                        e.runs = Vec::new();
-                        done.push((i, e));
+                        if i >= count {
+                            break;
+                        }
+                        done.push((i, task(i)));
                     }
                     done
                 })
@@ -1214,5 +1295,5 @@ fn in_parallel(
             .collect()
     });
     results.sort_by_key(|(i, _)| *i);
-    results.into_iter().map(|(_, e)| e).collect()
+    results.into_iter().map(|(_, r)| r).collect()
 }

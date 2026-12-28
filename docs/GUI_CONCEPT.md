@@ -1,6 +1,8 @@
 # MULABIT GUI – Concept (egui)
 
-As of: 2026-12-11. For the implementation status see the section "Status" at the end and `crates/gui/README.md`.
+As of: 2026-12-11. For the implementation status see the sections "Status" at the end and `crates/gui/README.md`.
+The first sections describe the plan for card decks; an aircraft project is edited
+on its own pages (last section).
 
 ## Goal
 
@@ -204,7 +206,7 @@ ballast bars, LADA cases and station spacing. Flap chord is missing from the
 cards: with a LIVT shell trailing edge (comment) the band extends from there to
 the trailing edge, otherwise it is drawn schematically.
 
-## Status (2026-12-13, project pages)
+## Status (2026-12-28, project pages)
 
 With an aircraft project open, the navigation gains a PROJECT area
 (screenshot: [images/gui_project.png](images/gui_project.png)):
@@ -213,7 +215,12 @@ With an aircraft project open, the navigation gains a PROJECT area
   axes, component summary (RF, governing case) and consistency checks;
   sub-pages per control surface (loads, hinge reactions, flap slipstream
   region).
-* **Lay-up** (zones, stacks, ribs/frames, buckling per zone),
+* **Definitions** (stacks, airfoils, ply and core materials, fuselage cross
+  sections, cap and frame profiles: uses, copy, rename, delete; docs/PROJECT.md "Named
+  definitions", there also the question for all places or only here when a
+  shared stack, cross section or profile changes),
+  **Lay-up** (zones, stacks, ribs/frames, buckling per zone; the editor shows the
+  structural mass of the component, both halves first),
   **Optimizer** (design-variable tree with a checkbox per variable,
   counts "active n/m", master switches; proposal with web positions,
   taper plots and zone table; "Apply" writes the project with .bak),
@@ -224,14 +231,25 @@ With an aircraft project open, the navigation gains a PROJECT area
   and rows, the only thing to enter: the limits of the panels follow the
   planform and the hinge lines; winglets are drawn folded out; the fuselage with its slender-body elements
   and, dashed, the interference tube, a click shows the element, its cross
-  section and the numbers of elements),
+  section and the numbers of elements; below the drawing the load per degree
+  or, computed on request, the lift coefficient of the strips at the first
+  stall against the maximum of the sections),
   **Airfoils** (contour at the stations of the surfaces, polars at a Reynolds
   number without and with a deflected plain flap; computed in the background),
-  **V-n diagram**, **Mass breakdown** (items, CG per mass case),
-  **Modes** (stick model view, 3D mode shapes, distributions).
+  **V-n diagram** and **Mass breakdown** (items, CG per mass case), both with
+  input tables behind "Edit" ([images/gui_input_tables.png](images/gui_input_tables.png);
+  docs/PROJECT.md "Input tables"),
+  **Modes** (stick model view, 3D mode shapes, distributions),
+  **Performance** (drag, power, speeds, range, take-off; PROJECT.md "Performance").
 * Input side: **Material library** (import into the project).
 * The status bar shows "Projekt geändert" for unsaved project edits;
-  quitting asks before discarding them.
+  quitting asks before discarding them. *File → Save project* and *Save
+  project as…* write it; after *as…* the GUI goes on with the new file, the old
+  one stays as it is. Ctrl+S saves the open deck if it was changed, else the
+  project if that has unsaved changes. An invalid project is not written.
+* *File → New project…* opens the start form (docs/PROJECT.md "New project"); it
+  replaces the empty card text of the former *New*. The page **Aircraft** has
+  fields for name and description behind a button.
 
 README screenshots: `cargo run --release -p mulabit-gui --example
 screenshots -- <dir> --project examples/legacy/LEGACY_PROJECT.json

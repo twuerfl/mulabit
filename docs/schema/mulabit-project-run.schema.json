@@ -139,9 +139,23 @@
     "BucklingReport": {
       "description": "Buckling section of the run document.",
       "properties": {
+        "bays_without_station": {
+          "description": "Bays between two ribs or frames without a computed station, or with one only at the end with the smaller bending moment: the panels have no result, or none under the largest load of the bay.",
+          "items": {
+            "$ref": "#/$defs/UncheckedBay"
+          },
+          "type": "array"
+        },
         "edges": {
           "description": "\"simply_supported\" or \"clamped\".",
           "type": "string"
+        },
+        "narrow_zones": {
+          "description": "Zones with strips too narrow for a plate, and what is checked there.",
+          "items": {
+            "$ref": "#/$defs/NarrowZone"
+          },
+          "type": "array"
         },
         "panels": {
           "description": "Every panel at every computed station.",
@@ -212,7 +226,6 @@
         }
       },
       "required": [
-        "axial_stiffness_n",
         "bending_stiffness_n_mm2",
         "compressive_force_n",
         "critical_force_n",
@@ -538,7 +551,6 @@
         "max_hinge_moment_case",
         "max_hinge_moment_n_m",
         "pilot_forces_n",
-        "rudder_pilot_forces_n",
         "rule"
       ],
       "type": "object"
@@ -1501,7 +1513,6 @@
         "empty_cg_mac_pct",
         "empty_cg_reached",
         "empty_mass_kg",
-        "finish",
         "fuselage_structure_cg_m",
         "fuselage_structure_kg",
         "fuselage_structure_target_x_m",
@@ -1735,8 +1746,7 @@
         "kind",
         "label",
         "mass_kg",
-        "name",
-        "note"
+        "name"
       ],
       "type": "object"
     },
@@ -1781,6 +1791,11 @@
         {
           "const": "sill_longeron",
           "description": "The sill longerons of a cutout (both sides): a modelled part of the fuselage structure from their lay-up zone, which reduces the derived fuselage structure.",
+          "type": "string"
+        },
+        {
+          "const": "frame",
+          "description": "The ring of a fuselage frame with a profile, at its station: a modelled part of the fuselage structure, which reduces the derived one.",
           "type": "string"
         }
       ]
@@ -2174,6 +2189,45 @@
       ],
       "type": "object"
     },
+    "NarrowZone": {
+      "description": "The strips of a zone narrower than [`MIN_PANEL_WIDTH_PER_THICKNESS`] thicknesses, over all stations and without the caps checked as columns. Slivers narrower than the wall itself (where two walls meet at a corner) are neither listed nor checked.",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "faces_checked": {
+          "description": "A sandwich: wrinkling, dimpling and crimping of its faces are checked. A solid strip has no stability check.",
+          "type": "boolean"
+        },
+        "strips": {
+          "description": "Number of strips (one per station and side).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width_range_mm": {
+          "description": "Smallest and largest width [mm].",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "zone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "component",
+        "faces_checked",
+        "strips",
+        "width_range_mm",
+        "zone"
+      ],
+      "type": "object"
+    },
     "PanelAxis": {
       "description": "Axis of panel boundaries.",
       "oneOf": [
@@ -2222,7 +2276,7 @@
           "$ref": "#/$defs/Construction"
         },
         "converged": {
-          "description": "The Ritz value changed by less than 2 % with more terms (checked where the panel mode governs).",
+          "description": "The Ritz value changed by less than 2 % with more terms, or it cannot govern (checked where the panel mode governs or is close to the governing one). False: `panel_factor` is a conservative value from below (docs/BUCKLING.md \"What does not converge\"), not the Ritz value.",
           "type": "boolean"
         },
         "crimping": {
@@ -2255,7 +2309,7 @@
           ]
         },
         "knock_down": {
-          "description": "SP-8007 knock-down factor gamma applied to the curvature gain of the governing case (curved panel under axial compression: the axial factor; under shear without compression: 0.67); null: flat panel, tension only, or no gain from the curvature.",
+          "description": "SP-8007 knock-down factor gamma applied to the curvature gain of the governing case (curved panel under axial compression: the axial factor, with shear between it and 0.67 where it is above 0.67; under shear without compression: 0.67); null: flat panel, tension only, or no gain from the curvature.",
           "format": "double",
           "type": [
             "number",
@@ -2405,7 +2459,6 @@
         "component",
         "construction",
         "converged",
-        "crimping",
         "criterion",
         "dimpling_factor",
         "half_wavelength_mm",
@@ -2758,7 +2811,7 @@
       "type": "object"
     },
     "PlyZone": {
-      "description": "Governing station of a zone.",
+      "description": "Governing station of a zone, over all its stations (also those where another zone of the owner governs).",
       "properties": {
         "angle_deg": {
           "format": "double",
@@ -3784,7 +3837,6 @@
         "normal_force_coefficient",
         "paragraph",
         "parent_case",
-        "slipstream",
         "speed_kmh",
         "title"
       ],
@@ -3965,6 +4017,14 @@
             "null"
           ]
         },
+        "shear_centre_x_m": {
+          "description": "Shear centre of the section behind the hinge line [m]: axis of the torsion in the section; null = section not computable.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "utilization": {
           "description": "Utilization J at limit load; null = not evaluated.",
           "format": "double",
@@ -3986,6 +4046,7 @@
         "margin",
         "reason",
         "reserve_factor",
+        "shear_centre_x_m",
         "utilization",
         "y_m"
       ],
@@ -3998,6 +4059,32 @@
         "antisymmetric"
       ],
       "type": "string"
+    },
+    "UncheckedBay": {
+      "description": "A bay without a computed station at its more loaded end or inside.",
+      "properties": {
+        "axis": {
+          "$ref": "#/$defs/PanelAxis"
+        },
+        "component": {
+          "type": "string"
+        },
+        "end_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "start_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "axis",
+        "component",
+        "end_m",
+        "start_m"
+      ],
+      "type": "object"
     },
     "WingModePair": {
       "description": "The first wing bending and wing torsion mode of one symmetry (the pair of the torsion/bending frequency ratio).",
@@ -4121,7 +4208,6 @@
       "required": [
         "component",
         "construction",
-        "crimping",
         "criterion",
         "load_case_title",
         "load_factor",

@@ -42,8 +42,6 @@ pub const GUST_VC_M_PER_S: f64 = 50.0 * M_PER_FT;
 /// CS 23.333(c)(1)(ii): derived gust velocity U_de at VD, 25 ft/s [m/s]
 /// (wing and tail gust cases at VD).
 pub const GUST_VD_M_PER_S: f64 = 25.0 * M_PER_FT;
-/// Load factors closer than this are the same case for the fuselage [-].
-const SAME_LOAD_FACTOR: f64 = 1e-6;
 /// CS 23.345(a)(2): gust with flaps extended at VF, 25 ft/s [m/s]
 /// (wing, flap and tail gust cases with flaps).
 pub const GUST_VF_M_PER_S: f64 = 25.0 * M_PER_FT;
@@ -160,6 +158,14 @@ pub const LANDING_INERTIA_LOAD_FACTOR: f64 = 2.67;
 pub const NOSE_GEAR_VERTICAL_FACTOR: f64 = 2.25;
 /// CS 23.499(c): side component 0.7 x the vertical load [-].
 pub const NOSE_GEAR_SIDE_FRACTION: f64 = 0.7;
+/// CS 23.499(a): aft (drag) component on the nose wheel, x the vertical
+/// load of 2.25 x the static load [-]. From memory of the paragraph, not
+/// checked against its text.
+pub const NOSE_GEAR_AFT_FRACTION: f64 = 0.8;
+/// CS 23.499(b): forward component on the nose wheel, x the vertical load
+/// of 2.25 x the static load [-]. From memory of the paragraph, not checked
+/// against its text.
+pub const NOSE_GEAR_FORWARD_FRACTION: f64 = 0.4;
 
 /// Spanwise centre of pressure of an elliptic half-span load,
 /// y = 4/(3 pi) b/2 [-, fraction of the half span]: geometric property of
@@ -534,7 +540,8 @@ pub struct Aircraft {
     pub tail_x_m: f64,
     pub tail_area_m2: f64,
     pub tail_half_span_m: f64,
-    /// Horizontal tail mass [kg] (inertia relief of the tail deck).
+    /// Mass of the horizontal tail with its mass balances and items [kg]
+    /// (inertia in the tail deck and on the fuselage).
     pub tail_mass_kg: f64,
     /// Zero-lift angle wing minus tail Delta alpha_H [deg].
     pub delta_alpha_h_deg: f64,
@@ -573,9 +580,18 @@ pub struct Aircraft {
     /// Altitude of the gusts with flaps retracted; None: sea level and
     /// incompressible flow.
     pub gust_altitude: Option<GustAltitude>,
+    /// Design landing mass [kg] (23.473(a)); None: every mass case lands.
+    pub landing_mass_kg: Option<f64>,
 }
 
 impl Aircraft {
+    /// Do the landing conditions 23.479, 23.481 and 23.483 apply to a mass
+    /// case (index into [`Aircraft::masses`])?
+    pub fn lands_with(&self, mass: usize) -> bool {
+        self.landing_mass_kg
+            .is_none_or(|limit| self.masses[mass].mass_kg <= limit + ROUNDING_NOISE)
+    }
+
     /// Air of the gusts with flaps extended and without an operating
     /// altitude: sea level, incompressible.
     pub fn sea_level_air(&self) -> GustAir {
@@ -729,6 +745,19 @@ impl Aircraft {
         self.gust_increment_in(mass, gust_m_per_s, speed_kmh, &self.gust_air(speed_kmh))
     }
 
+    /// Speed of the landing [km/h EAS]: the stalling speed with the flaps
+    /// (else clean) at the mass of the mass case; without a lift limit
+    /// VA / sqrt(n+), as the V-n diagram assumes it.
+    pub fn landing_speed_kmh(&self, mass: usize) -> f64 {
+        let limits = &self.lift_limits;
+        match limits.cl_max_flaps.or(limits.cl_max_clean) {
+            Some(cl) => {
+                stall_speed_kmh(self.masses[mass].mass_kg, self.rho0, self.wing_area_m2, cl)
+            }
+            None => self.masses[mass].va_kmh / self.n_positive.sqrt(),
+        }
+    }
+
     /// [`Aircraft::gust_increment`] with the flaps extended at VF: at sea
     /// level.
     pub fn flap_gust_increment(&self, mass: usize, vf_kmh: f64) -> f64 {
@@ -783,23 +812,21 @@ impl Aircraft {
     /// alpha_H = w alpha_wing - Delta alpha_H with the wash factor w
     /// ([`AeroCoefficients::wash_factor`]: 1 - d eps/d alpha behind the
     /// wing, 1 + d eps_u/d alpha for a canard in the wing upwash),
-    /// alpha_wing = (L_wing + lift lost in the wash of a canard) / (q S a), tau delta = L_H/(q S_H a_H) - alpha_H
-    /// - Delta alpha_gust.
+    /// alpha_wing = (L_wing + lift lost in the wash of a canard) / (q S a),
+    /// tau delta = L_H/(q S_H a_H) - alpha_H. Loads of a state without gust:
+    /// a gust changes alpha_H, not the elevator.
     pub fn elevator_effective_deg(
         &self,
         tail_lift_n: f64,
         wing_lift_n: f64,
         speed_kmh: f64,
-        gust_alpha_rad: f64,
     ) -> f64 {
         let q = self.q(speed_kmh);
         let a = &self.aero;
         let alpha_wing = (wing_lift_n + self.canard_wash.lift_loss * tail_lift_n)
             / (q * self.wing_area_m2 * a.wing_lift_slope_per_rad);
         let alpha_tail = a.wash_factor * alpha_wing - self.delta_alpha_h_deg * DEG_TO_RAD;
-        (tail_lift_n / (q * self.tail_area_m2 * a.tail_lift_slope_per_rad)
-            - alpha_tail
-            - gust_alpha_rad)
+        (tail_lift_n / (q * self.tail_area_m2 * a.tail_lift_slope_per_rad) - alpha_tail)
             / DEG_TO_RAD
     }
 }
@@ -1033,14 +1060,16 @@ pub struct LandingCase {
 }
 
 /// The wing ground cases of every mass case with the landing inertia
-/// load factor `n_landing` (>= 2.67).
+/// load factor `n_landing` (>= 2.67); 23.479 and 23.481 only up to the design
+/// landing mass ([`Aircraft::lands_with`]).
 pub fn landing_cases(ac: &Aircraft, n_landing: f64) -> Vec<LandingCase> {
     let mut cases = Vec::new();
     for (m, mass) in ac.masses.iter().enumerate() {
         let weight = mass.mass_kg * G0;
         let name = &mass.name;
         let k = landing_drag_factor(mass.mass_kg);
-        for (lambda, label) in [(LANDING_WING_LIFT_FRACTION, "2/3"), (0.0, "0")] {
+        let landings = [(LANDING_WING_LIFT_FRACTION, "2/3"), (0.0, "0")];
+        for (lambda, label) in landings.into_iter().filter(|_| ac.lands_with(m)) {
             let vertical = 0.5 * (n_landing - lambda) * weight;
             cases.push(LandingCase {
                 mass: m,
@@ -1164,8 +1193,8 @@ pub fn tail_conditions(ac: &Aircraft) -> Vec<TailCondition> {
         Speed::Va => ac.masses[m].va_kmh,
         Speed::Fixed(v) => v,
     };
-    // value of one case: n, V, aerodynamic tail load, gust angle at the tail
-    let value = |m: usize, cg: usize, n: f64, v: f64, lift: f64, gust_alpha: f64| {
+    // value of one case without a gust: n, V, aerodynamic tail load
+    let value = |m: usize, cg: usize, n: f64, v: f64, lift: f64| {
         let wing_lift = n * ac.masses[m].mass_kg * G0 - lift;
         TailValue {
             mass: m,
@@ -1174,8 +1203,8 @@ pub fn tail_conditions(ac: &Aircraft) -> Vec<TailCondition> {
             speed_kmh: v,
             lift_n: lift,
             net_n: lift - n * tail_weight,
-            elevator_effective_deg: ac.elevator_effective_deg(lift, wing_lift, v, gust_alpha),
-            gust_alpha_rad: gust_alpha,
+            elevator_effective_deg: ac.elevator_effective_deg(lift, wing_lift, v),
+            gust_alpha_rad: 0.0,
         }
     };
     let combos: Vec<(usize, usize)> = (0..ac.masses.len())
@@ -1223,7 +1252,6 @@ pub fn tail_conditions(ac: &Aircraft) -> Vec<TailCondition> {
                         v,
                         cm0.unwrap_or_else(|| a.cm0_retracted(v)),
                     ),
-                    0.0,
                 )
             },
         ));
@@ -1244,7 +1272,7 @@ pub fn tail_conditions(ac: &Aircraft) -> Vec<TailCondition> {
                 v,
                 a.cm0_retracted(v),
             ) + sign * delta;
-            value(m, c, LEVEL_FLIGHT_LOAD_FACTOR, v, lift, 0.0)
+            value(m, c, LEVEL_FLIGHT_LOAD_FACTOR, v, lift)
         }));
     }
     // 23.423(b): checked manoeuvre, nose up at n = 1, nose down at n_m
@@ -1264,7 +1292,7 @@ pub fn tail_conditions(ac: &Aircraft) -> Vec<TailCondition> {
                         pitch_inertia * checked_pitch_acceleration(n_m, v) / ac.tail_arm_m();
                     let lift = ac.balance(n, m, ac.cgs[c].at_mass(m), v, a.cm0_retracted(v))
                         + sign * delta;
-                    value(m, c, n, v, lift, 0.0)
+                    value(m, c, n, v, lift)
                 },
             ));
         }
@@ -1319,12 +1347,14 @@ pub fn tail_conditions(ac: &Aircraft) -> Vec<TailCondition> {
                         );
                     let gust_alpha =
                         delta / (ac.q(v) * ac.tail_area_m2 * a.tail_lift_slope_per_rad);
-                    let lift =
-                        ac.balance(LEVEL_FLIGHT_LOAD_FACTOR, m, ac.cgs[c].at_mass(m), v, cm0)
-                            + delta;
+                    let balance =
+                        ac.balance(LEVEL_FLIGHT_LOAD_FACTOR, m, ac.cgs[c].at_mass(m), v, cm0);
                     // the elevator angle is that of the level flight before
                     // the gust; the masses feel the load factor of the gust
-                    let mut value = value(m, c, LEVEL_FLIGHT_LOAD_FACTOR, v, lift, gust_alpha);
+                    let mut value = value(m, c, LEVEL_FLIGHT_LOAD_FACTOR, v, balance);
+                    let lift = balance + delta;
+                    value.lift_n = lift;
+                    value.gust_alpha_rad = gust_alpha;
                     let dn = if name == "VF" {
                         ac.flap_gust_increment(m, v)
                     } else {
@@ -1360,6 +1390,10 @@ pub struct FinLoad {
     /// Effective rudder angle tau delta of the case [deg] (0: rudder
     /// neutral).
     pub rudder_effective_deg: f64,
+    /// Effective sideslip of the fin beside the rudder [rad], positive: loads
+    /// the fin in the direction of a positive rudder angle. From the side
+    /// force and the lift slope without compressibility.
+    pub sideslip_rad: f64,
 }
 
 /// All fin loads: 23.443 gust, 23.441(a)(3) sideslip with the rudder
@@ -1424,6 +1458,7 @@ pub fn fin_rudder(ac: &Aircraft) -> Option<FinLoad> {
         mass_ratio: None,
         alleviation: None,
         rudder_effective_deg: effective,
+        sideslip_rad: 0.0,
     })
 }
 
@@ -1452,6 +1487,7 @@ pub fn fin_overswing(ac: &Aircraft) -> Option<FinLoad> {
         mass_ratio: None,
         alleviation: None,
         rudder_effective_deg: effective,
+        sideslip_rad: -overswing_deg * DEG_TO_RAD,
     })
 }
 
@@ -1486,6 +1522,8 @@ pub fn fin_gust(ac: &Aircraft) -> Option<FinLoad> {
                     mass_ratio: Some(mu),
                     alleviation: Some(k),
                     rudder_effective_deg: 0.0,
+                    sideslip_rad: load
+                        / (ac.q(ac.vc_kmh) * fin.area_m2 * ac.aero.fin_lift_slope_per_rad),
                 });
             }
         }
@@ -1513,6 +1551,7 @@ pub fn fin_maneuver(ac: &Aircraft) -> Option<FinLoad> {
         mass_ratio: None,
         alleviation: None,
         rudder_effective_deg: 0.0,
+        sideslip_rad: FIN_SIDESLIP_DEG * DEG_TO_RAD,
     })
 }
 
@@ -1542,21 +1581,28 @@ pub struct FuselageLoad {
     pub mass_case: Option<usize>,
     /// A ground case: the masses with the landing gear extended.
     pub ground: bool,
-    /// The part of the case acting at a load point (net tail load and its
-    /// torsion, the ground reaction of the nose wheel), without the masses
-    /// beyond the free end: when that point lies inside the cantilever (a
-    /// canard or, without a firewall, the nose wheel on the forward one),
-    /// it must load only the cuts between it and the clamp.
-    pub surface_point: Option<SurfacePoint>,
-    /// Free moments of an engine (thrust above or below the fuselage axis,
-    /// gyroscopic loads); they enter the deck as a couple of forces.
-    pub engine_moments: Option<EngineMoments>,
+    /// The parts of the case acting at load points (net tail load and its
+    /// torsion, the ground reaction of a wheel), without the masses beyond
+    /// the free end: a point inside the cantilever (a canard or, without a
+    /// firewall, the nose wheel on the forward one) must load only the cuts
+    /// between it and the clamp.
+    pub surface_points: Vec<SurfacePoint>,
+    /// Free moments (thrust of an engine above or below the fuselage axis,
+    /// gyroscopic loads, drag of a wheel below the axis); each enters the
+    /// deck as a couple of forces.
+    pub free_moments: Vec<FreeMoments>,
+    /// Loads with the same key are alternatives (mass cases, centres of
+    /// gravity, conditions): of them only those that are extreme at a cut
+    /// enter the deck, with the line mass of their own loading. None: the
+    /// load always enters.
+    pub alternatives: Option<String>,
 }
 
-/// Free moments of an engine on the fuselage at its centre of gravity.
+/// Free moments on the fuselage at the point where they are introduced
+/// (engine centre of gravity, station of a wheel).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EngineMoments {
-    /// x of the engine [m].
+pub struct FreeMoments {
+    /// x of the point [m].
     pub x_m: f64,
     /// Pitching moment [N m], nose up positive.
     pub nose_up_n_m: f64,
@@ -1564,8 +1610,8 @@ pub struct EngineMoments {
     pub yawing_n_m: f64,
 }
 
-/// The load of a lifting surface or of the nose wheel at its point (see
-/// [`FuselageLoad::surface_point`]).
+/// The load of a lifting surface or of a wheel at its point (see
+/// [`FuselageLoad::surface_points`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SurfacePoint {
     /// x of the load point [m].
@@ -1636,13 +1682,17 @@ pub struct CantileverContent {
     /// 23.441/23.443 (with the n = 1 balancing load of the horizontal
     /// surface when that is on the same cantilever).
     pub fin: bool,
-    /// The landing case 23.473(g) (inertia of the masses on the free
-    /// side, gear extended): the aft cantilevers.
+    /// The landing case 23.473(g): inertia of the masses on the free side,
+    /// gear extended, without a ground reaction there.
     pub landing_inertia: bool,
     /// The engine lies on the free side: 23.361, 23.363.
     pub engine: Option<InstalledEngine>,
-    /// The nose wheel lies on the free side: 23.499(c).
+    /// The nose wheel lies on the free side: 23.499 and its share of the
+    /// level landing 23.479(a)(2)(i).
     pub nose_gear: Option<NoseGear>,
+    /// The main gear is attached to the fuselage on the free side: the
+    /// landing cases 23.479-23.493.
+    pub main_gear: Option<FuselageMainGear>,
 }
 
 /// Rear fuselage cases of a conventional aft-tail aircraft: the tail and
@@ -1662,8 +1712,7 @@ pub fn rear_fuselage_loads(
             horizontal_surface: true,
             fin: true,
             landing_inertia: true,
-            engine: None,
-            nose_gear: None,
+            ..Default::default()
         },
         tail_cases,
         aft_masses,
@@ -1681,6 +1730,7 @@ pub fn forward_fuselage_loads(
     ground_fwd_masses: &[PointMass],
     engine: Option<InstalledEngine>,
     nose_gear: Option<NoseGear>,
+    landing_load_factor: f64,
 ) -> Vec<FuselageLoad> {
     cantilever_fuselage_loads(
         ac,
@@ -1693,16 +1743,32 @@ pub fn forward_fuselage_loads(
         fwd_masses,
         ground_fwd_masses,
         None,
-        0.0,
+        landing_load_factor,
     )
 }
+
+/// Key of the tail cases among [`FuselageLoad::alternatives`].
+const ALTERNATIVES_TAIL: &str = "23.421-23.425";
+/// Key of the unsymmetrical tail cases.
+const ALTERNATIVES_UNSYMMETRICAL: &str = "23.427";
+/// Key of the flight cases without a surface load on the cantilever.
+const ALTERNATIVES_FLIGHT_INERTIA: &str = "23.333-23.341";
+/// Key of the nose-wheel share of the level landing.
+const ALTERNATIVES_NOSE_LANDING: &str = "23.479(a)(2)(i)";
+/// Key of the symmetrical ground cases of a main gear on the fuselage.
+const ALTERNATIVES_MAIN_GEAR: &str = "main gear, symmetrical";
 
 /// The cases of one fuselage cantilever: the loads of `content` plus, in
 /// each case, the inertia of the masses beyond the free end
 /// (`free_masses`, the horizontal surface excluded: it is in its net
 /// load; `ground_free_masses` with the gear extended). In this order:
-/// surface cases ([`surface_fuselage_loads`]), then engine and nose gear
-/// ([`engine_and_gear_fuselage_loads`]).
+/// surface cases ([`surface_fuselage_loads`]), engine
+/// ([`super::engine::fuselage_cases`]), the flight cases of a cantilever
+/// without the horizontal surface ([`flight_inertia_loads`]), wheels
+/// ([`nose_gear_fuselage_loads`], [`main_gear_fuselage_loads`]) and the
+/// landing inertia 23.473(g). Loads with the same
+/// [`FuselageLoad::alternatives`] are candidates; the caller, who knows the
+/// line mass and the cuts, keeps the critical ones.
 pub fn cantilever_fuselage_loads(
     ac: &Aircraft,
     content: CantileverContent,
@@ -1712,51 +1778,83 @@ pub fn cantilever_fuselage_loads(
     fin_center_heights_m: Option<&[f64]>,
     landing_load_factor: f64,
 ) -> Vec<FuselageLoad> {
-    let mut loads = surface_fuselage_loads(
+    let mut loads =
+        surface_fuselage_loads(ac, &content, tail_cases, free_masses, fin_center_heights_m);
+    if let Some(installed) = &content.engine {
+        loads.extend(super::engine::fuselage_cases(
+            ac,
+            &installed.engine,
+            mass_sum(free_masses),
+            (installed.inside_mass_kg, installed.x_m, installed.axis_z_m),
+        ));
+    }
+    if !content.horizontal_surface {
+        loads.extend(flight_inertia_loads(ac, free_masses));
+    }
+    let ground = GroundCases {
         ac,
-        &content,
-        tail_cases,
-        free_masses,
-        ground_free_masses,
-        fin_center_heights_m,
+        free_masses: mass_sum(ground_free_masses),
+        horizontal_surface: content.horizontal_surface,
         landing_load_factor,
-    );
-    loads.extend(engine_and_gear_fuselage_loads(
-        ac,
-        free_masses,
-        ground_free_masses,
-        content.engine.as_ref(),
-        content.nose_gear,
-    ));
+    };
+    if let Some(gear) = &content.nose_gear {
+        loads.extend(nose_gear_fuselage_loads(
+            &ground,
+            gear,
+            content.main_gear.as_ref(),
+        ));
+    }
+    if let Some(gear) = &content.main_gear {
+        loads.extend(main_gear_fuselage_loads(&ground, gear));
+    }
+    if content.landing_inertia {
+        loads.push(ground.load(GroundCase {
+            title: format!("473 Landung n={landing_load_factor:.2} Massen"),
+            paragraph: "23.473(g)",
+            load_factor: landing_load_factor,
+            ..Default::default()
+        }));
+    }
     loads
 }
 
-/// Cases [force F, load factor n] that give the smallest or the largest
-/// F - c n for some c >= 0 (c g: weight of the line masses outside the cut,
-/// not known here): first the downward chain from the smallest force to the
-/// largest load factor, then the upward one.
-fn critical_with_line_masses(points: &[[f64; 2]]) -> Vec<usize> {
-    let mut chosen: Vec<usize> = Vec::new();
-    for sign in [1.0, -1.0] {
-        let value = |k: usize| sign * points[k][0];
-        let factor = |k: usize| sign * points[k][1];
-        let start = (0..points.len())
-            .min_by(|&a, &b| (value(a).total_cmp(&value(b))).then(factor(b).total_cmp(&factor(a))));
-        let mut current = start;
-        while let Some(k) = current {
-            if !chosen.contains(&k) {
-                chosen.push(k);
-            }
-            // next corner: the case that overtakes k at the smallest c
-            let overtakes = |j: usize| (value(j) - value(k)) / (factor(j) - factor(k));
-            current = (0..points.len())
-                .filter(|&j| factor(j) > factor(k) + SAME_LOAD_FACTOR)
-                .min_by(|&a, &b| {
-                    (overtakes(a).total_cmp(&overtakes(b))).then(factor(b).total_cmp(&factor(a)))
-                });
+/// Flight cases of a cantilever that carries no horizontal surface: no
+/// surface case brings the flight load factor there, so its masses get it
+/// here. Per mass case the largest and the smallest of n+ and n- (23.337)
+/// and of the gust factors 1 +- Delta n at VC and VD (23.341), with the
+/// loading of that mass case. The lift of the fuselage is left out.
+pub fn flight_inertia_loads(ac: &Aircraft, free_masses: &[PointMass]) -> Vec<FuselageLoad> {
+    let (mass_kg, x_m) = mass_sum(free_masses);
+    let mut loads = Vec::new();
+    for (m, mass) in ac.masses.iter().enumerate() {
+        let gust = ac
+            .gust_increment(m, GUST_VC_M_PER_S, ac.vc_kmh)
+            .max(ac.gust_increment(m, GUST_VD_M_PER_S, ac.vd_kmh));
+        for (maneuver, sign) in [(ac.n_positive, 1.0), (ac.n_negative, -1.0)] {
+            let gust_factor = LEVEL_FLIGHT_LOAD_FACTOR + sign * gust;
+            let (n, what, paragraph) = if sign * gust_factor > sign * maneuver {
+                (gust_factor, "341 Boe", "23.333, 23.341")
+            } else {
+                (maneuver, "337 Abfang", "23.333, 23.337")
+            };
+            loads.push(FuselageLoad {
+                title: format!("{what} n={n:+.2} Massen {}", mass.name),
+                paragraph,
+                vertical_force_n: -n * mass_kg * G0,
+                horizontal_force_n: 0.0,
+                torsion_moment_n_m: 0.0,
+                vertical_force_x_m: x_m,
+                horizontal_force_x_m: None,
+                inertia_load_factor: n,
+                mass_case: Some(m),
+                ground: false,
+                surface_points: Vec::new(),
+                free_moments: Vec::new(),
+                alternatives: Some(ALTERNATIVES_FLIGHT_INERTIA.into()),
+            });
         }
     }
-    chosen
+    loads
 }
 
 /// Surface cases of a cantilever: horizontal-surface loads plus the
@@ -1764,27 +1862,21 @@ fn critical_with_line_masses(points: &[[f64; 2]]) -> Vec<usize> {
 /// horizontal surface excluded: it is in the net tail load). Only what
 /// `content` routes here:
 ///
-/// * largest download and upload of all tail cases (23.421-23.425),
+/// * all tail cases 23.421-23.425, alternatives of each other,
 /// * 23.427 unsymmetrical: 100 % on one side, the 23.427(b)(2) fraction on
-///   the other side, of the largest tail load; the inertia of the tail is
-///   symmetric,
+///   the other side, of every tail case, again alternatives; the inertia of
+///   the tail is symmetric,
 /// * 23.443 fin gust, 23.441 fin manoeuvre (sideslip, rudder neutral) and
 ///   23.441(a)(1) full rudder with the n = 1 balancing tail load of the
 ///   same mass case and CG; the torsion lever per fin case from
 ///   `fin_center_heights_m` (order of [`fin_loads`], the fin deck's
-///   centres of pressure), else the geometric `Fin::center_of_pressure_height_m`,
-/// * 23.473(g) landing: inertia of the tail masses with the limit inertia
-///   load factor `landing_load_factor` (at least
-///   [`LANDING_INERTIA_LOAD_FACTOR`]), the landing gear extended
-///   (`ground_aft_masses`: items at their extended position).
+///   centres of pressure), else the geometric `Fin::center_of_pressure_height_m`.
 fn surface_fuselage_loads(
     ac: &Aircraft,
     content: &CantileverContent,
     tail_cases: &[(String, TailValue)],
     aft_masses: &[PointMass],
-    ground_aft_masses: &[PointMass],
     fin_center_heights_m: Option<&[f64]>,
-    landing_load_factor: f64,
 ) -> Vec<FuselageLoad> {
     let (aft_mass, aft_x) = mass_sum(aft_masses);
     // title prefix of the surface cases ("HLW", "Canard")
@@ -1817,33 +1909,27 @@ fn surface_fuselage_loads(
             inertia_load_factor: v.load_factor,
             mass_case: Some(v.mass),
             ground: false,
-            surface_point: Some(SurfacePoint {
+            surface_points: vec![SurfacePoint {
                 x_m: ac.tail_x_m,
                 vertical_force_n: v.net_n,
                 horizontal_force_n: 0.0,
                 torsion_moment_n_m: 0.0,
-            }),
-            engine_moments: None,
+            }],
+            free_moments: Vec::new(),
+            alternatives: Some(ALTERNATIVES_TAIL.into()),
         }
     };
-    let force = |v: &TailValue| with_masses(v.net_n, v.load_factor).0;
-    // the line masses of the fuselage add - c n with c >= 0 growing towards
-    // the clamp: the cases that are largest for some c
-    let points: Vec<[f64; 2]> = tail_cases
-        .iter()
-        .map(|(_, v)| [force(v), v.load_factor])
-        .collect();
-    for k in critical_with_line_masses(&points) {
-        let (title, v) = &tail_cases[k];
+    // which case is critical depends on the masses of its own loading: the
+    // caller keeps those that are extreme at a cut
+    for (title, v) in tail_cases {
         loads.push(flight(format!("{surface} {title}"), "23.421-23.425", v));
     }
-    // 23.427: unsymmetrical load of the largest tail load (the split of
-    // 23.427(b) is for conventional tails; a V-tail gets its lateral
-    // conditions, `super::v_tail`)
-    if let Some((_, v)) = tail_cases
+    // 23.427: unsymmetrical tail load (the split of 23.427(b) is for
+    // conventional tails; a V-tail gets its lateral conditions,
+    // `super::v_tail`)
+    for (title, v) in tail_cases
         .iter()
         .filter(|_| !ac.pitch_surface_role.is_v_tail())
-        .max_by(|a, b| a.1.lift_n.abs().total_cmp(&b.1.lift_n.abs()))
     {
         let fraction = unsymmetric_tail_fraction(ac.n_positive);
         let lift = v.lift_n;
@@ -1852,7 +1938,7 @@ fn surface_fuselage_loads(
         let torsion =
             (1.0 - fraction) / 2.0 * lift.abs() * ELLIPTIC_HALF_SPAN_CENTROID * ac.tail_half_span_m;
         loads.push(FuselageLoad {
-            title: format!("427 unsymm. 100/{:.0} %", fraction * PERCENT_PER_UNIT),
+            title: format!("427(b) {title}"),
             paragraph: "23.427(b)",
             vertical_force_n: f,
             horizontal_force_n: 0.0,
@@ -1862,13 +1948,14 @@ fn surface_fuselage_loads(
             inertia_load_factor: v.load_factor,
             mass_case: Some(v.mass),
             ground: false,
-            surface_point: Some(SurfacePoint {
+            surface_points: vec![SurfacePoint {
                 x_m: ac.tail_x_m,
                 vertical_force_n: tail_force,
                 horizontal_force_n: 0.0,
                 torsion_moment_n_m: torsion,
-            }),
-            engine_moments: None,
+            }],
+            free_moments: Vec::new(),
+            alternatives: Some(ALTERNATIVES_UNSYMMETRICAL.into()),
         });
     }
     // 23.441/23.443 with the n = 1 balancing tail load
@@ -1900,158 +1987,359 @@ fn surface_fuselage_loads(
                 inertia_load_factor: LEVEL_FLIGHT_LOAD_FACTOR,
                 mass_case: Some(load.mass),
                 ground: false,
-                surface_point: None,
-                engine_moments: None,
+                surface_points: Vec::new(),
+                free_moments: Vec::new(),
+                alternatives: None,
             });
         }
     }
-    if !content.landing_inertia {
-        return loads;
-    }
-    // 23.473(g): landing, inertia of the tail masses (gear extended)
-    let (ground_mass, ground_x) = mass_sum(ground_aft_masses);
-    let (f, x) = resultant(
-        -landing_load_factor * tail_weight,
-        ac.tail_x_m,
-        -landing_load_factor * ground_mass * G0,
-        ground_x,
-    );
-    loads.push(FuselageLoad {
-        title: format!("473 Landung n={landing_load_factor:.2} Massen"),
-        paragraph: "23.473(g)",
-        vertical_force_n: f,
-        horizontal_force_n: 0.0,
-        torsion_moment_n_m: 0.0,
-        vertical_force_x_m: x,
-        horizontal_force_x_m: None,
-        inertia_load_factor: landing_load_factor,
-        mass_case: None,
-        ground: true,
-        surface_point: None,
-        engine_moments: None,
-    });
     loads
 }
 
-/// Nose gear of 23.499.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// What the ground cases of a cantilever have in common.
+struct GroundCases<'a> {
+    ac: &'a Aircraft,
+    /// Masses beyond the free end with the gear extended: sum [kg] and x [m].
+    free_masses: (f64, f64),
+    /// The horizontal surface is on this cantilever (its weight, and its
+    /// lift where the case has one).
+    horizontal_surface: bool,
+    landing_load_factor: f64,
+}
+
+/// The reaction of the ground on a wheel.
+#[derive(Clone, Copy, Debug)]
+struct WheelReaction {
+    force: SurfacePoint,
+    /// Moments of the reaction about the fuselage axis at the point of
+    /// `force`: nose up and yawing [N m].
+    moments_n_m: [f64; 2],
+}
+
+/// A ground case of a cantilever: load factor of the masses, reactions of
+/// the wheels and lift of the horizontal surface.
+#[derive(Clone, Debug, Default)]
+struct GroundCase {
+    title: String,
+    paragraph: &'static str,
+    load_factor: f64,
+    /// None: per item the largest loading.
+    mass_case: Option<usize>,
+    /// Reactions of the ground on the wheels of this cantilever.
+    reactions: Vec<WheelReaction>,
+    /// Lift of the horizontal surface [N].
+    surface_lift_n: f64,
+    alternatives: Option<String>,
+}
+
+impl GroundCases<'_> {
+    /// The case with the inertia of the horizontal surface and of the masses
+    /// beyond the free end.
+    fn load(&self, case: GroundCase) -> FuselageLoad {
+        let n = case.load_factor;
+        let mut points: Vec<SurfacePoint> = case.reactions.iter().map(|r| r.force).collect();
+        if self.horizontal_surface {
+            points.push(SurfacePoint {
+                x_m: self.ac.tail_x_m,
+                vertical_force_n: case.surface_lift_n - n * self.ac.tail_mass_kg * G0,
+                horizontal_force_n: 0.0,
+                torsion_moment_n_m: 0.0,
+            });
+        }
+        let (mass_kg, mass_x_m) = self.free_masses;
+        let (vertical_force_n, vertical_force_x_m) = points
+            .iter()
+            .fold((-n * mass_kg * G0, mass_x_m), |(f, x), p| {
+                resultant(p.vertical_force_n, p.x_m, f, x)
+            });
+        // at most one wheel has a side load
+        let side = points.iter().find(|p| p.horizontal_force_n != 0.0);
+        FuselageLoad {
+            title: case.title,
+            paragraph: case.paragraph,
+            vertical_force_n,
+            horizontal_force_n: side.map_or(0.0, |p| p.horizontal_force_n),
+            torsion_moment_n_m: points.iter().map(|p| p.torsion_moment_n_m).sum(),
+            vertical_force_x_m,
+            horizontal_force_x_m: side.map(|p| p.x_m),
+            inertia_load_factor: n,
+            mass_case: case.mass_case,
+            ground: true,
+            free_moments: case
+                .reactions
+                .iter()
+                .filter(|r| r.moments_n_m != [0.0; 2])
+                .map(|r| FreeMoments {
+                    x_m: r.force.x_m,
+                    nose_up_n_m: r.moments_n_m[0],
+                    yawing_n_m: r.moments_n_m[1],
+                })
+                .collect(),
+            surface_points: points,
+            alternatives: case.alternatives,
+        }
+    }
+}
+
+/// Nose gear of 23.499 and 23.479(a)(2)(i).
+#[derive(Clone, Debug, PartialEq)]
 pub struct NoseGear {
     pub wheel_x_m: f64,
     /// Ground contact below the fuselage axis at the wheel [m].
     pub ground_below_axis_m: f64,
     pub main_gear_x_m: f64,
+    /// Height of the centre of gravity above the ground contact per mass
+    /// case (index of `Aircraft::masses`) [m].
+    pub cg_above_ground_m: Vec<f64>,
 }
 
-/// Engine and nose-gear cases of a cantilever: inertia of the masses
-/// beyond the free end (`fwd_masses`; the engine group) with the engine
-/// conditions ([`super::engine`]) and the nose-gear side
-/// load (23.499(c), heaviest mass at the most forward CG; a ground case:
-/// the masses with the landing gear extended, `ground_fwd_masses`).
-fn engine_and_gear_fuselage_loads(
-    ac: &Aircraft,
-    fwd_masses: &[PointMass],
-    ground_fwd_masses: &[PointMass],
-    engine: Option<&InstalledEngine>,
-    nose_gear: Option<NoseGear>,
+/// Reaction of the nose wheel in the level landing with inclined reactions
+/// (23.479(a)(2)(i), App. C): vertical force up and drag aft [N].
+///
+/// The resultant of all wheel reactions, (n - lambda) W up and K n W aft,
+/// passes through the centre of gravity (no pitching acceleration; the lift
+/// acts at the centre of gravity). With both contacts at the same height,
+/// `cg_height_m` below the centre of gravity, the nose wheel gets the share
+/// s = (x_main - x_cg + h K n/(n - lambda)) / (x_main - x_nose) of both
+/// components, within 0 and 1.
+pub fn nose_landing_reaction_n(
+    mass_kg: f64,
+    load_factor: f64,
+    lift_fraction: f64,
+    [nose_x_m, main_x_m, cg_x_m]: [f64; 3],
+    cg_height_m: f64,
+) -> (f64, f64) {
+    let weight = mass_kg * G0;
+    let vertical = (load_factor - lift_fraction) * weight;
+    let drag = landing_drag_factor(mass_kg) * load_factor * weight;
+    let share = ((main_x_m - cg_x_m + cg_height_m * drag / vertical) / (main_x_m - nose_x_m))
+        .clamp(0.0, 1.0);
+    (share * vertical, share * drag)
+}
+
+/// Nose-wheel cases of a cantilever, with the inertia of the masses beyond
+/// the free end and of a horizontal surface on it (gear extended):
+///
+/// * level landing with inclined reactions 23.479(a)(2)(i) for every mass
+///   case up to the design landing mass, at its forward centre of gravity, wing lift 2/3 W and 0
+///   (alternatives). The lift of a horizontal surface on the cantilever is
+///   its balancing load at that lift and the stalling speed: a canard bends
+///   the fuselage the same way as the wheel.
+/// * 23.499(a) aft, (b) forward and (c) side load, for the mass case with the
+///   largest static reaction. The horizontal components act at the ground
+///   contact; (a) and (b) name the axle, whose height is not an input: the
+///   lever is too long. That is on the safe side for (b) and for the downward
+///   bending of (a); the upward bending of (a) is covered by (b).
+///
+/// A main gear attached to the same cantilever (`main_gear`) carries the rest
+/// of the reactions there: ahead of the clamp its vertical load bends the
+/// fuselage the same way as the nose wheel. In 23.499 that is the static main
+/// reaction with the same factor as the nose wheel and the masses.
+///
+/// The axial force itself is not in the deck, only its moment.
+fn nose_gear_fuselage_loads(
+    ground: &GroundCases,
+    gear: &NoseGear,
+    main_gear: Option<&FuselageMainGear>,
 ) -> Vec<FuselageLoad> {
-    let (mass, x) = mass_sum(fwd_masses);
+    let ac = ground.ac;
+    let n_landing = ground.landing_load_factor;
+    let forward_cg = |m: usize| {
+        ac.cgs
+            .iter()
+            .map(|c| c.at_mass(m))
+            .fold(f64::INFINITY, f64::min)
+    };
     let mut loads = Vec::new();
-    if let Some(InstalledEngine {
-        engine,
-        x_m,
-        inside_mass_kg,
-        axis_z_m,
-    }) = engine
-    {
-        loads.extend(super::engine::fuselage_cases(
-            ac,
-            engine,
-            (mass, x),
-            (*inside_mass_kg, *x_m, *axis_z_m),
-        ));
+    let landing = ac.masses.iter().enumerate();
+    for (m, mass) in landing.filter(|(m, _)| ac.lands_with(*m)) {
+        for (lift_fraction, label) in [(LANDING_WING_LIFT_FRACTION, "2/3"), (0.0, "0")] {
+            let (vertical, drag) = nose_landing_reaction_n(
+                mass.mass_kg,
+                n_landing,
+                lift_fraction,
+                [gear.wheel_x_m, gear.main_gear_x_m, forward_cg(m)],
+                gear.cg_above_ground_m[m],
+            );
+            let surface_lift_n = if lift_fraction > 0.0 {
+                let speed = ac.landing_speed_kmh(m);
+                let cm0 = if ac.n_flaps.is_some() {
+                    ac.aero.cm0_flaps
+                } else {
+                    ac.aero.cm0_retracted(speed)
+                };
+                ac.balance(lift_fraction, m, forward_cg(m), speed, cm0)
+            } else {
+                0.0
+            };
+            let weight = mass.mass_kg * G0;
+            let main_vertical = (n_landing - lift_fraction) * weight - vertical;
+            let main_drag = landing_drag_factor(mass.mass_kg) * n_landing * weight - drag;
+            let mut reactions = vec![WheelReaction {
+                force: SurfacePoint {
+                    x_m: gear.wheel_x_m,
+                    vertical_force_n: vertical,
+                    horizontal_force_n: 0.0,
+                    torsion_moment_n_m: 0.0,
+                },
+                moments_n_m: [-drag * gear.ground_below_axis_m, 0.0],
+            }];
+            reactions.extend(main_gear.map(|g| g.reaction(main_vertical, main_drag)));
+            loads.push(ground.load(GroundCase {
+                title: format!("479 Bugrad L={label} {}", mass.name),
+                paragraph: "23.479(a)(2)(i), App. C",
+                load_factor: n_landing,
+                mass_case: Some(m),
+                reactions,
+                surface_lift_n,
+                alternatives: Some(ALTERNATIVES_NOSE_LANDING.into()),
+            }));
+        }
     }
-    if let Some(gear) = nose_gear {
-        // static nose-wheel reaction at the forward limit: largest m (x_main
-        // - x_cg) over the mass cases (the heaviest one unless its forward
-        // limit lies further aft)
-        let moment_arm = |m: usize| {
-            let cg_forward = ac
-                .cgs
-                .iter()
-                .map(|c| c.at_mass(m))
-                .fold(f64::INFINITY, f64::min);
-            ac.masses[m].mass_kg * G0 * (gear.main_gear_x_m - cg_forward)
-        };
-        let critical_case =
-            (0..ac.masses.len()).max_by(|&a, &b| moment_arm(a).total_cmp(&moment_arm(b)));
-        let static_reaction =
-            critical_case.map_or(0.0, moment_arm) / (gear.main_gear_x_m - gear.wheel_x_m);
-        let vertical = NOSE_GEAR_VERTICAL_FACTOR * static_reaction;
-        let (ground_mass, ground_x) = mass_sum(ground_fwd_masses);
-        let (f, x_f) = resultant(
-            vertical,
-            gear.wheel_x_m,
-            -NOSE_GEAR_VERTICAL_FACTOR * ground_mass * G0,
-            ground_x,
-        );
-        let side = NOSE_GEAR_SIDE_FRACTION * vertical;
-        loads.push(FuselageLoad {
-            title: format!("499 Bugrad {NOSE_GEAR_VERTICAL_FACTOR}-fach + seitl."),
-            paragraph: "23.499(c)",
-            vertical_force_n: f,
-            horizontal_force_n: side,
-            torsion_moment_n_m: side * gear.ground_below_axis_m,
-            vertical_force_x_m: x_f,
-            horizontal_force_x_m: Some(gear.wheel_x_m),
-            inertia_load_factor: NOSE_GEAR_VERTICAL_FACTOR,
-            mass_case: critical_case,
-            ground: true,
-            surface_point: Some(SurfacePoint {
+    // static nose-wheel reaction at the forward limit: largest m (x_main -
+    // x_cg) over the mass cases (the heaviest one unless its forward limit
+    // lies further aft)
+    let moment_arm = |m: usize| ac.masses[m].mass_kg * G0 * (gear.main_gear_x_m - forward_cg(m));
+    let critical_case =
+        (0..ac.masses.len()).max_by(|&a, &b| moment_arm(a).total_cmp(&moment_arm(b)));
+    let static_reaction =
+        critical_case.map_or(0.0, moment_arm) / (gear.main_gear_x_m - gear.wheel_x_m);
+    let vertical = NOSE_GEAR_VERTICAL_FACTOR * static_reaction;
+    let main_vertical = critical_case.map_or(0.0, |m| {
+        NOSE_GEAR_VERTICAL_FACTOR * ac.masses[m].mass_kg * G0 - vertical
+    });
+    let side = NOSE_GEAR_SIDE_FRACTION * vertical;
+    let height = gear.ground_below_axis_m;
+    for (what, paragraph, side_n, nose_up_n_m) in [
+        (
+            "hinten",
+            "23.499(a)",
+            0.0,
+            -NOSE_GEAR_AFT_FRACTION * vertical * height,
+        ),
+        (
+            "vorn",
+            "23.499(b)",
+            0.0,
+            NOSE_GEAR_FORWARD_FRACTION * vertical * height,
+        ),
+        ("seitl.", "23.499(c)", side, 0.0),
+    ] {
+        let mut reactions = vec![WheelReaction {
+            force: SurfacePoint {
                 x_m: gear.wheel_x_m,
                 vertical_force_n: vertical,
-                horizontal_force_n: side,
-                torsion_moment_n_m: side * gear.ground_below_axis_m,
-            }),
-            engine_moments: None,
-        });
+                horizontal_force_n: side_n,
+                torsion_moment_n_m: side_n * height,
+            },
+            moments_n_m: [nose_up_n_m, 0.0],
+        }];
+        reactions.extend(main_gear.map(|g| g.reaction(main_vertical, 0.0)));
+        loads.push(ground.load(GroundCase {
+            title: format!("499 Bugrad {NOSE_GEAR_VERTICAL_FACTOR}-fach + {what}"),
+            paragraph,
+            load_factor: NOSE_GEAR_VERTICAL_FACTOR,
+            mass_case: critical_case,
+            reactions,
+            ..Default::default()
+        }));
     }
     loads
 }
 
-#[cfg(test)]
-mod tests {
-    use super::critical_with_line_masses;
+/// A main gear attached to the fuselage.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FuselageMainGear {
+    /// x of the attachment (position of the mass item) [m].
+    pub attachment_x_m: f64,
+    /// x of the ground contact [m].
+    pub contact_x_m: f64,
+    /// Half track: |y| of the mass item [m].
+    pub half_track_m: f64,
+    /// Ground contact below the fuselage axis at the attachment [m].
+    pub ground_below_axis_m: f64,
+}
 
-    /// The chosen cases give the extremes of F - c n for every c >= 0, and
-    /// each of them for at least one c.
-    #[test]
-    fn cases_critical_for_any_line_mass() {
-        // force [N], load factor: the smallest force is not at the largest n
-        let points = [
-            [-3000.0, 1.0],
-            [-2500.0, 3.8],
-            [-2600.0, 2.0],
-            [900.0, 3.8],
-            [1500.0, 1.0],
-            [1200.0, -1.5],
-            [1480.0, 0.9],
-        ];
-        let chosen = critical_with_line_masses(&points);
-        assert_eq!(chosen, [0, 1, 4, 5]);
-        for k in 0..400 {
-            let c = 10.0 * f64::from(k);
-            let value = |p: &[f64; 2]| p[0] - c * p[1];
-            let all: Vec<f64> = points.iter().map(value).collect();
-            let some: Vec<f64> = chosen.iter().map(|&j| value(&points[j])).collect();
-            let low = |v: &[f64]| v.iter().copied().fold(f64::INFINITY, f64::min);
-            let high = |v: &[f64]| v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-            assert_eq!(
-                (low(&all), high(&all)),
-                (low(&some), high(&some)),
-                "c = {c}"
-            );
+impl FuselageMainGear {
+    /// The reaction of vertical load up and drag aft at the attachment.
+    fn reaction(&self, vertical_n: f64, drag_n: f64) -> WheelReaction {
+        WheelReaction {
+            force: SurfacePoint {
+                x_m: self.attachment_x_m,
+                vertical_force_n: vertical_n,
+                horizontal_force_n: 0.0,
+                torsion_moment_n_m: 0.0,
+            },
+            moments_n_m: [
+                -vertical_n * (self.contact_x_m - self.attachment_x_m)
+                    - drag_n * self.ground_below_axis_m,
+                0.0,
+            ],
         }
-        assert!(critical_with_line_masses(&[]).is_empty());
-        assert_eq!(critical_with_line_masses(&[[5.0, 1.0]]), [0]);
     }
+}
+
+/// Ground cases of a main gear attached to the fuselage: the conditions of
+/// [`landing_cases`] with the reactions of both wheels at the attachment,
+/// and the one-wheel landing 23.483 (its reaction on one side only; the
+/// torsion is not relieved by the rolling inertia, conservative). The drag
+/// acts through its moment about the fuselage axis, the axial force is left
+/// out; so is the lift of a horizontal surface on the cantilever.
+fn main_gear_fuselage_loads(ground: &GroundCases, gear: &FuselageMainGear) -> Vec<FuselageLoad> {
+    let ac = ground.ac;
+    let mut loads = Vec::new();
+    for case in landing_cases(ac, ground.landing_load_factor) {
+        let (vertical, drag) = (2.0 * case.vertical_n, 2.0 * case.drag_n);
+        // 23.485: inboard at one wheel and outboard at the other push to the
+        // same side: one case with both
+        if case.side_n > 0.0 {
+            continue;
+        }
+        let side = if case.side_n < 0.0 {
+            (SIDE_LOAD_INBOARD_FRACTION + SIDE_LOAD_OUTBOARD_FRACTION)
+                * ac.masses[case.mass].mass_kg
+                * G0
+        } else {
+            0.0
+        };
+        let mut both = gear.reaction(vertical, drag);
+        both.force.horizontal_force_n = side;
+        both.force.torsion_moment_n_m = side * gear.ground_below_axis_m;
+        loads.push(ground.load(GroundCase {
+            title: if side > 0.0 {
+                format!("485 Hauptfwk Seite {}", ac.masses[case.mass].name)
+            } else {
+                format!("Hauptfwk {}", case.title)
+            },
+            paragraph: case.paragraph,
+            load_factor: case.load_factor,
+            mass_case: Some(case.mass),
+            reactions: vec![both],
+            surface_lift_n: 0.0,
+            alternatives: Some(if side > 0.0 {
+                case.paragraph.into()
+            } else {
+                ALTERNATIVES_MAIN_GEAR.into()
+            }),
+        }));
+        // one-wheel landing: one side of the level landing without lift
+        if case.drag_n > 0.0
+            && case.lift_fraction == 0.0
+            && case.load_factor == ground.landing_load_factor
+        {
+            let mut one = gear.reaction(case.vertical_n, case.drag_n);
+            one.force.torsion_moment_n_m = case.vertical_n * gear.half_track_m;
+            one.moments_n_m[1] = case.drag_n * gear.half_track_m;
+            loads.push(ground.load(GroundCase {
+                title: format!("483 Hauptrad einseitig {}", ac.masses[case.mass].name),
+                paragraph: "23.483",
+                load_factor: 0.5 * case.load_factor,
+                mass_case: Some(case.mass),
+                reactions: vec![one],
+                surface_lift_n: 0.0,
+                alternatives: Some("23.483".into()),
+            }));
+        }
+    }
+    loads
 }

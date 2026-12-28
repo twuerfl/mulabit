@@ -45,7 +45,8 @@ What it can do today:
   spiral) with mass and inertia of the stick model (`project stability`).
 - **Drag and performance**: drag built from induced drag (Trefftz plane),
   section drag and fuselage friction plus an empirical penalty (landing
-  gear, interference, cooling); level speeds, climb, service ceiling,
+  gear, interference, cooling), found from measured points if there are any
+  (`project drag-fit`); level speeds, climb, service ceiling,
   Breguet range and endurance of a propeller airplane over the altitude,
   fuel reserve, take-off and landing distance; propeller by blade elements
   (fixed pitch or constant speed) or with a constant efficiency
@@ -82,7 +83,9 @@ What it can do today:
   conversion, and the classic fixed-column card decks and listings.
 - **GUI** (German/English) with planform, cross-section, lay-up, buckling,
   optimizer, mass, modes, materials, load, three-view, lattice panels,
-  airfoils and performance pages; **CLI**
+  airfoils and performance pages; a new project from a scaled example, named
+  definitions assigned by drop-downs, geometry by dragging, masses, speeds and
+  load cases in tables, with undo; **CLI**
   with a documented exit-code scheme for scripts; Windows cross build; an
   agent skill (`skills/mulabit/`).
 - **Agent interface (MCP)**: `mulabit-mcp`, a Model Context Protocol

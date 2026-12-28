@@ -195,11 +195,41 @@ fn loads_unchanged_against_manual_segments() {
     let a = project::build(&derived, "t").unwrap();
     let b = project::build(&manual, "t").unwrap();
     let cantilevers: Vec<_> = a.loads.fuselage.iter().filter(|c| c.segment < 2).collect();
-    assert_eq!(cantilevers.len(), b.loads.fuselage.len());
-    for (x, y) in cantilevers.into_iter().zip(&b.loads.fuselage) {
-        assert_eq!(x.segment, y.segment);
-        assert_eq!(x.title, y.title);
-        assert!((x.vertical_force_n - y.vertical_force_n).abs() < ROUNDING_NOISE);
+    // of the alternatives (mass cases, tail cases) those stay that are
+    // extreme at a section, and the sections of the two models differ: the
+    // loads of the cases in both are compared, every case without
+    // alternatives must be in both
+    let always = ["333/361", "363", "371", "441", "443", "473", "499"];
+    let single = |cases: &[&project::loads::ResolvedFuselageCase]| -> Vec<(usize, String)> {
+        cases
+            .iter()
+            .filter(|c| always.iter().any(|t| c.title.starts_with(t)))
+            .map(|c| (c.segment, c.title.clone()))
+            .collect()
+    };
+    let manual_cases: Vec<_> = b.loads.fuselage.iter().collect();
+    assert!(!single(&cantilevers).is_empty());
+    assert_eq!(single(&cantilevers), single(&manual_cases));
+    let pairs: Vec<_> = cantilevers
+        .iter()
+        .filter_map(|x| {
+            let same = |y: &&&project::loads::ResolvedFuselageCase| {
+                y.segment == x.segment && y.title == x.title
+            };
+            manual_cases.iter().find(same).map(|y| (*x, *y))
+        })
+        .collect();
+    assert!(pairs.iter().any(|(x, _)| x.title.starts_with("HLW")));
+    for (x, y) in pairs {
+        // the nose-wheel share follows the height of the centre of gravity,
+        // which depends a little on the shell of the segments: 1 N, the
+        // rounding of the card
+        let tolerance = if x.title.starts_with("479") {
+            1.0 + ROUNDING_NOISE
+        } else {
+            ROUNDING_NOISE
+        };
+        assert!((x.vertical_force_n - y.vertical_force_n).abs() < tolerance);
         assert!((x.horizontal_force_n - y.horizontal_force_n).abs() < ROUNDING_NOISE);
         assert!((x.torsion_moment_n_m - y.torsion_moment_n_m).abs() < ROUNDING_NOISE);
         assert!((x.vertical_force_x_m - y.vertical_force_x_m).abs() < ROUNDING_NOISE);
@@ -238,11 +268,18 @@ fn legacy_fuselage_results() {
     // instead of sea level (2026-12-16): rear 1.5527 -> 1.4601;
     // loads from the vortex lattice (2026-12-19): 1.4601 -> 1.4228, with
     // the fuselage in it (higher tail gust loads): 1.4228 -> 1.2982; the tail case of the largest
-    // load factor (2026-12-26: 421 VD n+4.4 with the fuselage masses): 1.2418
-    assert!((rf(rear) - 1.2418).abs() < RF_TOLERANCE, "{}", rf(rear));
+    // load factor (2026-12-26: 421 VD n+4.4 with the fuselage masses): 1.2418;
+    // tail cases chosen with the masses of their own loading (mass case A,
+    // 34 kg of baggage): 1.2344; the gust load factor of mass case A (4.95
+    // instead of n+ = 4.4) on the forward cantilever: forward 2.8671 ->
+    // 2.7813, carry-through 0.3070 -> 0.2768
+    // elevator balances (1 kg) in the inertia of the tail: 1.2344 -> 1.2255
+    assert!((rf(rear) - 1.2255).abs() < RF_TOLERANCE, "{}", rf(rear));
     assert!((station(rear) - 2.985).abs() < FLOAT_EXACT);
+    // utilization also at the contour points between the segment ends
+    // (2026-12-27): forward 2.7813 -> 2.7314
     assert!(
-        (rf(forward) - 2.8671).abs() < RF_TOLERANCE,
+        (rf(forward) - 2.7314).abs() < RF_TOLERANCE,
         "{}",
         rf(forward)
     );
@@ -251,7 +288,7 @@ fn legacy_fuselage_results() {
     // at the main spar frame under the engine-moment couple (0.524 with
     // the estimated sill 0.30 m, without sill longerons)
     let middle = component("carry_through");
-    assert!((rf(middle) - 0.3070).abs() < RF_TOLERANCE, "{}", rf(middle));
+    assert!((rf(middle) - 0.2768).abs() < RF_TOLERANCE, "{}", rf(middle));
     assert!((station(middle) - 2.447).abs() < FLOAT_EXACT);
     for check in ["derived_segment", "wing_carry_through", "canopy_cutout"] {
         assert!(run.diagnostics.iter().any(|d| d.check == check), "{check}");

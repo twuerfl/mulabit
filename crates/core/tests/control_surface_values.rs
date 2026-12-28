@@ -387,11 +387,12 @@ fn rudder_chord() -> LinearChord {
     LinearChord::new(0.35, 0.35 * 0.573, RUDDER_HEIGHT_M)
 }
 
-/// Q [N], M [N m] and |T| [N m] of the rudder at a hinge for a pressure of
-/// 1 Pa. The rudder has no inertia load normal to the fin, so all loads
-/// scale with the pressure. Of the two sides of a hinge the larger value
-/// counts.
-fn rudder_cut_per_pressure(hinge: usize) -> [f64; 3] {
+/// Q [N], M [N m] and T [N m] about the shear centre, `x` [m] behind the
+/// hinge line, of the rudder at a hinge for a pressure of 1 Pa. The rudder has
+/// no inertia load normal to the fin, so all loads scale with the pressure. Of
+/// the two sides of a hinge the larger value counts; the torsion moves from the
+/// hinge line to the shear centre by -Q x on each side.
+fn rudder_cut_per_pressure(hinge: usize, x: f64) -> [f64; 3] {
     let chord = rudder_chord();
     let [y1, y2] = RUDDER_HINGES_M;
     let top = RUDDER_HEIGHT_M;
@@ -403,18 +404,22 @@ fn rudder_cut_per_pressure(hinge: usize) -> [f64; 3] {
     let torsion = |y: f64| 0.25 * chord.square(y, top);
     if hinge == 0 {
         let below = chord.area(0.0, y1);
-        let q = larger(chord.area(y1, top) + r2, -below);
+        let above = chord.area(y1, top) + r2;
         let m = y1 * below - chord.first_moment(0.0, y1);
-        [q, m, larger(torsion(y1), 0.25 * chord.square(0.0, y1))]
+        let below_torsion = -0.25 * chord.square(0.0, y1) + below * x;
+        let t = larger(torsion(y1) - above * x, below_torsion);
+        [larger(above, -below), m, t]
     } else {
         let above = chord.area(y2, top);
         let m = chord.first_moment(y2, top) - y2 * above;
-        [larger(above + r2, above), m, torsion(y2)]
+        let t = larger(torsion(y2) - (above + r2) * x, torsion(y2) - above * x);
+        [larger(above + r2, above), m, t]
     }
 }
 
 /// The cut loads of every case and their envelope arrive at the section of
-/// both hinges: the torsion of a case nose up (the beam's T is nose down),
+/// both hinges, the torsion about the shear centre (its place is checked by
+/// `rudder_section_flows_have_the_moment_about_the_hinge_line`): that of a case nose up (the beam's T is nose down),
 /// that of the envelope with the opposite sign.
 #[test]
 fn rudder_section_gets_the_cut_loads_of_the_lever_rule() {
@@ -423,7 +428,7 @@ fn rudder_section_gets_the_cut_loads_of_the_lever_rule() {
     for (hinge, y) in RUDDER_HINGES_M.into_iter().enumerate() {
         let section = section_at(rudder, y);
         let input = &section.input;
-        let [q, m, t] = rudder_cut_per_pressure(hinge);
+        let [q, m, t] = rudder_cut_per_pressure(hinge, shear_centre(rudder, y));
         let mut largest = 0.0f64;
         for (k, c) in rudder.cases.iter().enumerate() {
             let p = c.case.dynamic_pressure_pa * c.case.normal_force_coefficient;
@@ -456,12 +461,85 @@ fn rudder_section_gets_the_cut_loads_of_the_lever_rule() {
     }
 }
 
+fn station_index(surface: &SurfaceResult, y: f64) -> usize {
+    let mut stations = surface.stations.iter();
+    stations.position(|s| (s.y_m - y).abs() < 1e-9).unwrap()
+}
+
 fn section_at(surface: &SurfaceResult, y: f64) -> &SectionStation {
-    let index = surface
-        .stations
-        .iter()
-        .position(|s| (s.y_m - y).abs() < 1e-9);
-    &surface.sections[index.unwrap()]
+    &surface.sections[station_index(surface, y)]
+}
+
+/// Reported shear centre behind the hinge line [m].
+fn shear_centre(surface: &SurfaceResult, y: f64) -> f64 {
+    let station = &surface.stations[station_index(surface, y)];
+    station.shear_centre_x_m.unwrap()
+}
+
+/// The shear flows of a section have the moment of the cut loads about the
+/// hinge line, x = 0 of the section, wherever its shear centre lies:
+/// sum q (x1 y2 - x2 y1) = T, sum q (y2 - y1) = Q (sign of the pressure). Rudder with the actuator at
+/// 0.25 m between the hinges, so no support force acts at its station: Q is
+/// the same on both sides, the loads scale with the pressure p, T for p = 1 is
+/// 0.25 INT c^2 of the part above, less that of the whole rudder on the lower
+/// side of the actuator.
+#[test]
+fn rudder_section_flows_have_the_moment_about_the_hinge_line() {
+    const ACTUATOR_M: f64 = 0.25;
+    let mut project = legacy();
+    let fin = project.components.vertical_tail.as_mut().unwrap();
+    let mut surfaces = fin.control_surfaces.iter_mut();
+    let rudder = surfaces.find(|s| s.name == "rudder").unwrap();
+    rudder.actuator.as_mut().unwrap().y_m = Some(ACTUATOR_M);
+    let built = built(&project);
+    let rudder = surface(&built, "rudder");
+    let section = section_at(rudder, ACTUATOR_M);
+    let stress = &section.result.as_ref().unwrap().stress;
+
+    let chord = rudder_chord();
+    let ([y1, y2], top) = (RUDDER_HINGES_M, RUDDER_HEIGHT_M);
+    let r2 = -(chord.first_moment(0.0, top) - y1 * chord.area(0.0, top)) / (y2 - y1);
+    let q = chord.area(ACTUATOR_M, top) + r2;
+    let above = 0.25 * chord.square(ACTUATOR_M, top);
+    let below = above - 0.25 * chord.square(0.0, top);
+    // of both sides the one with the larger torsion about the shear centre
+    let x = shear_centre(rudder, ACTUATOR_M);
+    let moment = if (above - q * x).abs() > (below - q * x).abs() {
+        above
+    } else {
+        below
+    };
+    // the envelopes of Q and T come from the same case
+    let input = &section.input;
+    assert_eq!(input.env_lc_shear_force, input.env_lc_torsion);
+    let case = &rudder.cases[input.env_lc_shear_force - 1].case;
+    let pressure = case.dynamic_pressure_pa * case.normal_force_coefficient;
+    let (mut force, mut about_hinge_line) = (0.0, 0.0);
+    for s in stress.segments.iter().filter(|s| !s.connector) {
+        // (x, y, flow of the shear force) along the wall
+        let mut points = vec![(s.x1_cm, s.y1_cm, s.shear_flow_start_n_per_cm)];
+        let inside = s.path.iter();
+        points.extend(inside.map(|p| (p.x_cm, p.y_cm, p.shear_flow_n_per_cm)));
+        points.push((s.x2_cm, s.y2_cm, s.shear_flow_end_n_per_cm));
+        for w in points.windows(2) {
+            let [(x1, y1, q1), (x2, y2, q2)] = [w[0], w[1]];
+            let flow = 0.5 * (q1 + q2) + s.torsion_flow_n_per_cm;
+            force += flow * (y2 - y1);
+            about_hinge_line += flow * (x1 * y2 - x2 * y1) / 100.0;
+        }
+    }
+    assert_close(
+        stress.shear_force_check_n,
+        pressure * q,
+        1e-3,
+        "shear force of the section",
+    );
+    // the points lie on the outer contour, the program's walls half a
+    // thickness inside: 0.18 cm of a half height of 2.9 cm, 6 %. Torsion about
+    // the hinge line applied at the shear centre would be 15 % off.
+    assert!((q * x / moment).abs() > 0.14);
+    assert_close(force, pressure * q, 0.06, "shear force");
+    assert_close(about_hinge_line, pressure * moment, 0.06, "moment");
 }
 
 /// Section of the rudder by hand [cm, N]: a nose of half an ellipse over
@@ -560,7 +638,7 @@ fn rudder_section_stresses_carry_the_cut_loads() {
             let c = &rudder.cases[case - 1].case;
             c.dynamic_pressure_pa * c.normal_force_coefficient
         };
-        let [_, m, t] = rudder_cut_per_pressure(hinge);
+        let [_, m, t] = rudder_cut_per_pressure(hinge, shear_centre(rudder, y));
         let chord = rudder_chord();
         let hand = RudderSection::new(100.0 * (chord.a + chord.b * y));
 
@@ -573,7 +651,7 @@ fn rudder_section_stresses_carry_the_cut_loads() {
         assert_close(load, expected, WALLS, &format!("bending, y = {y}"));
 
         // amounts of the torsion flows
-        let torsion = 100.0 * t * pressure(section.input.env_lc_torsion).abs();
+        let torsion = 100.0 * (t * pressure(section.input.env_lc_torsion)).abs();
         assert_eq!(stress.cells.len(), 2);
         for (cell, flow) in stress.cells.iter().zip(hand.torsion_flows(torsion)) {
             let what = format!("torsion flow of cell {}, y = {y}", cell.number);

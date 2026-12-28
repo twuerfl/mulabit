@@ -44,9 +44,13 @@ run their public part and print `skipped: ...`, or are not compiled.
 |---|---|
 | `core/tests/example_legacy.rs` | example `examples/legacy/LEGACY.DAT`: no diagnostics; plausibility (root MB, smallest RF, mass); with the additional fixtures also all load cases (Q, MB, MD), cross-section part line by line (SCHALE, 20 stations, `*T`, summaries, BIEG) to print rounding |
 | `core/tests/example_legacy_tail_fuselage.rs` | tail and fuselage examples (`LEGACY_HLW`, `LEGACY_RUMPF`, `LEGACY_RUMPF_VORN`): diagnostics, plausibility; with the additional fixtures also load cases, section part and input echo |
+| `core/tests/tail_and_speed_cases.rs` | elevator angle of the gust cases, masses on the tails in the tail and fuselage loads, engine failure at the rudder, speeds per mass case, landing cases without a lift limit and at the landing mass; values by hand |
+| `core/tests/fuselage_load_cases.rs` | fuselage cases beside the surface and engine loads: gust and manoeuvre load factors, landing inertia, nose wheel 23.479/23.499, main gear on the fuselage; bending moment at the clamp by hand (formula level) and from the masses of the project (Starship, VariEze decks) |
 | `core/tests/json_output.rs` | JSON output: schema file up to date (`MULABIT_UPDATE_SCHEMA=1` regenerates it), all example (and available fixture) decks validate against the schema (RF and MoS), round trip LEGACY (root Q/MB/MD of all load cases, RF, smallest RF, EA, J), infinite RF -> `null`, fuselage (RULA/RUMP), deterministic key order |
 | `core/tests/json_input.rs` | JSON input: all decks (examples; with the fixtures also the regression list) .dat -> JSON -> .dat byte-identical, identical listing, same computation and strength without `dat_lines`; schema file and `examples/legacy/*.json` up to date (`MULABIT_UPDATE_SCHEMA=1`), error messages with path and unit |
 | `core/tests/project.rs` | aircraft project: regenerates the Legacy decks (documented differences only), computes like them, derived values follow the placement, checks find misplaced components, run summary vs its schema, schemas and example in sync |
+| `core/tests/run_document_schema.rs` | run document of every project in `examples/` (found by name) against the committed schema; the Starship in a test of its own (time) |
+| `core/tests/sill_longeron.rs` | sill caps of a cutout with a profile: force = strain x EA from the section output with the governing case, rectangle without flange and wall = integrated cap force, pinned column on the wall's foundation in closed form |
 | `core/tests/regulation_loads.rs` | CS-23 load generation: tail and fuselage loads against the hand scripts, Legacy project cases, reserve factors, checks, V-n diagrams |
 | `core/tests/modes.rs` | stick model of the Legacy project: 6 rigid-body modes, mass and CG = mass case, symmetric + antisymmetric half models = full spectrum, classification of the first mode, lumped vs consistent mass, BDF cards; the element against closed forms in `src/modal/validation.rs` (docs/MODES.md) |
 | `core/tests/control_surfaces.rs` | control surfaces: CS-23 loads, hinge reactions and equilibrium, hand calculation, section analysis margins, checks |
@@ -55,9 +59,21 @@ run their public part and print `skipped: ...`, or are not compiled.
 | `core/tests/v_tail_structure.rs` | V-tail: buckling and ply strength of panel and ruddervator, stiffness targets (GJ = stick model), optimizer on the ruddervator |
 | `core/tests/v_tail.rs` | V-tail: every condition by hand (AC 23-9, NACA 823), vanishing dihedral = horizontal tail, balance of both panels in the deck against the rear fuselage (side force, torsion), ruddervator and control system, rejected contradictions |
 | `cli/tests/cli_json.rs` | command line: `run`/`schema`/`convert`, `--format`, `--output`, JSON input = .dat deck (listing and JSON), old invocations unchanged, usage/input exit codes |
-| `cli/tests/cli_project.rs` | `project build/run/check`: all decks written and runnable, listing/JSON summary, exit code 3 for a misplaced tail, schemas = committed files |
+| `cli/tests/cli_project.rs` | `project new`: start values, wrong entries, an existing file stays; `project build/run/check`: all decks written and runnable, listing/JSON summary, exit code 3 for a misplaced tail, schemas = committed files |
 | `cli/tests/cli_exit_codes.rs` | exit codes 0..4 on every path (public example deck with one synthetic line, `--strict`, RF < 1 stays 0, project), stderr summary line, stdout unchanged |
 | `cli/tests/e2e.rs` | usage/open error; strength block after the listing (RF or MoS) on the example |
+| `core/tests/definition_edit.rs` | named definitions: every text field of the project schema classified as reference or not, the walk over the references visits all of them, rename, copy, delete, assign |
+| `core/tests/cross_sections.rs` | named fuselage cross sections: same decks as with own numbers, scales, readers, every input error, examples written as they were read |
+| `core/tests/cross_section_edit.rs` | cross sections by hand: from a station and back, assign with the size of either, change for all stations or only here |
+| `core/tests/profile_edit.rs` | named cap profiles: same run as the profile at the sill longeron, input errors, change for all places or only here |
+| `core/tests/table_edit.rs` | input tables: every field of the covered schema types is there, values written back give the same project, refused values change nothing, rows, forms, load source |
+| `core/tests/new_project.rs` | new project: at the size of the template the decks of the example, scaled sizes build without errors, every number has a quantity, occupants keep their masses |
+| `core/tests/example_starship.rs` | Starship: masses and CG by hand, wing bending against condition 4A, the named cabin changes no result, the optimized variant is the same aircraft with every margin at least 1 |
+| `mcp/tests/protocol.rs` | MCP server in-process (docs/MCP.md) |
+| `gui/tests/definitions.rs` | page of the definitions, question for the scope of a change to a shared stack (dragging, typing, another zone, another stack), a shared cross section and a shared cap profile |
+| `gui/tests/display.rs` | texts and drop-downs of the pages at two window sizes, among them the section "Zuweisungen", the purpose of a frame, flange stack and control-surface airfoil by mouse clicks |
+| `gui/tests/input_tables.rs`, `gui/tests/vn_inputs.rs` | input tables of the mass and the V-n page by mouse and keyboard: numbers after a click, messages at the field, undo, change of the load source |
+| `gui/tests/new_project.rs` | start form of a new project (template, size, problems at the fields, unsaved changes, file), name and description of the project |
 | `gui/tests/smoke.rs` | headless GUI: every view of the example decks (both themes, hover/click), fuselage decks, project views |
 | unit tests | Fw.d, DLFF, card model (lossless), encoding, ISA, TOML, GUI logic |
 

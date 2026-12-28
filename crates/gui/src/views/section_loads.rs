@@ -203,7 +203,7 @@ fn show_set(
     } else {
         Vec::new()
     };
-    let strength_params = app.run_options.params.strength.clone();
+    let strength_params = app.strength_params();
     let factors: Vec<Option<ReserveFactors>> = margins
         .iter()
         .map(|m| super::station_factors(&app.sections, m, &strength_params))
@@ -214,9 +214,9 @@ fn show_set(
         .show(ui, |ui| {
             ui.weak(tr("Q, MB, MD: sichere Lasten (limit loads)"))
                 .on_hover_text(if fuselage {
-                    tr("RULA-Kräfte sind sichere Lasten: Q = F, MB = ±(x_F − x_i)·F, MD = M_D je Schnitt x_i; der Sicherheitsfaktor j ([strength]) wirkt nur in der Festigkeitsauswertung (RF/MoS).")
+                    tr("RULA-Kräfte sind sichere Lasten: Q = F, MB = ±(x_F − x_i)·F, MD = M_D je Schnitt x_i; der Sicherheitsfaktor j ([strength]) wirkt nur in der Festigkeitsauswertung.")
                 } else {
-                    tr("Lastvielfache der LAST/LFS/LAKO-Fälle sind sichere Lasten; der Sicherheitsfaktor j ([strength]) wirkt nur in der Festigkeitsauswertung (RF/MoS).")
+                    tr("Lastvielfache der LAST/LFS/LAKO-Fälle sind sichere Lasten; der Sicherheitsfaktor j ([strength]) wirkt nur in der Festigkeitsauswertung.")
                 });
             ui.checkbox(
                 &mut app.view_state.envelope_visible,

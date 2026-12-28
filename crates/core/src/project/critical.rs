@@ -160,14 +160,15 @@ pub struct ComponentMargins {
 }
 
 impl ComponentMargins {
-    /// From the strength margins and the stability margin of a part without
-    /// lay-up zones.
+    /// From the strength and the stability margins of a part without lay-up
+    /// zones.
     pub(super) fn from_parts(
         component: String,
         strength: [Option<MarginRecord>; 2],
-        stability: Option<MarginRecord>,
+        stability: [Option<MarginRecord>; 2],
     ) -> Self {
         let strength = strength.into_iter().fold(None, smaller);
+        let stability = stability.into_iter().fold(None, smaller);
         ComponentMargins {
             component,
             critical: smaller(strength.clone(), stability.clone()),

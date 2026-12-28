@@ -9,12 +9,14 @@ superposed on the fuselage loads.
 
 Project view of the GUI with `STARSHIP_PROJECT.json`: RF at limit loads with the
 factor 1.5 in the evaluation, smallest value of strength and stability.
+The smallest is 0.238, panel buckling of the box skin of the forward wing.
 Values below 1 are results of this model with substitute materials at 80 °C
 wet, not statements about the real aircraft (`SOURCES.md`, "Results").
 
 The optimized variant with the same geometry, masses and loads: every reserve
-factor is at least 1, zone mass 469 kg for both halves, with the pressure
-bulkheads 486 kg (`SOURCES.md`, "Optimized variant").
+factor is at least 1 (smallest 1.000, panel buckling of the skin at the wing;
+damage tolerance 1.000), zone mass 476 kg for both halves, with the pressure
+bulkheads 495.5 kg (`SOURCES.md`, "Optimized variant").
 
 ![MULABIT GUI, project view of the optimized Starship variant: all reserve factors at least 1](gui_project_optimized.png)
 

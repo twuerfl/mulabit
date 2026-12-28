@@ -103,7 +103,9 @@ gyration, `shear_centre_x_cm`/`_y_cm`, neutral axis.
 Stresses: `segments[]` (cell, zone, laminate, end points in cm, thickness,
 normal stress `sigma_start/end_n_per_cm2`, shear stresses, shear flows
 `shear_flow_start/end_n_per_cm`, `torsion_flow_n_per_cm`, utilization at
-start and end with its load case), `cells[]` (area, torsion and closing
+start and end with its load case, `utilization_between` with
+`load_case_between` at the contour points between them where it exceeds both
+ends), `cells[]` (area, torsion and closing
 flow), extreme-fibre stresses, `design_load_cases[]` (J, JN, JT per load
 case), `max_utilization` and `governing_load_case`. The segment stresses
 belong to the envelope loads of the station (`loads`); the utilizations are

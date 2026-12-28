@@ -4,16 +4,20 @@
 //! differential pressure, LIMIT load).
 //!
 //! * Domed: sphere with the radius R, membrane load p R/2 in every
-//!   direction.
+//!   direction, in TENSION: the pressure acts on the hollow side, the dome
+//!   curves away from the cabin. The input does not state the direction; a
+//!   dome that curves into the cabin is compressed and can buckle, which is
+//!   not checked (info diagnostic).
 //! * Flat: round plate with the radius a of the fuselage, simply supported
 //!   at its edge, moment (3 + nu) p a^2/16 in the middle, shear force p a/2
 //!   at the edge (S. Timoshenko, S. Woinowsky-Krieger, *Theory of Plates and
 //!   Shells*, 2nd ed., 1959, §16). Besides the plies: wrinkling of the
-//!   compressed face and shear of the core. A stack may have several cores
+//!   compressed face, its dimpling into the cells of a honeycomb and shear of
+//!   the core. (No crimping: the plate carries no membrane load.) A stack may have several cores
 //!   with plies between them: a thick core carries less shear stress
 //!   ([`CoreMaterial::shear_strength_factor`]).
 //!
-//! Not covered: the joint to the shell with the ring under the edge of a
+//! Not covered: buckling of a dome that curves into the cabin, the joint to the shell with the ring under the edge of a
 //! dome, beams on a flat bulkhead, passages.
 
 use super::checks::{CheckDiagnostic, CheckSeverity};
@@ -21,7 +25,7 @@ use super::critical::{ComponentMargins, MarginCheck, MarginRecord};
 use super::layup;
 use super::model::*;
 use super::pressurization::MPA_PER_KPA;
-use crate::buckling::sandwich;
+use crate::buckling::sandwich::{self, FaceStability};
 use crate::laminate::{self, Lamina, PlyCheck};
 
 /// Poisson's ratio in the plate moment [-]: a quasi-isotropic laminate;
@@ -36,6 +40,9 @@ struct LoadFactors {
     ply: Option<f64>,
     core_shear: Option<f64>,
     wrinkling: Option<f64>,
+    dimpling: Option<f64>,
+    /// Checks that could not be made (German, user-visible).
+    not_evaluated: Vec<String>,
 }
 
 /// Dome of the radius `radius_mm` under the pressure `p` [MPa].
@@ -47,12 +54,14 @@ fn dome(layers: &[Lamina], p: f64, radius_mm: f64) -> LoadFactors {
     }
 }
 
-/// Flat round plate of the radius `radius_mm` under the pressure `p` [MPa].
+/// Flat round plate of the radius `radius_mm` under the pressure `p` [MPa];
+/// `honeycomb_coefficient`: `buckling.honeycomb_wrinkling_coefficient`.
 fn plate(
     layers: &[Lamina],
     cores: &[(usize, &CoreMaterial)],
     p: f64,
     radius_mm: f64,
+    honeycomb_coefficient: f64,
 ) -> LoadFactors {
     let moment = (3.0 + PLATE_POISSON) / 16.0 * p * radius_mm * radius_mm;
     // the stack does not say which face is on the cabin side
@@ -68,7 +77,15 @@ fn plate(
         ply,
         ..Default::default()
     };
-    sandwich_checks(layers, cores, moment, 0.5 * p * radius_mm, &mut out);
+    let shear = 0.5 * p * radius_mm;
+    sandwich_checks(
+        layers,
+        cores,
+        moment,
+        shear,
+        honeycomb_coefficient,
+        &mut out,
+    );
     out
 }
 
@@ -82,18 +99,23 @@ struct Sheet {
     z_mm: f64,
 }
 
-/// Wrinkling of the faces and shear of the cores of a plate with one or more
+/// Wrinkling and dimpling of the faces and shear of the cores of a plate with one or more
 /// cores under the moment `moment` [N] and the shear force `shear` [N/mm].
 /// The ply groups are thin sheets: D = sum E t e^2 with the distance e from
 /// the neutral axis; the shear stress in a core is Q sum(E t e)/D over the
 /// groups outside of it. With one core this is Q/d, M/d with the distance d
 /// of the faces. Plies in the middle of two equal cores carry nothing of it;
 /// they halve the thickness of a core, and with it its loss of strength.
+///
+/// For the wrinkling on a honeycomb they halve nothing: both faces wrinkle
+/// against each other over all cores, and thin plies between them move along.
+/// The cores are springs in series, sum t/E_c.
 fn sandwich_checks(
     layers: &[Lamina],
     cores: &[(usize, &CoreMaterial)],
     moment: f64,
     shear: f64,
+    honeycomb_coefficient: f64,
     out: &mut LoadFactors,
 ) {
     if cores.is_empty() {
@@ -141,25 +163,83 @@ fn sandwich_checks(
             Some(strength * bending / (shear * outside.abs()))
         })
         .reduce(f64::min);
+    for (_, core) in cores {
+        if core.smallest_shear_strength_mpa().is_none() {
+            let note = format!(
+                "Kernschub nicht bewertet: Kern {} ohne shear_strength_yz_mpa",
+                core.name
+            );
+            if !out.not_evaluated.contains(&note) {
+                out.not_evaluated.push(note);
+            }
+        }
+    }
     // the two faces; plies between cores are held on both sides and lie near
     // the neutral axis
+    let (first, last) = (cores[0], cores[cores.len() - 1]);
     let faces = [
-        (&sheets[0], cores[0].1),
-        (&sheets[sheets.len() - 1], cores[cores.len() - 1].1),
+        (&sheets[0], &layers[..first.0], first),
+        (&sheets[sheets.len() - 1], &layers[last.0 + 1..], last),
     ];
-    out.wrinkling = faces
-        .into_iter()
-        .filter_map(|(face, core)| {
-            let shear_modulus = core.shear_modulus_xz_mpa.min(core.shear_modulus_yz_mpa);
-            let modulus = core.e_through_thickness_mpa.or(match core.kind {
-                CoreKind::Foam => Some(2.0 * (1.0 + sandwich::FOAM_POISSON) * shear_modulus),
-                CoreKind::Honeycomb => None,
-            })?;
-            let allowable = sandwich::wrinkling_stress(face.modulus_mpa, modulus, shear_modulus);
-            let load = moment * first_moment(face).abs() / bending;
-            Some(allowable * face.thickness_mm / load)
-        })
-        .reduce(f64::min);
+    let compliance: Option<f64> = cores
+        .iter()
+        .map(|(c, core)| Some(layers[*c].thickness_mm / core.through_thickness_modulus_mpa()?))
+        .sum();
+    let without_modulus = cores
+        .iter()
+        .find(|(_, core)| core.through_thickness_modulus_mpa().is_none());
+    // either face may be the compressed one: the stack does not say which
+    // side the cabin is on
+    let smaller = |a: Option<f64>, b: f64| Some(a.map_or(b, |a| a.min(b)));
+    for (face, plies, (core_layer, core)) in faces {
+        let stress = moment * first_moment(face).abs() / bending / face.thickness_mm;
+        let Some(stability) = FaceStability::new(&laminate::abd(plies)) else {
+            continue; // a face without stiffness has no result above
+        };
+        let core_shear = sandwich::turned_shear_moduli(
+            core.shear_modulus_xz_mpa,
+            core.shear_modulus_yz_mpa,
+            layers[core_layer].angle_deg,
+        );
+        let mut missing = |check: &str, core: &CoreMaterial, field: &str| {
+            let note = format!(
+                "{check} nicht bewertet: Wabenkern {} ohne {field}",
+                core.name
+            );
+            if !out.not_evaluated.contains(&note) {
+                out.not_evaluated.push(note);
+            }
+        };
+        // the middle of the plate is compressed equally in every direction, so
+        // the direction with the smallest allowable counts
+        let support = compliance
+            .zip(core.through_thickness_modulus_mpa())
+            .and_then(|(sum, modulus)| {
+                core.face_support(core_shear, sum * modulus, honeycomb_coefficient)
+            });
+        match support {
+            Some(support) => {
+                let allowable = stability
+                    .clone()
+                    .with_wrinkling(&support)
+                    .smallest_wrinkling();
+                out.wrinkling = smaller(out.wrinkling, allowable / stress);
+            }
+            None => {
+                let core = without_modulus.map_or(core, |(_, c)| *c);
+                missing("Knittern", core, "e_through_thickness_mpa");
+            }
+        }
+        match (core.kind, core.cell_size_mm) {
+            (CoreKind::Honeycomb, Some(cell)) => {
+                if let Some(allowable) = stability.with_dimpling(cell).dimpling_mpa() {
+                    out.dimpling = smaller(out.dimpling, allowable / stress);
+                }
+            }
+            (CoreKind::Honeycomb, None) => missing("Dimpling", core, "cell_size_mm"),
+            (CoreKind::Foam, _) => {}
+        }
+    }
 }
 
 /// Margins and diagnostics of the bulkheads with a lay-up; a bulkhead
@@ -175,6 +255,8 @@ pub fn evaluate(project: &Project) -> (Vec<ComponentMargins>, Vec<CheckDiagnosti
     let factor = pressurization.only_factor();
     let p = factor * pressurization.max_differential_kpa * MPA_PER_KPA;
     let j = project.strength.safety_factor;
+    let buckling = project.buckling.clone().unwrap_or_default();
+    let honeycomb_coefficient = buckling.honeycomb_wrinkling_coefficient;
     for bulkhead in pressurization.bulkheads() {
         let component = format!("fuselage/{}", bulkhead.frame);
         let Some(frame) = fuselage.frames.iter().find(|f| f.name == bulkhead.frame) else {
@@ -228,7 +310,13 @@ pub fn evaluate(project: &Project) -> (Vec<ComponentMargins>, Vec<CheckDiagnosti
                 )
             }
             None => (
-                plate(&layers, &cores, p, fuselage_radius * MM_PER_M),
+                plate(
+                    &layers,
+                    &cores,
+                    p,
+                    fuselage_radius * MM_PER_M,
+                    honeycomb_coefficient,
+                ),
                 std::f64::consts::PI * fuselage_radius * fuselage_radius,
                 format!("eben, Radius {fuselage_radius:.3} m"),
             ),
@@ -242,6 +330,22 @@ pub fn evaluate(project: &Project) -> (Vec<ComponentMargins>, Vec<CheckDiagnosti
                 areal * area
             ),
         );
+        for missing in &factors.not_evaluated {
+            note(
+                CheckSeverity::Info,
+                format!("Druckspant „{label}“: {missing}"),
+            );
+        }
+        if bulkhead.dome_radius_m.is_some() {
+            note(
+                CheckSeverity::Info,
+                format!(
+                    "Druckspant „{label}“: Zugmembran angenommen, die Kuppel wölbt sich von der \
+                     Kabine weg; zur Kabine hin gewölbt wäre sie gedrückt, Beulen ist nicht \
+                     nachgewiesen"
+                ),
+            );
+        }
         let record = |check, load_factor: Option<f64>| {
             let (margin, sufficient) = super::buckling::margin(
                 load_factor?,
@@ -265,7 +369,10 @@ pub fn evaluate(project: &Project) -> (Vec<ComponentMargins>, Vec<CheckDiagnosti
                 record(MarginCheck::PlyStrength, factors.ply),
                 record(MarginCheck::CoreShear, factors.core_shear),
             ],
-            record(MarginCheck::Wrinkling, factors.wrinkling),
+            [
+                record(MarginCheck::Wrinkling, factors.wrinkling),
+                record(MarginCheck::Dimpling, factors.dimpling),
+            ],
         ));
     }
     (margins, notes)
@@ -277,6 +384,8 @@ mod tests {
     use crate::laminate::{PlyElastic, PlyStrength};
 
     const STRENGTH: f64 = 400.0;
+    /// Coefficient of the honeycomb wrinkling form [-].
+    const K: f64 = 0.60;
 
     fn layer(modulus: f64, thickness_mm: f64, strong: bool) -> Lamina {
         Lamina {
@@ -308,7 +417,7 @@ mod tests {
         let (p, a) = (0.05, 300.0);
         let m = 3.3 / 16.0 * p * a * a;
         let layers = vec![layer(5.0e4, 0.1, true); 100]; // 10 mm
-        let f = plate(&layers, &[], p, a);
+        let f = plate(&layers, &[], p, a, K);
         // mid of the outermost 0.1 mm ply: 99 % of the edge stress
         let sigma = 6.0 * m / 100.0 * 0.99;
         assert!((f.ply.unwrap() * sigma / STRENGTH - 1.0).abs() < 1e-6);
@@ -319,7 +428,7 @@ mod tests {
             "shear_strength_thickness_factors": [
                 {"thickness_mm": 12.7, "factor": 1.0}, {"thickness_mm": 25.4, "factor": 0.88}
             ],
-            "e_through_thickness_mpa": 138.0
+            "e_through_thickness_mpa": 138.0, "cell_size_mm": 5.0
         }))
         .unwrap();
         let layers = [
@@ -327,15 +436,52 @@ mod tests {
             layer(1e-6, 19.5, false),
             layer(5.0e4, 0.5, true),
         ];
-        let f = plate(&layers, &[(1, &core)], p, a);
+        let f = plate(&layers, &[(1, &core)], p, a, K);
         let sigma = m / (20.0 * 0.5);
         assert!((f.ply.unwrap() * sigma / STRENGTH - 1.0).abs() < 1e-3);
         assert!(
             (f.core_shear.unwrap() - 0.6 * 0.935_748_031_496_063 * 20.0 / (0.5 * p * a)).abs()
                 < 1e-9
         );
-        let wrinkling = sandwich::wrinkling_stress(5.0e4, 138.0, 24.0) / sigma;
-        assert!((f.wrinkling.unwrap() / wrinkling - 1.0).abs() < 1e-9);
+        // honeycomb form 0.60 (50000 * 138 * 0.5/19.5)^(1/2) = 252.4 MPa, below
+        // the solid one 0.5 (50000 * 138 * 24)^(1/3) = 274.6 MPa
+        let wrinkling = |core_mm: f64| 0.60 * (5.0e4 * 138.0 * 0.5 / core_mm).sqrt() / sigma;
+        assert!((f.wrinkling.unwrap() / wrinkling(19.5) - 1.0).abs() < 1e-9);
+        // as a foam only the solid form
+        let foam = CoreMaterial {
+            kind: CoreKind::Foam,
+            ..core.clone()
+        };
+        let solid = 0.5 * (5.0e4 * 138.0 * 24.0_f64).cbrt() / sigma;
+        let g = plate(&layers, &[(1, &foam)], p, a, K);
+        assert!((g.wrinkling.unwrap() / solid - 1.0).abs() < 1e-9);
+        // dimpling, nu = 0: 2 E (t/s)^2 = 2 * 50000 * 0.1^2 = 1000 MPa
+        assert!((f.dimpling.unwrap() * sigma / 1000.0 - 1.0).abs() < 1e-9);
+        assert!(f.not_evaluated.is_empty());
+        // inner face of 0.2 mm: the same force M/d in it, d = 19.85 mm,
+        // stress M/(d t), 2 E (t/s)^2 = 100000 * 0.04^2 = 160 MPa
+        let thin = [layers[0], layers[1], layer(5.0e4, 0.2, true)];
+        let g = plate(&thin, &[(1, &core)], p, a, K);
+        let sigma_inner = m / (19.85 * 0.2);
+        assert!((g.dimpling.unwrap() * sigma_inner / 160.0 - 1.0).abs() < 1e-9);
+        // values missing: named once for both faces, not left out silently
+        let incomplete = CoreMaterial {
+            e_through_thickness_mpa: None,
+            cell_size_mm: None,
+            shear_strength_xz_mpa: None,
+            shear_strength_yz_mpa: None,
+            ..core.clone()
+        };
+        let g = plate(&layers, &[(1, &incomplete)], p, a, K);
+        assert_eq!((g.wrinkling, g.dimpling, g.core_shear), (None, None, None));
+        assert_eq!(
+            g.not_evaluated,
+            [
+                "Kernschub nicht bewertet: Kern core ohne shear_strength_yz_mpa",
+                "Knittern nicht bewertet: Wabenkern core ohne e_through_thickness_mpa",
+                "Dimpling nicht bewertet: Wabenkern core ohne cell_size_mm",
+            ]
+        );
         // two cores of the same total thickness with plies in the middle:
         // the plies carry no bending, both cores the shear Q/d; each core is
         // below 12.7 mm, so the full strength holds
@@ -346,9 +492,24 @@ mod tests {
             layer(1e-6, 9.5, false),
             layer(5.0e4, 0.5, true),
         ];
-        let f = plate(&layers, &[(1, &core), (3, &core)], p, a);
+        let f = plate(&layers, &[(1, &core), (3, &core)], p, a, K);
         assert!((f.core_shear.unwrap() - 0.6 * 20.0 / (0.5 * p * a)).abs() < 1e-9);
-        assert!((f.wrinkling.unwrap() / wrinkling - 1.0).abs() < 1e-9);
+        // the plies in the middle do not support the faces: both cores count
+        assert!((f.wrinkling.unwrap() / wrinkling(19.0) - 1.0).abs() < 1e-9);
+        // the second core half as stiff: 9.5 + 2 * 9.5 mm of the first one
+        // under the outer face; under the inner one half the modulus with 14.25
+        // mm, the same spring
+        let soft = CoreMaterial {
+            e_through_thickness_mpa: Some(69.0),
+            ..core.clone()
+        };
+        let f = plate(&layers, &[(1, &core), (3, &soft)], p, a, K);
+        assert!((f.wrinkling.unwrap() / wrinkling(28.5) - 1.0).abs() < 1e-9);
+        // one core without its modulus: named, neither face evaluated
+        let f = plate(&layers, &[(1, &core), (3, &incomplete)], p, a, K);
+        assert_eq!(f.wrinkling, None);
+        let named = |n: &String| n.starts_with("Knittern nicht bewertet");
+        assert_eq!(f.not_evaluated.iter().filter(|n| named(n)).count(), 1);
     }
 
     /// Values of [`with_bulkheads`]: largest differential [kPa], factor of
@@ -397,7 +558,7 @@ mod tests {
             point.half_width_m = HALF_WIDTH_M;
         }
         for point in &mut fuselage.height {
-            (point.upper_m, point.lower_m) = (HALF_HEIGHT_M, HALF_HEIGHT_M);
+            (point.upper_m, point.lower_m) = (Some(HALF_HEIGHT_M), Some(HALF_HEIGHT_M));
         }
         let pressurization = fuselage.pressurization.as_mut().unwrap();
         pressurization.max_differential_kpa = DIFFERENTIAL_KPA;
@@ -447,6 +608,19 @@ mod tests {
         assert_margins(&project, expected.map(|rf| rf - 1.0));
     }
 
+    /// Only the domed bulkhead gets the note on the direction of its curvature.
+    #[test]
+    fn dome_names_the_assumed_curvature() {
+        let (_, notes) = evaluate(&with_bulkheads());
+        let named = |n: &&CheckDiagnostic| n.message.contains("wölbt sich von der Kabine weg");
+        let named: Vec<_> = notes.iter().filter(named).collect();
+        assert_eq!(named.len(), 1);
+        assert_eq!(named[0].severity, CheckSeverity::Info);
+        let fuselage = with_bulkheads().components.fuselage.unwrap();
+        let aft = fuselage.pressurization.unwrap().aft_bulkhead.frame;
+        assert_eq!(named[0].component, format!("fuselage/{aft}"));
+    }
+
     /// Stress proportional to p; to a^2 (plate) and R (dome); the safety
     /// factor divides once; without an entered factor 1.33 applies.
     #[test]
@@ -475,7 +649,7 @@ mod tests {
         // the half height becomes the larger half axis: twice the radius
         let p = changed(|p| {
             for point in &mut p.components.fuselage.as_mut().unwrap().height {
-                (point.upper_m, point.lower_m) = (1.3, 1.1);
+                (point.upper_m, point.lower_m) = (Some(1.3), Some(1.1));
             }
         });
         assert_margins(&p, [flat / 4.0, dome]);

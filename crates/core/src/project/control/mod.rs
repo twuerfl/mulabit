@@ -213,16 +213,6 @@ pub fn parent_structure(project: &Project, parent: ParentComponent) -> Cow<'_, [
         .map_or(Cow::Borrowed(&[]), super::box_layout::structure_with_spars)
 }
 
-/// Deck geometry of a parent with its shear-centre line; None for a fin
-/// without structure model.
-fn parent_geometry(derived: &Derived, parent: ParentComponent) -> Option<&SurfaceGeometry> {
-    match parent {
-        ParentComponent::Wing => Some(&derived.wing),
-        ParentComponent::HorizontalTail => derived.horizontal_tail.as_ref(),
-        ParentComponent::VerticalTail => derived.vertical_tail_surface.as_ref(),
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Load cases
 // ---------------------------------------------------------------------------
@@ -575,9 +565,8 @@ fn surface_cases(
             }
         }
         SurfaceKindCode::Rudder => {
-            let fin = ac.fin;
-            if let (Some(fin), Some(m)) = (
-                fin,
+            if let (Some(_), Some(m)) = (
+                ac.fin,
                 (0..ac.masses.len())
                     .max_by(|&a, &b| ac.masses[a].va_kmh.total_cmp(&ac.masses[b].va_kmh)),
             ) {
@@ -620,22 +609,19 @@ fn surface_cases(
                     0.0,
                     0.0,
                 );
-                for load in cx.fins.iter().filter(|f| f.mass_ratio.is_some()) {
-                    let q = q_of(load.speed_kmh);
-                    let slope = ac.aero.fin_lift_slope_per_rad;
-                    let alpha = if q > 0.0 && slope > 0.0 {
-                        load.side_force_n / (q * fin.area_m2 * slope)
-                    } else {
-                        0.0
-                    };
+                // 23.443 gust and 23.367 engine failure: the state of the fin
+                // case. After an engine failure the sideslip and the rudder
+                // that trims it load the fin in the same direction.
+                let tau = rules::flap_effectiveness(ratio);
+                for load in cx.fins.iter().filter(|f| same_state_on_the_rudder(f)) {
                     push(
                         load.title.clone(),
                         load.paragraph,
                         Some(load.mass),
                         load.speed_kmh,
-                        q,
-                        alpha,
-                        0.0,
+                        q_of(load.speed_kmh),
+                        load.sideslip_rad,
+                        load.rudder_effective_deg / tau,
                         0.0,
                     );
                 }
@@ -666,6 +652,13 @@ fn surface_cases(
         });
     }
     cases
+}
+
+/// Fin loads whose sideslip and rudder angle are a case of the rudder too
+/// (gust 23.443, engine failure 23.367), under the title of the fin case. The
+/// 23.441 cases of the rudder have both directions of its deflection.
+fn same_state_on_the_rudder(load: &cs23::FinLoad) -> bool {
+    load.mass_ratio.is_some() || load.paragraph == super::regulation::engine::FAILURE_PARAGRAPH
 }
 
 /// Equal case parameters (load factor, speed) of a surface case and its
@@ -753,7 +746,9 @@ fn parent_case_of(
                     paragraph == f.paragraph && f.rudder_effective_deg.signum() == direction
                 }
                 "23.441(a)(3)" => paragraph == f.paragraph,
-                _ => f.mass_ratio.is_some() && f.title == case.title,
+                _ => {
+                    same_state_on_the_rudder(f) && paragraph == f.paragraph && f.title == case.title
+                }
             })
             .map(|f| f.title.clone()),
     }
@@ -905,6 +900,9 @@ pub struct SurfaceStation {
     pub reason: String,
     /// Surface chord [m].
     pub chord_m: f64,
+    /// Shear centre of the section behind the hinge line [m]: axis of the
+    /// torsion in the section; null = section not computable.
+    pub shear_centre_x_m: Option<f64>,
     /// Utilization J at limit load; null = not evaluated.
     pub utilization: Option<f64>,
     /// Reserve factor 1/(j J); null = not evaluated.
@@ -1052,7 +1050,7 @@ pub fn analyze(
                 .1;
             let surface = surfaces.get(set.index)?;
             let frame = parent_frame(project, derived, set.parent)?;
-            let geometry = parent_geometry(derived, set.parent);
+            let geometry = derived.surface(set.parent);
             let system =
                 SurfaceSystem::new(project, derived, (set.parent, set.index), surface, &frame)?;
             analyze_surface(project, surface, set, &frame, &system, geometry, params)
@@ -1548,14 +1546,49 @@ const REASON_SPAN_MOMENT: &str = "max. Feldmoment";
 
 /// Cut loads of a case at a station: per component the side with the
 /// larger magnitude (supports and the actuator carry jumps).
-fn station_cut(beam: &Beam, y: f64) -> Cut {
-    let (a, b) = (beam.cut(y, Side::Inboard), beam.cut(y, Side::Outboard));
+///
+/// The torsion is that about the shear centre of the section, `shear_centre_x_m`
+/// behind the hinge line: the section analysis lets the shear force act there,
+/// the beam counts its moments about the hinge line. It is moved on each side
+/// with the shear force of that side.
+fn station_cut(beam: &Beam, y: f64, shear_centre_x_m: f64) -> Cut {
+    let [a, b] = [Side::Inboard, Side::Outboard]
+        .map(|side| about_shear_centre(beam.cut(y, side), shear_centre_x_m));
     let pick = |x: f64, z: f64| if x.abs() >= z.abs() { x } else { z };
     Cut {
         shear_n: pick(a.shear_n, b.shear_n),
         bending_n_m: pick(a.bending_n_m, b.bending_n_m),
         torsion_n_m: pick(a.torsion_n_m, b.torsion_n_m),
     }
+}
+
+/// Cut loads with the torsion about the shear centre at `x_m` behind the hinge
+/// line: T_sc = T - Q x (Q positive up, T positive for an upward force behind
+/// the axis).
+fn about_shear_centre(cut: Cut, x_m: f64) -> Cut {
+    Cut {
+        torsion_n_m: cut.torsion_n_m - cut.shear_n * x_m,
+        ..cut
+    }
+}
+
+/// Shear centre of the section at station `y` behind the hinge line [m], from
+/// a solution under a unit shear force (it depends on the walls only); None if
+/// the section cannot be computed.
+fn shear_centre_x_m(
+    tables: &SectionTables,
+    index: usize,
+    y: f64,
+    chord_m: f64,
+    params: &Params,
+) -> Option<f64> {
+    let unit = Cut {
+        shear_n: 1.0,
+        ..Cut::default()
+    };
+    let section = solve_section(tables, index, y, chord_m, &[unit], params);
+    let x_cm = section.result.as_ref().ok()?.stress.shear_centre_x_cm?;
+    Some(x_cm / CM_PER_M)
 }
 
 /// Section tables (profile, shells, webs) of a surface; None without
@@ -1602,7 +1635,7 @@ fn solve_section(
     };
     // the section takes the torsion of a case nose up like the wing's MD and
     // the envelope with the opposite sign (`station_input`); the beam's T is
-    // positive for an upward force behind the hinge line, i.e. nose down
+    // positive for an upward force behind the axis, i.e. nose down
     let input = StationInput {
         station: index + 1,
         mode: SectionMode::Wing,
@@ -1690,8 +1723,14 @@ fn section_analysis(
     let mut stations = Vec::new();
     let mut sections = Vec::new();
     for (k, (y, reason)) in analysis_stations(cases, system).into_iter().enumerate() {
-        let cuts: Vec<Cut> = cases.iter().map(|(_, b)| station_cut(b, y)).collect();
         let chord_m = chord(y);
+        let shear_centre_x_m = shear_centre_x_m(&tables, k, y, chord_m, params);
+        // without a shear centre there is no section either (`error`)
+        let lever = shear_centre_x_m.unwrap_or(0.0);
+        let cuts: Vec<Cut> = cases
+            .iter()
+            .map(|(_, b)| station_cut(b, y, lever))
+            .collect();
         let section = solve_section(&tables, k, y, chord_m, &cuts, params);
         let margin = crate::strength::evaluate(std::slice::from_ref(&section), &params.strength)
             .into_iter()
@@ -1700,6 +1739,7 @@ fn section_analysis(
             y_m: y,
             reason,
             chord_m,
+            shear_centre_x_m,
             utilization: margin.as_ref().and_then(|m| m.utilization),
             reserve_factor: margin.as_ref().and_then(|m| m.reserve_factor),
             margin: margin.as_ref().and_then(|m| m.margin),
@@ -1713,4 +1753,34 @@ fn section_analysis(
         sections.push(section);
     }
     (stations, sections)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tolerance::FLOAT_EXACT;
+
+    /// 100 N up at 0.05 m behind the hinge line: 5 N m about the hinge line,
+    /// 5 - 100 * 0.03 = 2 N m about a shear centre 0.03 m behind it. Hinges at
+    /// 0 and 0.5 m, load at 1 m: R2 = -200 N, R1 = 100 N; the actuator at 0
+    /// takes the torsion. Between the hinges Q = -100 N: 5 + 3 = 8 N m. At
+    /// the outer hinge the larger amount of both sides counts, 8 N m; the
+    /// side with the larger Q alone does not decide.
+    #[test]
+    fn torsion_moves_to_the_shear_centre() {
+        let load = Element {
+            y_m: 1.0,
+            force_n: 100.0,
+            moment_n_m: 5.0,
+        };
+        let beam = Beam::solve(&[load], [0.0, 0.5], 0.0);
+        for (y, shear, torsion) in [(0.8, 100.0, 2.0), (0.3, -100.0, 8.0), (0.5, -100.0, 8.0)] {
+            let cut = station_cut(&beam, y, 0.03);
+            assert!((cut.shear_n - shear).abs() < FLOAT_EXACT, "{y}: {cut:?}");
+            assert!(
+                (cut.torsion_n_m - torsion).abs() < FLOAT_EXACT,
+                "{y}: {cut:?}"
+            );
+        }
+    }
 }

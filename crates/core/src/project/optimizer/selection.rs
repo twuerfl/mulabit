@@ -143,7 +143,8 @@ pub fn catalog(project: &Project) -> Vec<SelectionEntry> {
     let Some(laminates) = &project.laminates else {
         return Vec::new();
     };
-    let single_core = laminates.core_materials.len() < 2;
+    let usable = |c: &&CoreMaterial| !layup::core_lacks_strengths(c);
+    let single_core = laminates.core_materials.iter().filter(usable).count() < 2;
     let mut list = Vec::new();
     for owner in layup::zone_owners(project) {
         if owner.zones.is_empty() {

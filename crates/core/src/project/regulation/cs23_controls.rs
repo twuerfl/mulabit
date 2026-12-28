@@ -329,23 +329,27 @@ impl ControlSystemRule {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tolerance::FLOAT_EXACT;
+
+    /// Half of the last digit of 200 lbf written as 889.6443 N.
+    const PRINTED_FORCE_N: f64 = 5e-5;
 
     #[test]
     fn thin_airfoil_closed_forms() {
         // whole chord: plate at alpha + delta, c_n = 2 pi (alpha + delta)
         let c = flap_normal_force_coefficient(1.0, 0.05, 0.03);
-        assert!((c - 2.0 * PI * 0.08).abs() < 1e-12);
+        assert!((c - 2.0 * PI * 0.08).abs() < FLOAT_EXACT);
         // E = 1/2, alpha = 0: c_nf = pi delta (A_n terms vanish)
         let c = flap_normal_force_coefficient(0.5, 0.0, 0.1);
-        assert!((c / (PI * 0.1) - 1.0).abs() < 1e-4, "{c}");
+        assert!((c / (PI * 0.1) - 1.0).abs() < FLOAT_EXACT, "{c}");
         // alpha only, E = 1/4: 2 [(pi - theta) - sin theta] / E,
         // theta = 120 deg -> 2 (pi/3 - sqrt(3)/2) / 0.25 = 1.449652
         let c = flap_normal_force_coefficient(0.25, 0.1, 0.0);
         let hand = 2.0 * (PI / 3.0 - 3f64.sqrt() / 2.0) / 0.25 * 0.1;
-        assert!((c - hand).abs() < 1e-12);
+        assert!((c - hand).abs() < FLOAT_EXACT);
         // effectiveness: E = 1/2 -> 1 - (pi/2 - 1)/pi = 0.5 + 1/pi
-        assert!((flap_effectiveness(0.5) - (0.5 + 1.0 / PI)).abs() < 1e-12);
-        assert!((flap_effectiveness(1.0) - 1.0).abs() < 1e-12);
+        assert!((flap_effectiveness(0.5) - (0.5 + 1.0 / PI)).abs() < FLOAT_EXACT);
+        assert!((flap_effectiveness(1.0) - 1.0).abs() < FLOAT_EXACT);
     }
 
     #[test]
@@ -365,11 +369,11 @@ mod tests {
         );
         assert_eq!(control_system_hinge_moment(10.0, None).0, 12.5);
         // 23.393: K W
-        assert!((hinge_parallel_load_n(2.0, true) - 24.0 * 2.0 * G0).abs() < 1e-12);
+        assert!((hinge_parallel_load_n(2.0, true) - 24.0 * 2.0 * G0).abs() < FLOAT_EXACT);
         // 23.455(a)(2)(ii)
         assert_eq!(aileron_vc_deflection_deg(15.0, 300.0, 400.0), Some(11.25));
         assert_eq!(aileron_vc_deflection_deg(15.0, 400.0, 400.0), None);
-        assert!((PILOT_FORCE_RUDDER_MAX_N - 889.6443).abs() < 1e-3);
+        assert!((PILOT_FORCE_RUDDER_MAX_N - 889.6443).abs() < PRINTED_FORCE_N);
     }
 
     #[test]

@@ -313,6 +313,17 @@ pub fn to_listing(report: &OptimizationReport) -> String {
             let _ = writeln!(s, "   {g}");
         }
     }
+    if !report.added_cores.is_empty() {
+        let _ = writeln!(s);
+        let _ = writeln!(s, " Solid zones with a new core (core_allowed_zones):");
+        for c in &report.added_cores {
+            let _ = writeln!(
+                s,
+                "   {}/{}: {} {} mm",
+                c.component, c.zone, c.core, c.thickness_mm
+            );
+        }
+    }
     if !report.stacks.is_empty() {
         let _ = writeln!(s);
         let _ = writeln!(s, " Proposed stacks (written by --apply):");

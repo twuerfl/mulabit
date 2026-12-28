@@ -29,6 +29,7 @@
 pub mod propeller;
 pub mod runway;
 
+use super::derive::extrapolate;
 use super::drag::DragModel;
 use super::model::{
     DragPenalty, MassCase, MassCategory, PitchControl, PowerLapse, Project, PropellerModelInput,
@@ -198,10 +199,7 @@ struct BladedPropeller {
 
 impl Airplane {
     fn drag(&self, lift: f64) -> f64 {
-        let p = &self.table;
-        let k = p.partition_point(|q| q.0 < lift).clamp(1, p.len() - 1);
-        let ((x0, y0), (x1, y1)) = (p[k - 1], p[k]);
-        y0 + (lift - x0) * (y1 - y0) / (x1 - x0)
+        extrapolate(&self.table, lift)
     }
 
     /// Shaft power of all engines [W].
@@ -252,6 +250,12 @@ impl Airplane {
         let f = match self.lapse {
             PowerLapse::NaturallyAspirated => 1.132 * sigma - 0.132,
             PowerLapse::DensityPower(n) => sigma.powf(n),
+            PowerLapse::FlatRated {
+                up_to_altitude_m,
+                density_power,
+            } => (isa_density(altitude_m) / isa_density(up_to_altitude_m))
+                .min(1.0)
+                .powf(density_power),
         };
         f.max(0.0)
     }
@@ -640,8 +644,12 @@ pub fn to_listing(p: &Performance) -> String {
         p.fuel_kg,
         match &p.drag_penalty {
             Some(d) => format!(
-                "Zuschlag {:.0} % und {:.3} m² Fahrwerk, {:.3} m² Sonstiges",
+                "Zuschlag {:.0} %{} und {:.3} m² Fahrwerk, {:.3} m² Sonstiges",
                 100.0 * d.fraction,
+                d.induced_fraction.map_or(String::new(), |f| format!(
+                    " (induziert {:.0} %)",
+                    100.0 * f
+                )),
                 d.landing_gear_area_m2,
                 d.other_area_m2
             ),
@@ -788,6 +796,22 @@ mod tests {
         let (factor, lift) = airplane.best(|l, d| l.powf(1.5) / d);
         let endurance = airplane.endurance_s(eta / consumption, factor, rho, m0, m1);
         assert!((endurance / fly(lift).1 - 1.0).abs() < 1e-6);
+    }
+
+    /// Constant to the altitude, then with the density above it.
+    #[test]
+    fn flat_rated_power() {
+        let airplane = Airplane {
+            lapse: PowerLapse::FlatRated {
+                up_to_altitude_m: 5000.0,
+                density_power: 1.0,
+            },
+            ..parabolic()
+        };
+        assert_eq!(airplane.lapse_factor(0.0), 1.0);
+        assert_eq!(airplane.lapse_factor(5000.0), 1.0);
+        let above = isa_density(9000.0) / isa_density(5000.0);
+        assert!((airplane.lapse_factor(9000.0) - above).abs() < 1e-12);
     }
 
     /// Blade data without the number of blades, a stop below the other and a

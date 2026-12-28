@@ -9,6 +9,7 @@ use super::loads::ResolvedLoads;
 use super::model::*;
 use super::window_row::{asymmetric, post_wall, window_row};
 use crate::consts::PERCENT_PER_UNIT;
+use crate::input::json::HalfWidthPoint;
 use crate::tolerance::ROUNDING_NOISE;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -88,6 +89,55 @@ impl Collector {
 fn fuselage_z_range(fuselage: &Fuselage, x: f64) -> Option<(f64, f64)> {
     let h = fuselage.height_at(x)?;
     Some((h.axis_z_m - h.lower_m, h.axis_z_m + h.upper_m))
+}
+
+/// Largest deviation of an entered half width from the line between two
+/// stations with the same cross section that is not reported [m] (1 mm, the
+/// card resolution).
+const BULGE_TOLERANCE_M: f64 = 1e-3;
+
+/// Entered half widths that make the fuselage wider or narrower between two
+/// neighbouring stations with the same cross section.
+fn bulge_notes(fuselage: &Fuselage, out: &mut Collector) {
+    for pair in fuselage.height.windows(2) {
+        let section = |k: usize| {
+            let name = pair[k].cross_section.as_deref()?;
+            fuselage.cross_section(name)
+        };
+        let (Some(section), Some(next)) = (section(0), section(1)) else {
+            continue;
+        };
+        if section.name != next.name {
+            continue;
+        }
+        let (start, end) = (pair[0].x_m, pair[1].x_m);
+        let width = |x: f64| fuselage.half_width_at(x);
+        let (Some(from), Some(to)) = (width(start), width(end)) else {
+            continue;
+        };
+        let deviation = |p: &HalfWidthPoint| {
+            let line = from + (to - from) * (p.x_m - start) / (end - start);
+            (p.x_m, p.half_width_m - line)
+        };
+        let points = fuselage.half_width.iter();
+        let worst = points
+            .filter(|p| p.x_m > start && p.x_m < end)
+            .map(deviation)
+            .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()));
+        if let Some((x, difference)) = worst.filter(|w| w.1.abs() > BULGE_TOLERANCE_M) {
+            let label = section.label.as_ref().unwrap_or(&section.name);
+            out.add(
+                CheckSeverity::Info,
+                "fuselage",
+                "cross_section_between",
+                format!(
+                    "Zwischen x = {start:.3} und {end:.3} m („{label}“ an beiden Stationen) \
+                     weicht die Halbbreite bei x = {x:.3} m um {:+.0} mm ab",
+                    difference * 1e3
+                ),
+            );
+        }
+    }
 }
 
 /// What the sweep does to the lift of each surface (docs/PROJECT.md "Sweep
@@ -823,6 +873,21 @@ fn mass_breakdown_checks(project: &Project, derived: &Derived, out: &mut Collect
             continue;
         };
         item_width_check(project, item, position, out);
+        if item.attached_to == MassAttachment::HorizontalTail
+            && item.category != MassCategory::Empty
+        {
+            out.add(
+                Warning,
+                "mass_breakdown",
+                "item_on_horizontal_tail",
+                format!(
+                    "Massenposten {} (Zuladung oder Kraftstoff am Höhen-/V-Leitwerk): seine \
+                     Trägheit fehlt in den Lasten von Leitwerk und Rumpf (nur Leermassenposten \
+                     zählen dort)",
+                    item.name
+                ),
+            );
+        }
     }
     for (case, table) in project.mass_cases.iter().zip(&report.cases) {
         if !table.sum_ok {
@@ -936,6 +1001,122 @@ fn engine_checks(project: &Project, out: &mut Collector) {
         add(
             Warning,
             "Triebwerksausfall 23.367: nur mit Seitenleitwerk gerechnet, nicht mit V-Leitwerk"
+                .into(),
+        );
+    }
+}
+
+/// Design landing mass as a part of the largest mass below which the program
+/// reminds of the conditions of 23.473(b), (c) [-]: 95 %. From memory, not
+/// checked against the text; it only triggers an info.
+const LANDING_MASS_NOTE_FRACTION: f64 = 0.95;
+
+/// What the landing cases of the regulation generator (docs/PROJECT.md
+/// "Wing landing cases", "Fuselage segments") leave out for lack of input.
+fn landing_gear_checks(project: &Project, derived: &Derived, out: &mut Collector) {
+    use CheckSeverity::*;
+    let Some(regulation) = &project.load_cases.regulation else {
+        return;
+    };
+    let mut add = |severity, component: &str, message: String| {
+        out.add(severity, component, "landing_gear_loads", message)
+    };
+    let gear = regulation.nose_gear.as_ref();
+    let items = project
+        .mass_breakdown
+        .as_ref()
+        .map_or(&[][..], |b| b.items.as_slice());
+    // as the generator: a gear item without mass gives no landing case
+    let on_wing = (0..project.mass_cases.len()).any(|m| {
+        !super::masses::wing_items_on_ground(project, derived, m)
+            .1
+            .is_empty()
+    });
+    let on_fuselage = gear
+        .and_then(|g| g.main_gear_mass.as_ref())
+        .and_then(|name| items.iter().find(|i| i.name == *name))
+        .filter(|i| i.attached_to == MassAttachment::Fuselage);
+    if let Some(item) = on_fuselage {
+        let x = item
+            .extended_position
+            .map(|p| p.x_m)
+            .or_else(|| super::masses::item_position(item, derived).map(|p| p[0]));
+        let root_x = project.components.wing.placement.root_leading_edge_x_m;
+        let carried = project.components.fuselage.as_ref().is_some_and(|f| {
+            f.segments.iter().any(|s| {
+                let between_frames = s
+                    .derived
+                    .as_ref()
+                    .is_some_and(|d| d.end == CantileverEnd::CarryThrough);
+                let forward = s.is_forward(root_x);
+                let clamp = s.clamp_x_m(forward);
+                !between_frames && x.is_some_and(|x| if forward { x <= clamp } else { x >= clamp })
+            })
+        });
+        if !carried {
+            add(
+                Warning,
+                "fuselage",
+                format!(
+                    "Hauptfahrwerk \"{}\" am Rumpf zwischen den Holmspanten: die Landestöße \
+                     23.479-23.493 sind nicht gerechnet",
+                    item.name
+                ),
+            );
+        }
+        add(
+            Info,
+            "wing",
+            "Hauptfahrwerk am Rumpf: die Massenkräfte des Flügels bei der Landung sind nicht \
+             gerechnet (kein Landefall im Flügeldeck)"
+                .into(),
+        );
+    } else if !on_wing {
+        add(
+            Warning,
+            "wing",
+            "kein Hauptfahrwerk erkannt: weder ein Flügelposten mit Masse und extended_position noch \
+             load_cases.regulation.nose_gear.main_gear_mass mit einem Rumpfposten – die \
+             Landestöße 23.479-23.493 des Hauptfahrwerks sind nicht gerechnet"
+                .into(),
+        );
+    }
+    let largest = project.mass_cases.iter().map(|c| c.mass_kg);
+    let largest = largest.fold(0.0, f64::max);
+    if let Some(mass) = regulation
+        .landing_mass_kg
+        .filter(|m| *m < LANDING_MASS_NOTE_FRACTION * largest)
+    {
+        add(
+            Info,
+            "wing",
+            format!(
+                "Landemasse {mass} kg = {:.0} % der größten Masse {largest} kg: unter 95 % nur \
+                 unter den Bedingungen von 23.473(b), (c) zulässig (vom Anwender zu prüfen)",
+                100.0 * mass / largest
+            ),
+        );
+    }
+    let limits = &project.aerodynamics;
+    if on_wing && limits.cl_max_flaps.or(limits.cl_max_clean).is_none() {
+        add(
+            Info,
+            "wing",
+            "weder aerodynamics.cl_max_flaps noch cl_max_clean: die Landefälle des Flügels \
+             rechnen mit der Geschwindigkeit VS = VA/√n_max (nur für die Profilmomente)"
+                .into(),
+        );
+    }
+    let cg_known = derived
+        .mass_breakdown
+        .as_ref()
+        .is_some_and(|b| b.cases.iter().all(|c| c.cg_m.is_some()));
+    if gear.is_some() && !cg_known {
+        add(
+            Info,
+            "fuselage",
+            "Schwerpunkthöhe unbekannt (keine vollständige Massenaufstellung): der Bugradanteil \
+             23.479(a)(2)(i) rechnet mit der Höhe der Flügelwurzel"
                 .into(),
         );
     }
@@ -1062,11 +1243,11 @@ fn v_tail_checks(project: &Project, loads: Option<&ResolvedLoads>, out: &mut Col
     }
 }
 
-/// Largest relative difference between the mass of a corner of the CG
-/// limits and the nearest mass case at which the corner counts as covered
-/// [-]. Generic: 1 % of the mass moves the balancing loads by the same
+/// Largest relative difference between a prescribed mass (corner of the CG
+/// limits, design landing mass) and the nearest mass case at which it counts
+/// as covered [-]. Generic: 1 % of the mass moves the balancing loads by the same
 /// order, below the other simplifications of the generator.
-const CG_CORNER_MASS_TOLERANCE: f64 = 0.01;
+pub(super) const MASS_CASE_TOLERANCE: f64 = 0.01;
 
 /// Checks of CG limits entered by mass: the points themselves and whether
 /// the mass cases cover the corners (the limits are evaluated at the mass
@@ -1106,7 +1287,7 @@ fn cg_limit_point_checks(project: &Project, points: &[(f64, f64, f64)], out: &mu
             !project
                 .mass_cases
                 .iter()
-                .any(|c| (c.mass_kg - p.0).abs() <= CG_CORNER_MASS_TOLERANCE * p.0.abs())
+                .any(|c| (c.mass_kg - p.0).abs() <= MASS_CASE_TOLERANCE * p.0.abs())
         })
         .map(|p| format!("{} kg", p.0))
         .collect();
@@ -1206,6 +1387,7 @@ pub fn check(
     }
     slender_body_checks(project, derived, &mut out);
     engine_checks(project, &mut out);
+    landing_gear_checks(project, derived, &mut out);
     v_tail_checks(project, loads, &mut out);
     // ---- centre of gravity
     if let Some(envelope) = &derived.cg_limits {
@@ -1422,6 +1604,7 @@ pub fn check(
         }
     }
     if let Some(fuselage) = &components.fuselage {
+        bulge_notes(fuselage, &mut out);
         // fuselage width at the wing root vs. inner end of the flaps
         let root_x0 = derived.wing.global_x(0.0, 0.0);
         let root_x1 = derived.wing.global_x(0.0, 1.0);
@@ -1617,6 +1800,8 @@ pub fn check(
             }
         }
         derived_segment_notes(project, fuselage, &mut out);
+        flange_stack_check(project, fuselage, &mut out);
+        frame_ring_note(project, &mut out);
         if let Some(c) = &project.components.wing.carry_through {
             for f in c.bay_torque_inputs().into_iter().flatten() {
                 if !(0.0..=1.0).contains(&f) {
@@ -1903,6 +2088,69 @@ fn side_opening_check(
             ),
         );
     }
+}
+
+/// A flange stack of a sill longeron profile that does not exist or cannot be
+/// computed: the section analysis then leaves the profile out
+/// ([`super::layup::sill_profile_factors`]) without another message.
+fn flange_stack_check(project: &Project, fuselage: &Fuselage, out: &mut Collector) {
+    for (i, cutout) in fuselage.cutouts.iter().enumerate() {
+        let sill = cutout.sill_longeron.as_ref();
+        let Some((sill, profile)) = sill.and_then(|s| Some((s, project.sill_profile(s)?))) else {
+            continue;
+        };
+        let Some(name) = &profile.flange_stack else {
+            continue;
+        };
+        let stacks = project.laminates.iter().flat_map(|l| &l.stacks);
+        let reason = match stacks.into_iter().find(|s| s.name == *name) {
+            None => "gibt es nicht",
+            Some(s) if s.layers.iter().any(|l| l.thickness_distribution.is_some()) => {
+                "hat eine Dickenverteilung über der Spannweite, die es hier nicht gibt"
+            }
+            Some(_) => continue,
+        };
+        let effect = if profile.outside_widths_m(sill.width_m).is_empty() {
+            ""
+        } else {
+            "; das Profil zählt im Querschnitt nicht mit"
+        };
+        let field = match &sill.profile_name {
+            Some(name) if sill.profile.is_none() => {
+                format!("flange_stack des Gurtprofils „{name}“")
+            }
+            _ => format!("cutouts[{i}].sill_longeron.profile.flange_stack"),
+        };
+        out.add(
+            CheckSeverity::Error,
+            "fuselage",
+            "flange_stack",
+            format!(
+                "Brüstungsgurt von {} ({field}): \
+                 Lagenaufbau „{name}“ {reason}{effect}",
+                cutout.name
+            ),
+        );
+    }
+}
+
+/// The rings of the frames with a profile in the mass breakdown (info).
+fn frame_ring_note(project: &Project, out: &mut Collector) {
+    let rings = super::frame_rings::rings(project);
+    if rings.is_empty() || project.mass_breakdown.is_none() {
+        return;
+    }
+    let total: f64 = rings.iter().map(|r| r.mass_kg).sum();
+    out.add(
+        CheckSeverity::Info,
+        "mass_breakdown",
+        "frame_rings",
+        format!(
+            "{} Spante mit Profil: Ringe {total:.2} kg, aus der abgeleiteten Rumpfstruktur \
+             herausgenommen; Spante in Massenposten dort abziehen, sonst zählen sie doppelt",
+            rings.len()
+        ),
+    );
 }
 
 /// Notes on segments derived from the fuselage structure: the two

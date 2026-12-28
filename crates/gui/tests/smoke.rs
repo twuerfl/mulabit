@@ -447,7 +447,12 @@ fn project_views_render_headless() {
         } else {
             egui::Visuals::light()
         });
-        for nav in [Nav::Aircraft, Nav::ProjectVn, Nav::AeroPanels] {
+        for nav in [
+            Nav::Aircraft,
+            Nav::ProjectVn,
+            Nav::AeroPanels,
+            Nav::Definitions,
+        ] {
             app.persistent.nav = nav;
             frame(&ctx, &mut app);
         }

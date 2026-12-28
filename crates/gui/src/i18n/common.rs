@@ -41,6 +41,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("Speichern   Strg+S", "Save   Ctrl+S"),
     ("Speichern unter… (CP850)", "Save as… (CP850)"),
     ("Speichern als UTF-8…", "Save as UTF-8…"),
+    ("Projekt speichern unter…", "Save project as…"),
     ("Beenden", "Quit"),
     ("Referenz", "Reference"),
     ("Parameter laden (TOML)…", "Load parameters (TOML)…"),
@@ -49,6 +50,7 @@ pub const TABLE: &[(&str, &str)] = &[
     // dialogs, file filters, messages
     ("Ungespeicherte Änderungen", "Unsaved changes"),
     ("Die Eingabe wurde geändert. Vorher speichern?", "The input has been modified. Save first?"),
+    ("Keine ungespeicherten Änderungen", "No unsaved changes"),
     ("Speichern", "Save"),
     ("Verwerfen", "Discard"),
     ("Abbrechen", "Cancel"),

@@ -2,10 +2,12 @@
 //! stack of a zone, independent of the display. The changed project is
 //! checked by [`super::layup::validate`] and built like the project file.
 
+use super::definition_edit::{self, DefinitionKind, Place, Scope};
 use super::layup::{self, zone_owners};
 use super::model::*;
 use super::optimizer::geometry::set_distribution;
 use super::optimizer::plan::{derived_range, owner_zones_mut};
+use super::owner::owner_parts;
 use crate::input::json::{SpanValue, Step};
 
 /// One change of the stack of a zone. `layer`: index from the outside.
@@ -64,25 +66,27 @@ pub enum StackEdit {
     UseStack {
         name: String,
     },
-    /// A copy of the stack for this zone alone.
-    OwnStack,
 }
 
-/// Where else a stack is used.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StackUse {
-    /// Another zone: owner key and zone name.
-    Zone { component: String, zone: String },
-    /// Floor of the fuselage above the wing (`carry_through.floor_stack`).
-    CarryThroughFloor,
+impl StackEdit {
+    /// Does the edit change the layers of the stack? Then everything that
+    /// uses the stack changes with it. The other edits concern the zone or,
+    /// for a thickness distribution, the component.
+    pub fn changes_layers(&self) -> bool {
+        !matches!(self, Self::Distribution { .. } | Self::UseStack { .. })
+    }
 }
 
 /// The place a zone is stored: derived fuselage segments of one structure
 /// range share the zones of the range.
-fn place(project: &Project, component: &str) -> String {
+fn place(project: &Project, component: &str, zone: &str) -> Place {
+    let zone = zone.to_string();
     match derived_range(project, component) {
-        Some((range, _)) => format!("fuselage.structure.ranges[{range}]"),
-        None => component.to_string(),
+        Some((range, _)) => Place::RangeZone { range, zone },
+        None => Place::Zone {
+            component: component.to_string(),
+            zone,
+        },
     }
 }
 
@@ -116,69 +120,54 @@ pub fn distribution<'a>(
 }
 
 /// Where the stack of a zone is used besides the zone itself.
-pub fn other_uses(project: &Project, component: &str, name: &str) -> Vec<StackUse> {
+pub fn other_uses(project: &Project, component: &str, name: &str) -> Vec<Place> {
     let Some(own) = zone(project, component, name) else {
         return Vec::new();
     };
-    let own_place = place(project, component);
-    let mut uses = Vec::new();
-    let mut add = |usage: StackUse| {
-        if !uses.contains(&usage) {
-            uses.push(usage);
-        }
-    };
-    for owner in zone_owners(project) {
-        let same_place = place(project, &owner.key) == own_place;
-        for z in owner.zones {
-            if z.stack == own.stack && !(same_place && z.name == own.name) {
-                add(StackUse::Zone {
-                    component: owner.key.clone(),
-                    zone: z.name.clone(),
-                });
-            }
-        }
+    let own_place = place(project, component, name);
+    definition_edit::used_by(project, DefinitionKind::Stack, &own.stack)
+        .into_iter()
+        .map(|r| r.place)
+        .filter(|p| *p != own_place)
+        .collect()
+}
+
+/// Number of other places that change with `edit` in [`Scope::All`]; 0: the
+/// scope makes no difference.
+pub fn other_use_count(project: &Project, component: &str, name: &str, edit: &StackEdit) -> usize {
+    if edit.changes_layers() {
+        other_uses(project, component, name).len()
+    } else {
+        0
     }
-    let floor = project.components.wing.carry_through.as_ref();
-    if floor.and_then(|c| c.floor_stack.as_ref()) == Some(&own.stack) {
-        add(StackUse::CarryThroughFloor);
-    }
-    uses
 }
 
 /// The structure steps of a lifting surface or control surface (the owners
-/// with thickness distributions).
+/// with thickness distributions); not of a fuselage segment.
 fn owner_structure_mut<'a>(project: &'a mut Project, key: &str) -> Option<&'a mut Vec<Step>> {
-    let c = &mut project.components;
-    match key {
-        "wing" => return Some(&mut c.wing.structure),
-        "horizontal_tail" => return c.horizontal_tail.as_mut().map(|t| &mut t.structure),
-        "vertical_tail" => return c.vertical_tail.as_mut().map(|t| &mut t.structure),
-        _ => {}
+    if key.starts_with("fuselage/") {
+        return None;
     }
-    let (parent, name) = key.split_once('/')?;
-    let list = match parent {
-        "wing" => &mut c.wing.control_surfaces,
-        "horizontal_tail" => &mut c.horizontal_tail.as_mut()?.control_surfaces,
-        "vertical_tail" => &mut c.vertical_tail.as_mut()?.control_surfaces,
-        _ => return None,
+    owner_parts(project, key).map(|p| p.structure)
+}
+
+/// Gives the zone another stack; derived fuselage segments follow, also
+/// while an error elsewhere keeps them from being derived again.
+fn assign(project: &mut Project, component: &str, name: &str, stack: &str) -> Option<()> {
+    let set = |zones: &mut Vec<LayupZone>| {
+        let zone = zones.iter_mut().find(|z| z.name == name)?;
+        zone.stack = stack.to_string();
+        Some(())
     };
-    list.iter_mut()
-        .find(|s| s.name == name)
-        .map(|s| &mut s.structure)
-}
-
-/// A name that no stack has: "<name>_2", "<name>_3", ...
-fn free_name(laminates: &Laminates, name: &str) -> String {
-    (2..)
-        .map(|k| format!("{name}_{k}"))
-        .find(|candidate| layup::stack(laminates, candidate).is_none())
-        .unwrap_or_default()
-}
-
-/// Gives the zone another stack; derived fuselage segments follow.
-fn assign(project: &mut Project, component: &str, name: &str, stack: String) -> Option<()> {
-    let zones = owner_zones_mut(project, component)?;
-    zones.iter_mut().find(|z| z.name == name)?.stack = stack;
+    let range = derived_range(project, component).map(|(range, _)| range);
+    set(owner_zones_mut(project, component)?)?;
+    if let (Some(range), Some(fuselage)) = (range, project.components.fuselage.as_mut()) {
+        for segment in &mut fuselage.segments {
+            if segment.derived.as_ref().is_some_and(|d| d.range == range) {
+                set(&mut segment.layup_zones);
+            }
+        }
+    }
     follow_derived_segments(project);
     Some(())
 }
@@ -201,6 +190,51 @@ pub fn apply(project: &mut Project, component: &str, name: &str, edit: &StackEdi
     apply_inner(project, component, name, edit).is_some()
 }
 
+/// [`apply`] for everything that uses the stack or for this zone alone. In
+/// [`Scope::OnlyHere`] a stack that is used elsewhere is copied, the zone
+/// gets the copy and the copy changes: one change of the project, so one step
+/// to undo. An edit that leaves the layers as they are makes no copy. False:
+/// as for [`apply`], the project is unchanged then.
+pub fn apply_in_scope(
+    project: &mut Project,
+    component: &str,
+    name: &str,
+    edit: &StackEdit,
+    scope: Scope,
+) -> bool {
+    if scope == Scope::All || other_use_count(project, component, name, edit) == 0 {
+        return apply(project, component, name, edit);
+    }
+    apply_to_copy(project, component, name, edit).is_some()
+}
+
+/// Copies the stack of the zone, assigns the copy and changes it.
+fn apply_to_copy(
+    project: &mut Project,
+    component: &str,
+    name: &str,
+    edit: &StackEdit,
+) -> Option<()> {
+    let shared = zone_stack(project, component, name)?.clone();
+    let mut changed = project.clone();
+    let copy = definition_edit::copy(&mut changed, DefinitionKind::Stack, &shared.name)?;
+    change_layers(&mut changed, &copy, edit)?;
+    let layers = &layup::stack(changed.laminates.as_ref()?, &copy)?.layers;
+    if *layers != shared.layers {
+        assign(&mut changed, component, name, &copy)?;
+        *project = changed;
+    }
+    Some(())
+}
+
+/// Applies a change of the layers to a stack, also to one that no zone uses.
+/// False: the stack, layer or material does not exist or the edit is not one
+/// of the layers ([`StackEdit::changes_layers`]); the project is unchanged
+/// then.
+pub fn apply_to_stack(project: &mut Project, stack: &str, edit: &StackEdit) -> bool {
+    change_layers(project, stack, edit).is_some()
+}
+
 fn apply_inner(project: &mut Project, component: &str, name: &str, edit: &StackEdit) -> Option<()> {
     let stack_name = zone(project, component, name)?.stack.clone();
     match edit {
@@ -213,22 +247,18 @@ fn apply_inner(project: &mut Project, component: &str, name: &str, edit: &StackE
             points.get_mut(*point)?.value = *thickness_mm;
             let structure = owner_structure_mut(project, component)?;
             set_distribution(structure, usize::try_from(number - 1).ok()?, points);
-            return Some(());
+            Some(())
         }
         StackEdit::UseStack { name: other } => {
             layup::stack(project.laminates.as_ref()?, other)?;
-            return assign(project, component, name, other.clone());
+            assign(project, component, name, other)
         }
-        StackEdit::OwnStack => {
-            let laminates = project.laminates.as_mut()?;
-            let mut copy = layup::stack(laminates, &stack_name)?.clone();
-            copy.name = free_name(laminates, &stack_name);
-            let new = copy.name.clone();
-            laminates.stacks.push(copy);
-            return assign(project, component, name, new);
-        }
-        _ => {}
+        _ => change_layers(project, &stack_name, edit),
     }
+}
+
+/// Changes the layers of the stack `stack_name`.
+fn change_layers(project: &mut Project, stack_name: &str, edit: &StackEdit) -> Option<()> {
     let laminates = project.laminates.as_mut()?;
     if let StackEdit::Material { name: material, .. } | StackEdit::AddCore { name: material, .. } =
         edit
@@ -290,7 +320,9 @@ fn apply_inner(project: &mut Project, component: &str, name: &str, edit: &StackE
             fixed: false,
             relaxed_count: None,
         }),
-        StackEdit::Distribution { .. } | StackEdit::UseStack { .. } | StackEdit::OwnStack => {}
+        StackEdit::Distribution { .. } | StackEdit::UseStack { .. } => {
+            return None;
+        }
     }
     Some(())
 }

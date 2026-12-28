@@ -134,6 +134,10 @@ struct LayerRect {
 }
 
 pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
+    if super::conditions::tabs(app, ui) {
+        super::conditions::show(app, ui);
+        return;
+    }
     let structure = &app.input.structure;
     // choose the card state (0 = end of file, k = after STRT card k)
     let state_count = structure.strt_cards.len();
@@ -465,18 +469,6 @@ pub fn show(app: &mut MulabitApp, ui: &mut egui::Ui) {
     }
     if let Some(line) = interaction.jump_line.or(jump) {
         app.jump_to_line(line);
-    }
-    let laminates = app
-        .project
-        .as_ref()
-        .and_then(|p| p.built.input_project().laminates.as_ref());
-    if let Some(laminates) = laminates {
-        for ply in &laminates.ply_materials {
-            ply_conditions(ui, ply);
-        }
-        for core in &laminates.core_materials {
-            core_conditions(ui, core);
-        }
     }
 }
 

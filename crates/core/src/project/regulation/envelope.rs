@@ -552,6 +552,11 @@ mod tests {
     use super::*;
     use crate::project::model::AirplaneCategory;
     use crate::project::regulation::cs23::{AeroCoefficients, MassPoint};
+    use crate::tolerance::{FLOAT_EXACT, ROUNDING_NOISE};
+
+    /// Speeds against the hand calculation [km/h]: its values are written
+    /// with seven decimals (5e-8), times sqrt(2.2) for VG.
+    const HAND_SPEED_KMH: f64 = 1e-7;
 
     /// Utility aircraft: n = +4.4 / -2.2, VA = 300, VC = 400, VD = 560,
     /// VF = 220 km/h with n_flaps = 2, wing loading 1000 kg on 8 m^2.
@@ -594,6 +599,7 @@ mod tests {
             engine_failure: None,
             canard_wash: Default::default(),
             gust_altitude: None,
+            landing_mass_kg: None,
         }
     }
 
@@ -601,16 +607,16 @@ mod tests {
     fn maneuver_envelope_corners_and_boundaries() {
         let e = VnEnvelope::new(&aircraft(), 0, None);
         let vs = 300.0 / 4.4f64.sqrt();
-        assert!((e.stall_speed_kmh - vs).abs() < 1e-12);
+        assert!((e.stall_speed_kmh - vs).abs() < FLOAT_EXACT);
         // stall curve reaches n_max exactly at VA, n = 1 at VS
-        assert!((e.maneuver_upper(300.0) - 4.4).abs() < 1e-12);
-        assert!((e.maneuver_upper(vs) - 1.0).abs() < 1e-12);
+        assert!((e.maneuver_upper(300.0) - 4.4).abs() < FLOAT_EXACT);
+        assert!((e.maneuver_upper(vs) - 1.0).abs() < FLOAT_EXACT);
         assert_eq!(e.maneuver_upper(500.0), 4.4);
         // negative: stall curve to VG, n_min to VC, linear to 0 at VD
-        assert!((e.vg_kmh - vs * 2.2f64.sqrt()).abs() < 1e-9);
+        assert!((e.vg_kmh - vs * 2.2f64.sqrt()).abs() < ROUNDING_NOISE);
         assert_eq!(e.maneuver_lower(350.0), -2.2);
-        assert!((e.maneuver_lower(480.0) + 1.1).abs() < 1e-12);
-        assert!(e.maneuver_lower(560.0).abs() < 1e-12);
+        assert!((e.maneuver_lower(480.0) + 1.1).abs() < FLOAT_EXACT);
+        assert!(e.maneuver_lower(560.0).abs() < FLOAT_EXACT);
         // polygon: closed through A, D, E, F, G
         for corner in [
             [300.0, 4.4],
@@ -645,13 +651,13 @@ mod tests {
             ac.wing_loading(0),
         );
         assert_eq!(e.gusts.len(), 2);
-        assert!((e.gusts[0].increment - dn_c).abs() < 1e-12);
+        assert!((e.gusts[0].increment - dn_c).abs() < FLOAT_EXACT);
         // gust below n_max at VC: the combined upper boundary is the manoeuvre
         assert!(1.0 + dn_c < 4.4);
         assert_eq!(e.combined_upper(400.0), 4.4);
         // the negative VC gust goes below n_min: it governs the lower side
         assert!(1.0 - dn_c < -1.76);
-        assert!((e.combined_lower(400.0) - (1.0 - dn_c)).abs() < 1e-12);
+        assert!((e.combined_lower(400.0) - (1.0 - dn_c)).abs() < FLOAT_EXACT);
         // corners on the boundary: A, D, F is inside (gust lower), VC-, VD-, VF
         let labels: Vec<&str> = e.corners.iter().map(|c| c.label.as_str()).collect();
         assert!(labels.contains(&"A") && labels.contains(&"D"));
@@ -678,9 +684,9 @@ mod tests {
         let e = VnEnvelope::new(&ac, 0, None);
         // hand calculation: W/S = 1000 * 9.80665 / 8 = 1225.83 N/m^2,
         // VS = sqrt(2 W/S / (1.225 CL)) * 3.6
-        assert!((e.stall_speed_kmh - 131.498_006_5).abs() < 1e-6);
-        assert!((e.stall_speed_flaps_kmh - 113.880_614_2).abs() < 1e-6);
-        assert!((e.negative_stall_speed_kmh - 161.051_509_1).abs() < 1e-6);
+        assert!((e.stall_speed_kmh - 131.498_006_5).abs() < HAND_SPEED_KMH);
+        assert!((e.stall_speed_flaps_kmh - 113.880_614_2).abs() < HAND_SPEED_KMH);
+        assert!((e.negative_stall_speed_kmh - 161.051_509_1).abs() < HAND_SPEED_KMH);
         assert_eq!(e.stall_basis, StallBasis::LiftCoefficient);
         // VS sqrt(4.4) = 275.8 < VA = 300: the stall curve meets n_max
         // before A, which lies on the n_max line
@@ -690,9 +696,12 @@ mod tests {
         assert_eq!(e.maneuver_upper(290.0), 4.4);
         assert!(e.contains(300.0, 4.4));
         // G at VS_neg sqrt(2.2)
-        assert!((e.vg_kmh - 161.051_509_1 * 2.2f64.sqrt()).abs() < 1e-6);
+        assert!((e.vg_kmh - 161.051_509_1 * 2.2f64.sqrt()).abs() < HAND_SPEED_KMH);
         // flap envelope: stall curve with VSF up to n = 2
-        assert!((e.flaps_upper(100.0).unwrap() - (100.0f64 / 113.880_614_2).powi(2)).abs() < 1e-9);
+        assert!(
+            (e.flaps_upper(100.0).unwrap() - (100.0f64 / 113.880_614_2).powi(2)).abs()
+                < ROUNDING_NOISE
+        );
         // VA below VS sqrt(n_max): A is outside (diagnostic va_stall)
         ac.masses[0].va_kmh = 250.0;
         let e = VnEnvelope::new(&ac, 0, None);
@@ -710,8 +719,8 @@ mod tests {
         let on_line = 1.0 + vb.increment / vb.speed_kmh * vb_min;
         let vc_gust = 1.0 + e.gusts[1].increment;
         assert!(
-            (e.stall_positive(vb_min) - on_line).abs() < 1e-9
-                || (vb_min - e.stall_speed_kmh * vc_gust.sqrt()).abs() < 1e-9
+            (e.stall_positive(vb_min) - on_line).abs() < ROUNDING_NOISE
+                || (vb_min - e.stall_speed_kmh * vc_gust.sqrt()).abs() < ROUNDING_NOISE
         );
         assert!(vb_min <= e.vc_kmh);
         assert!(VnEnvelope::new(&ac, 0, None).minimum_vb_kmh().is_none());
